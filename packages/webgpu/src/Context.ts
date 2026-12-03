@@ -238,6 +238,14 @@ export class Context
     public $fillStyle: Float32Array;
     /** @description 線スタイル / Stroke style color */
     public $strokeStyle: Float32Array;
+    /**
+     * @description グラデーション・ビットマップの塗りと線に渡す色（不透明な白）。
+     *              色と透明度はグラデーションの各色・画像の画素が持ち、色変換はキャッシュの合成時にかかるため、
+     *              直前の単色の塗り（$fillStyle / $strokeStyle）を引き継いではいけない。
+     *              Opaque white for gradient/bitmap fills and strokes. Their color and alpha come from the
+     *              gradient stops or the bitmap pixels, so the last solid fill/stroke style must not leak in.
+     */
+    private readonly $patternStyle: Float32Array;
     /** @description マスク描画範囲 / Mask drawing bounds */
     public readonly maskBounds: IBounds;
     /** @description 線の太さ / Line thickness */
@@ -322,7 +330,7 @@ export class Context
     /** @description コンテナレイヤースタック（フィルター/ブレンド用） / Container layer stack (for filter/blend) */
     private readonly $containerLayerStack: IAttachmentObject[] = [];
     /** @description コンテナレイヤーのコンテンツサイズ / Container layer content sizes */
-    private containerLayerContentSizes: { width: number; height: number }[] = [];
+    private containerLayerContentSizes: { "width": number; "height": number }[] = [];
 
     /** @description マスク描画モードフラグ（beginMask〜endMask間でtrue） / Mask drawing mode flag (true between beginMask and endMask) */
     private inMaskMode: boolean = false;
@@ -331,7 +339,7 @@ export class Context
     private nodeAreaCleared: boolean = false;
 
     /** @description 現在のノードのシザー範囲（クリア後に戻すため） / Current node scissor rect (to restore after clearing) */
-    private currentNodeScissor: { x: number; y: number; w: number; h: number } | null = null;
+    private currentNodeScissor: { "x": number; "y": number; "w": number; "h": number } | null = null;
 
     /** @description アトラスレンダーパス統合: 同一アトラスへの連続描画でパスを再利用 / Atlas render pass integration: reuse pass for consecutive draws to the same atlas */
     private nodeRenderPassAtlasIndex: number = -1;
@@ -357,14 +365,14 @@ export class Context
 
     /** @description フィルター/コンテナレイヤー用のプリアロケートされた設定オブジェクト / Pre-allocated config object for filter/container layers */
     private readonly $filterConfig: {
-        device: GPUDevice;
-        commandEncoder: GPUCommandEncoder;
-        bufferManager: BufferManager;
-        frameBufferManager: FrameBufferManager;
-        pipelineManager: PipelineManager;
-        textureManager: TextureManager;
-        mainAttachment?: IAttachmentObject;
-        frameTextures: GPUTexture[];
+        "device": GPUDevice;
+        "commandEncoder": GPUCommandEncoder;
+        "bufferManager": BufferManager;
+        "frameBufferManager": FrameBufferManager;
+        "pipelineManager": PipelineManager;
+        "textureManager": TextureManager;
+        "mainAttachment"?: IAttachmentObject;
+        "frameTextures": GPUTexture[];
     };
 
     /**
@@ -417,6 +425,7 @@ export class Context
 
         this.$fillStyle   = new Float32Array([1, 1, 1, 1]);
         this.$strokeStyle = new Float32Array([1, 1, 1, 1]);
+        this.$patternStyle = new Float32Array([1, 1, 1, 1]);
 
         this.maskBounds = {
             "xMin": 0,
@@ -1435,7 +1444,7 @@ export class Context
             this.pipelineManager,
             pathVertices,
             this.$matrix,
-            this.$fillStyle,
+            this.$patternStyle,
             type,
             stops,
             matrix,
@@ -1502,7 +1511,7 @@ export class Context
             this.pipelineManager,
             pathVertices,
             this.$matrix,
-            this.$fillStyle,
+            this.$patternStyle,
             pixels,
             matrix,
             width,
@@ -1569,7 +1578,7 @@ export class Context
             vertices,
             this.thickness,
             this.$matrix,
-            this.$strokeStyle,
+            this.$patternStyle,
             type,
             stops,
             matrix,
@@ -1635,7 +1644,7 @@ export class Context
             vertices,
             this.thickness,
             this.$matrix,
-            this.$strokeStyle,
+            this.$patternStyle,
             pixels,
             matrix,
             width,

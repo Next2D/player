@@ -8,10 +8,10 @@ export interface IPoint
      * @description X座標
      *              X coordinate
      */
-    x: number;
+    "x": number;
     /**
      * @description Y座標
      *              Y coordinate
      */
-    y: number;
+    "y": number;
 }

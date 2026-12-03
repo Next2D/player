@@ -37,7 +37,7 @@ const $devicePixelRatio: number = window.devicePixelRatio;
  */
 const calcCaretLocalPosition = (
     text_field: TextField
-): { x: number; y: number; lineHeight: number; fontSize: number } =>
+): { "x": number; "y": number; "lineHeight": number; "fontSize": number } =>
 {
     const textData = text_field.$textData;
     if (!textData) {

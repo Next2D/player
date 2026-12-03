@@ -2889,8 +2889,7 @@ export class PipelineManager
         const msaaLayout = this.device.createBindGroupLayout({ "entries": [
             { "binding": 0, "visibility": GPUShaderStage.FRAGMENT, "buffer": { "type": "uniform" } },
             { "binding": 1, "visibility": GPUShaderStage.FRAGMENT, "sampler": {} },
-            { "binding": 2, "visibility": GPUShaderStage.FRAGMENT,
-                "texture": { "multisampled": true, "sampleType": "unfilterable-float" } },
+            { "binding": 2, "visibility": GPUShaderStage.FRAGMENT, "texture": { "multisampled": true, "sampleType": "unfilterable-float" } },
             { "binding": 3, "visibility": GPUShaderStage.FRAGMENT, "texture": {} }
         ] });
         this.bindGroupLayouts.set("complex_blend_msaa", msaaLayout);

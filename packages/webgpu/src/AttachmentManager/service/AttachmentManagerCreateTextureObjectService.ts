@@ -18,7 +18,7 @@ export const execute = (
     width: number,
     height: number,
     smooth: boolean,
-    id_counter: { textureId: number }
+    id_counter: { "textureId": number }
 ): ITextureObject => {
     const texture = device.createTexture({
         "size": { width, height },

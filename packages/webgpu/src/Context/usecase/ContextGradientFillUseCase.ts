@@ -229,7 +229,7 @@ export const execute = (
 
     // ステンシル書き込みパス用のDynamic BindGroup + offsetを作成
     // stencil_write_atlas / stencil_write_main はFillUniforms（color+matrix）を期待する
-    const createStencilDynamic = (): { bindGroup: GPUBindGroup; offset: number } | null => {
+    const createStencilDynamic = (): { "bindGroup": GPUBindGroup; "offset": number } | null => {
         const dynamicLayout = pipeline_manager.getBindGroupLayout("fill_dynamic");
         if (!dynamicLayout) {
             return null;

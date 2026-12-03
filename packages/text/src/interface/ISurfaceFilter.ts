@@ -9,6 +9,6 @@ type ClassName = "BevelFilter"
     | "GradientGlowFilter";
 
 export interface ISurfaceFilter {
-    class: ClassName;
-    params: any[];
+    "class": ClassName;
+    "params": any[];
 }

@@ -5,8 +5,8 @@ import type { IAttributeObject } from "./IAttributeObject";
  *              Text node
  */
 export interface IHtmlTextNode {
-    readonly type: "text";
-    readonly value: string;
+    readonly "type": "text";
+    readonly "value": string;
 }
 
 /**
@@ -14,10 +14,10 @@ export interface IHtmlTextNode {
  *              Element node
  */
 export interface IHtmlElementNode {
-    readonly type: "element";
-    readonly tagName: string;
-    readonly attributes: IAttributeObject[];
-    readonly children: IHtmlNode[];
+    readonly "type": "element";
+    readonly "tagName": string;
+    readonly "attributes": IAttributeObject[];
+    readonly "children": IHtmlNode[];
 }
 
 /**

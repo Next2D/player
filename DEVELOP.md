@@ -40,7 +40,7 @@ Or run tests matching a pattern:
 npx vitest --testNamePattern "BlendAddService"
 ```
 
-## ESLint
+## Lint (oxlint)
 ```
 npm run lint
 ```

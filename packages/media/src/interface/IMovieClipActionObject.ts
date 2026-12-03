@@ -1,5 +1,5 @@
 export interface IMovieClipActionObject {
-    frame: number;
-    action: string;
-    script?: Function;
+    "frame": number;
+    "action": string;
+    "script"?: Function;
 }

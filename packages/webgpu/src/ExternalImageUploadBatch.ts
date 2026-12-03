@@ -1,9 +1,9 @@
 interface IExternalImageCopy {
-    destination: GPUTexture;
-    x: number;
-    y: number;
-    width: number;
-    height: number;
+    "destination": GPUTexture;
+    "x": number;
+    "y": number;
+    "width": number;
+    "height": number;
 }
 
 /**
@@ -50,7 +50,8 @@ export class ExternalImageUploadBatch
         }
         if (!this.texture) {
             this.texture = this.device.createTexture({
-                "size": [this.size, this.size], "format": "rgba8unorm",
+                "size": [this.size, this.size],
+                "format": "rgba8unorm",
                 // COPY_SRC | COPY_DST | RENDER_ATTACHMENT (external image copy).
                 "usage": 0x13
             });

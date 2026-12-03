@@ -2,15 +2,15 @@ import { $gl } from "../../WebGLUtil";
 
 interface ICompletion
 {
-    sync: WebGLSync;
-    resolve: () => void;
-    reject: (reason: unknown) => void;
+    "sync": WebGLSync;
+    "resolve": () => void;
+    "reject": (reason: unknown) => void;
 }
 
 interface ICompletionQueue
 {
-    entries: ICompletion[];
-    poll: () => void;
+    "entries": ICompletion[];
+    "poll": () => void;
 }
 
 const $queues = new WeakMap<WebGL2RenderingContext, ICompletionQueue>();

@@ -6,8 +6,8 @@ import type {
 } from "@next2d/media";
 
 export interface IMedia {
-    Sound: typeof Sound;
-    SoundMixer: typeof SoundMixer;
-    SoundTransform: typeof SoundTransform;
-    Video: typeof Video;
+    "Sound": typeof Sound;
+    "SoundMixer": typeof SoundMixer;
+    "SoundTransform": typeof SoundTransform;
+    "Video": typeof Video;
 }

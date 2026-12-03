@@ -15,70 +15,70 @@ export interface IAttachmentObject
      * @description アタッチメントの一意な識別子
      *              Unique identifier for the attachment
      */
-    id: number;
+    "id": number;
     /**
      * @description アタッチメントの幅（ピクセル）
      *              Width of the attachment in pixels
      */
-    width: number;
+    "width": number;
     /**
      * @description アタッチメントの高さ（ピクセル）
      *              Height of the attachment in pixels
      */
-    height: number;
+    "height": number;
     /**
      * @description 現在のクリップ（マスク）ネストレベル
      *              Current clip (mask) nesting level
      */
-    clipLevel: number;
+    "clipLevel": number;
     /**
      * @description MSAAが有効かどうか
      *              Whether MSAA is enabled
      */
-    msaa: boolean;
+    "msaa": boolean;
     /**
      * @description マスクモードが有効かどうか
      *              Whether mask mode is enabled
      */
-    mask: boolean;
+    "mask": boolean;
     /**
      * @description カラーバッファオブジェクト
      *              Color buffer object
      */
-    color: IColorBufferObject | null;
+    "color": IColorBufferObject | null;
     /**
      * @description テクスチャオブジェクト
      *              Texture object
      */
-    texture: ITextureObject | null;
+    "texture": ITextureObject | null;
     /**
      * @description ステンシルバッファオブジェクト
      *              Stencil buffer object
      */
-    stencil: IStencilBufferObject | null;
+    "stencil": IStencilBufferObject | null;
     /**
      * @description MSAAテクスチャ（sampleCount > 1 の場合に使用）
      *              MSAA texture (used when sampleCount > 1)
      */
-    msaaTexture: ITextureObject | null;
+    "msaaTexture": ITextureObject | null;
     /**
      * @description MSAAテクスチャに未リゾルブの描き込みがあるか(リゾルブ遅延用)。
      *              Whether the MSAA texture has unresolved drawing (deferred resolve).
      */
-    msaaDirty?: boolean;
+    "msaaDirty"?: boolean;
     /**
      * @description MSAAステンシルテクスチャ（sampleCount > 1 の場合に使用）
      *              MSAA stencil texture (used when sampleCount > 1)
      */
-    msaaStencil: IStencilBufferObject | null;
+    "msaaStencil": IStencilBufferObject | null;
     /**
      * @description ステンシルバッファのクリアが必要かどうか（マスク終了時）
      *              Whether stencil buffer needs to be cleared (on mask end)
      */
-    needsStencilClear?: boolean;
+    "needsStencilClear"?: boolean;
     /**
      * @description クリアが必要なステンシルレベル（ネストマスク終了時）
      *              Stencil level that needs to be cleared (on nested mask end)
      */
-    pendingStencilClearLevel?: number;
+    "pendingStencilClearLevel"?: number;
 }

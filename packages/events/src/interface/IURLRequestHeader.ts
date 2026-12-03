@@ -1,5 +1,5 @@
 export interface IURLRequestHeader
 {
-    name: string;
-    value: string;
+    "name": string;
+    "value": string;
 }

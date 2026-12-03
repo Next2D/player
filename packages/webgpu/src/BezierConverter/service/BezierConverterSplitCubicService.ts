@@ -15,7 +15,7 @@ export const execute = (
     p1: IPoint,
     p2: IPoint,
     p3: IPoint
-): { first: IPoint[], second: IPoint[] } => {
+): { "first": IPoint[], "second": IPoint[] } => {
 
     // De Casteljau algorithm at t = 0.5
     // 中点を計算することで精度を保ちながら分割

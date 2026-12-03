@@ -1,5 +1,5 @@
 export interface IProgramObject
 {
-    id: number;
-    resource: WebGLProgram;
+    "id": number;
+    "resource": WebGLProgram;
 }

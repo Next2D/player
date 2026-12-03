@@ -25,8 +25,8 @@ const $entries4: GPUBindGroupEntry[] = [
  * @description パイプラインキャッシュ（キー: componentX,componentY,mode）
  */
 const $pipelineCache = new Map<string, {
-    pipeline: GPURenderPipeline;
-    bindGroupLayout: GPUBindGroupLayout;
+    "pipeline": GPURenderPipeline;
+    "bindGroupLayout": GPUBindGroupLayout;
 }>();
 
 /**

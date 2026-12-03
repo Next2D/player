@@ -1,5 +1,5 @@
 export interface IAjaxEvent {
-    loadstart?: Function;
-    progress?: Function;
-    loadend?: Function;
+    "loadstart"?: Function;
+    "progress"?: Function;
+    "loadend"?: Function;
 }

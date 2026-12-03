@@ -33,7 +33,7 @@ export interface INativeShape {
  * @public
  */
 export const $nativeShape: INativeShape | null =
-    (globalThis as unknown as { __next2dShape?: { webgpu?: INativeShape } }).__next2dShape?.webgpu || null;
+    (globalThis as unknown as { "__next2dShape"?: { "webgpu"?: INativeShape } }).__next2dShape?.webgpu || null;
 
 /**
  * @description 実行環境が、線の外周の計算も提供しているか

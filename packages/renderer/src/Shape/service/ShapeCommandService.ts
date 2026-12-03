@@ -120,7 +120,7 @@ export const execute = (
                 || code === CUBIC || code === ARC || code === CLOSE_PATH
             ) {
                 const next = ($context as unknown as {
-                    pathCommands: (commands: Float32Array, index: number) => number
+                    "pathCommands": (commands: Float32Array, index: number) => number
                 }).pathCommands(commands, index);
                 if (next > index) {
                     index = next;

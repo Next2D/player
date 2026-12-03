@@ -286,7 +286,8 @@ export class BufferManager
     {
         if (!this.identityUVBuffer) {
             this.identityUVBuffer = this.device.createBuffer({
-                "size": 16, "usage": GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+                "size": 16,
+                "usage": GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
             });
             const data = new Float32Array([1, 1, 0, 0]);
             this.device.queue.writeBuffer(this.identityUVBuffer, 0, data.buffer, 0, data.byteLength);

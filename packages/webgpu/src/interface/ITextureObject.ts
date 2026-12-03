@@ -11,35 +11,35 @@ export interface ITextureObject
      * @description テクスチャの一意な識別子
      *              Unique identifier for the texture
      */
-    id: number;
+    "id": number;
     /**
      * @description GPUテクスチャリソース
      *              GPU texture resource
      */
-    resource: GPUTexture;
+    "resource": GPUTexture;
     /**
      * @description テクスチャビュー（シェーダーバインド用）
      *              Texture view for shader binding
      */
-    view: GPUTextureView;
+    "view": GPUTextureView;
     /**
      * @description テクスチャの幅（ピクセル）
      *              Width of the texture in pixels
      */
-    width: number;
+    "width": number;
     /**
      * @description テクスチャの高さ（ピクセル）
      *              Height of the texture in pixels
      */
-    height: number;
+    "height": number;
     /**
      * @description テクスチャの面積（width × height）
      *              Area of the texture (width × height)
      */
-    area: number;
+    "area": number;
     /**
      * @description スムージング（バイリニアフィルタリング）が有効かどうか
      *              Whether smoothing (bilinear filtering) is enabled
      */
-    smooth: boolean;
+    "smooth": boolean;
 }

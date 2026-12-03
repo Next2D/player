@@ -30,7 +30,7 @@ export const execute = (
     height: number,
     msaa: boolean,
     mask: boolean,
-    id_counter: { nextId: number; textureId: number; stencilId: number }
+    id_counter: { "nextId": number; "textureId": number; "stencilId": number }
 ): IAttachmentObject => {
     // アトラスかどうか判定（atlas, atlas_0, atlas_1, ...）
     const isAtlas = name === "atlas" || name.startsWith("atlas_");
