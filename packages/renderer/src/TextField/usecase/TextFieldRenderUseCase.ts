@@ -79,6 +79,11 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
         if (hasNode) {
             node = $cacheStore.get(uniqueKey, cacheKey) as Node;
+            // 描き直す前に、ノードがあるページを選ぶ。別のページが選ばれたままだと、
+            // そのページの同じ座標に描いてしまう
+            // Select the page of the node before redrawing into it; otherwise the text
+            // is drawn at the same coordinates on whichever page is active.
+            $context.reuseNode(node);
         } else {
             // TextFieldResetUseCase 等で Main 側のみ wipe された場合、
             // Worker の旧 Node は同寸法なら保持し、寸法変更時は解放して作り直す
