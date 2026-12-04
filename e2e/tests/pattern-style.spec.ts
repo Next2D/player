@@ -1,37 +1,6 @@
-import { test, expect, type Page, type Worker } from "@playwright/test";
-import { inflateSync } from "node:zlib";
+import { test, expect, type Worker } from "@playwright/test";
 import { waitForRender } from "./helpers/wait-for-render";
-
-/**
- * @description ステージ座標の 1 画素を RGB で読む（canvas の位置と拡大率で画面座標に直し、スクリーンショットの PNG を展開する）
- */
-const readPixel = async (page: Page, x: number, y: number, stageWidth = 480): Promise<number[]> =>
-{
-    const rect = await page.evaluate(() => {
-        const r = document.querySelector("canvas")!.getBoundingClientRect();
-        return { "left": r.left, "top": r.top, "width": r.width };
-    });
-    const scale = rect.width / stageWidth;
-    const png = await page.screenshot({ "clip": {
-        "x": Math.floor(rect.left + x * scale), "y": Math.floor(rect.top + y * scale), "width": 1, "height": 1
-    } });
-    let offset = 8;
-    let channels = 4;
-    const idat: Buffer[] = [];
-    while (offset < png.length) {
-        const length = png.readUInt32BE(offset);
-        const type = png.toString("ascii", offset + 4, offset + 8);
-        if (type === "IHDR") {
-            channels = png[offset + 8 + 9] === 2 ? 3 : 4;
-        } else if (type === "IDAT") {
-            idat.push(png.subarray(offset + 8, offset + 8 + length));
-        }
-        offset += 12 + length;
-    }
-    const raw = inflateSync(Buffer.concat(idat));
-    // 先頭 1 byte はフィルター種別。1 画素なので値そのもの
-    return [raw[1], raw[2], raw[3]].slice(0, channels);
-};
+import { readPixel } from "./helpers/read-pixel";
 
 const RED = [200, 60, 40];
 const BLUE = [40, 80, 200];
@@ -50,7 +19,7 @@ test.describe("グラデーション・ビットマップの塗りと線の色",
         await page.goto("/e2e/pages/shape/pattern-style-after-solid.html");
         await waitForRender(page);
 
-        const probes = await page.evaluate(() => Reflect.get(window, "__PROBES__")) as { x: number; y: number }[];
+        const probes = await page.evaluate(() => Reflect.get(window, "__PROBES__")) as { "x": number; "y": number }[];
         const labels = ["beginBitmapFill", "beginGradientFill", "lineBitmapStyle", "lineGradientStyle"];
         for (const [index, probe] of probes.entries()) {
             expectColor(await readPixel(page, probe.x, probe.y), RED, labels[index]);
