@@ -4,6 +4,6 @@ import type {
 } from "@next2d/ui";
 
 export interface IUI {
-    Easing: typeof Easing;
-    Tween: typeof Tween;
+    "Easing": typeof Easing;
+    "Tween": typeof Tween;
 }

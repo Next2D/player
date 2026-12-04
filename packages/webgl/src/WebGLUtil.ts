@@ -38,7 +38,7 @@ export const $setWebGL2RenderingContext = (gl: WebGL2RenderingContext): void =>
 {
     $gl = gl;
 
-    const solidFills = (gl as unknown as { __next2dSolidFills?: unknown }).__next2dSolidFills;
+    const solidFills = (gl as unknown as { "__next2dSolidFills"?: unknown }).__next2dSolidFills;
     $nativeSolidFills = typeof solidFills === "function"
         ? solidFills as typeof $nativeSolidFills
         : null;

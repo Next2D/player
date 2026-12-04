@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Offscreen Mask</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // マスクが画面の外にあるコンテナは、子が画面内にあっても何も描かれないこと。
+    // マスクと子が重なるのは画面外だけなので、見える範囲は無い（白い背景のまま）。
+    // 比較用に、マスクが画面内にあるコンテナも置く（マスクの内側だけ赤く描かれる）。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape, Sprite } = next2d.display;
+
+        const bg = new Shape();
+        bg.graphics.beginFill(0xFFFFFF).drawRect(0, 0, 480, 320).endFill();
+        root.addChild(bg);
+
+        const SIZE = 120;
+        const masked = (x, maskX, maskY, maskWidth) => {
+            const container = new Sprite();
+            container.x = x;
+            container.y = 40;
+            const child = new Shape();
+            child.graphics.beginFill(0xC83C28).drawRect(0, 0, SIZE, SIZE).endFill();
+            container.addChild(child);
+            const mask = new Shape();
+            mask.graphics.beginFill(0x000000).drawRect(0, 0, maskWidth, SIZE).endFill();
+            mask.x = maskX;
+            mask.y = maskY;
+            container.mask = mask;
+            root.addChild(container);
+        };
+
+        // 1: マスクが画面の右の外
+        masked(20, 5000, 0, SIZE);
+        // 2: 比較用。マスクは画面内の左半分
+        masked(180, 0, 0, SIZE / 2);
+        // 3: マスクが画面の上の外
+        masked(340, 0, -5000, SIZE);
+
+        const y = 40 + SIZE / 2;
+        window.__PROBES__ = {
+            "outsideRight": { "x": 20 + SIZE / 2, y },
+            "insideMask": { "x": 180 + SIZE / 4, y },
+            "outsideMask": { "x": 180 + SIZE * 3 / 4, y },
+            "outsideTop": { "x": 340 + SIZE / 2, y }
+        };
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

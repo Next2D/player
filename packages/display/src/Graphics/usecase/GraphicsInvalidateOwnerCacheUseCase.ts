@@ -1,5 +1,6 @@
 import type { Graphics } from "../../Graphics";
-import { $cacheStore } from "@next2d/cache";
+import type { Shape } from "../../Shape";
+import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import { $graphicMap } from "../../DisplayObjectUtil";
 import { execute as displayObjectApplyChangesService } from "../../DisplayObject/service/DisplayObjectApplyChangesService";
 
@@ -28,6 +29,14 @@ export const execute = (graphics: Graphics): void =>
 
     // characterId 由来の uniqueKey は再生成後も同一値になるため、
     // 旧テクスチャを参照したままの $cache も切り離す
+    // 形が変わるので ID を手放す。誰も使わなくなった ID は、Worker 側の古いテクスチャも消える
+    $cacheIdRegistry.release(displayObject);
+
+    // アセットから作った Shape は、描き換えた後はアセットの絵と違う。
+    // アセットのキーのままだと、同じアセットの別の Shape とキャッシュを取り合うので、中身のキーにする
+    if (displayObject.isShape) {
+        (displayObject as Shape).$graphicsEdited = true;
+    }
     displayObject.uniqueKey = "";
     displayObject.$cache    = null;
 

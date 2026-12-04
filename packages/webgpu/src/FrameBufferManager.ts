@@ -17,7 +17,7 @@ export class FrameBufferManager
     private format: GPUTextureFormat;
     private attachments: Map<string, IAttachmentObject>;
     private currentAttachment: IAttachmentObject | null;
-    private idCounter: { nextId: number; textureId: number; stencilId: number };
+    private idCounter: { "nextId": number; "textureId": number; "stencilId": number };
     private texturePool: TexturePool;
     private pendingReleases: IAttachmentObject[] = [];
 

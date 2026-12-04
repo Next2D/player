@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Pattern Style After Semi-transparent Solid</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // グラデーション・ビットマップの塗りと線が、直前の半透明な単色の塗り・線の色や透明度を引き継がないこと。
+    // 各 Shape は、先に半透明な単色の塗りと線を描いてから検査対象を描く。対象はすべて不透明な #C83C28。
+    // 背景は白なので、透明度を引き継ぐと色が薄くなる。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape, BitmapData } = next2d.display;
+
+        const bg = new Shape();
+        bg.graphics.beginFill(0xFFFFFF).drawRect(0, 0, 480, 320).endFill();
+        root.addChild(bg);
+
+        const SIZE = 64;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = SIZE;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#C83C28";
+        ctx.fillRect(0, 0, SIZE, SIZE);
+        const bitmap = new BitmapData(SIZE, SIZE);
+        bitmap.canvas = canvas;
+
+        // 半透明な単色の塗りと線（検査対象の手前で状態を残す）
+        const solid = (g) => g
+            .beginFill(0x6E8CA0, 0.5).drawRect(0, 0, 8, 8).endFill()
+            .lineStyle(2, 0x6E8CA0, 0.5).moveTo(0, 12).lineTo(8, 12).endLine();
+
+        const place = (shape, x) => { shape.x = x; shape.y = 40; root.addChild(shape); };
+
+        // 1: beginBitmapFill
+        const bitmapFill = new Shape();
+        solid(bitmapFill.graphics).beginBitmapFill(bitmap, null, true, false).drawRect(0, 20, SIZE, SIZE).endFill();
+        place(bitmapFill, 20);
+
+        // 2: beginGradientFill（両端とも同じ不透明色）
+        const gradientFill = new Shape();
+        solid(gradientFill.graphics).beginGradientFill("linear", [0xC83C28, 0xC83C28], [1, 1], [0, 255]).drawRect(0, 20, SIZE, SIZE).endFill();
+        place(gradientFill, 130);
+
+        // 3: lineBitmapStyle
+        const bitmapStroke = new Shape();
+        solid(bitmapStroke.graphics).lineStyle(24).lineBitmapStyle(bitmap, null, true, false).moveTo(0, 52).lineTo(SIZE, 52).endLine();
+        place(bitmapStroke, 240);
+
+        // 4: lineGradientStyle
+        const gradientStroke = new Shape();
+        solid(gradientStroke.graphics).lineStyle(24).lineGradientStyle("linear", [0xC83C28, 0xC83C28], [1, 1], [0, 255]).moveTo(0, 52).lineTo(SIZE, 52).endLine();
+        place(gradientStroke, 350);
+
+        // 検査点（各対象の中央）
+        window.__PROBES__ = [20, 130, 240, 350].map((x) => ({ "x": x + SIZE / 2, "y": 40 + 52 }));
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

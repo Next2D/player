@@ -9,17 +9,17 @@ export interface IFilterConfig {
      * @description GPUデバイス
      *              GPU device instance
      */
-    device: GPUDevice;
+    "device": GPUDevice;
     /**
      * @description GPUコマンドエンコーダー
      *              GPU command encoder
      */
-    commandEncoder: GPUCommandEncoder;
+    "commandEncoder": GPUCommandEncoder;
     /**
      * @description ユニフォームバッファの管理インターフェース
      *              Uniform buffer management interface
      */
-    bufferManager?: {
+    "bufferManager"?: {
         acquireUniformBuffer(requiredSize: number): GPUBuffer;
         acquireAndWriteUniformBuffer(data: Float32Array, byteLength?: number): GPUBuffer;
         allocateUniformBinding(data: Float32Array): GPUBufferBinding;
@@ -28,7 +28,7 @@ export interface IFilterConfig {
      * @description フレームバッファの管理インターフェース
      *              Frame buffer management interface
      */
-    frameBufferManager: {
+    "frameBufferManager": {
         createTemporaryAttachment(width: number, height: number): IAttachmentObject;
         releaseTemporaryAttachment(attachment: IAttachmentObject): void;
         createRenderPassDescriptor(
@@ -41,7 +41,7 @@ export interface IFilterConfig {
      * @description パイプラインの管理インターフェース
      *              Pipeline management interface
      */
-    pipelineManager: {
+    "pipelineManager": {
         getPipeline(name: string): GPURenderPipeline | undefined;
         getFilterPipeline(baseName: string, constants: Record<string, number>): GPURenderPipeline | undefined;
         getBindGroupLayout(name: string): GPUBindGroupLayout | undefined;
@@ -50,12 +50,12 @@ export interface IFilterConfig {
      * @description テクスチャの管理インターフェース
      *              Texture management interface
      */
-    textureManager: {
+    "textureManager": {
         createSampler(name: string, smooth: boolean): GPUSampler;
     };
     /**
      * @description フレームテクスチャの配列
      *              Array of frame textures
      */
-    frameTextures: GPUTexture[];
+    "frameTextures": GPUTexture[];
 }

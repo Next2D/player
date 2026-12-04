@@ -19,7 +19,7 @@ export const execute = (
     stencil_buffer_pool: IStencilBufferObject[],
     width: number,
     height: number,
-    id_counter: { stencilId: number }
+    id_counter: { "stencilId": number }
 ): IStencilBufferObject => {
     // プールから適切なサイズのものを検索
     for (let i = 0; i < stencil_buffer_pool.length; i++) {

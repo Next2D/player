@@ -197,7 +197,7 @@ export const execute = (
     });
 
     // ステンシル書き込みパス用のDynamic BindGroup + offset作成ヘルパー
-    const createStencilDynamic = (): { bindGroup: GPUBindGroup; offset: number } | null => {
+    const createStencilDynamic = (): { "bindGroup": GPUBindGroup; "offset": number } | null => {
         const dynamicLayout = pipeline_manager.getBindGroupLayout("fill_dynamic");
         if (!dynamicLayout) {
             return null;

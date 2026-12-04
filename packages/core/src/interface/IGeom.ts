@@ -6,8 +6,8 @@ import type {
 } from "@next2d/geom";
 
 export interface IGeom {
-    ColorTransform: typeof ColorTransform;
-    Matrix: typeof Matrix;
-    Point: typeof Point;
-    Rectangle: typeof Rectangle;
+    "ColorTransform": typeof ColorTransform;
+    "Matrix": typeof Matrix;
+    "Point": typeof Point;
+    "Rectangle": typeof Rectangle;
 }

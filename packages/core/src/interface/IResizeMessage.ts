@@ -1,4 +1,4 @@
 export interface IResizeMessage {
-    command: "resize";
-    buffer: Float32Array | null;
+    "command": "resize";
+    "buffer": Float32Array | null;
 }

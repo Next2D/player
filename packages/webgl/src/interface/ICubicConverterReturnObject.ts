@@ -1,4 +1,4 @@
 export interface ICubicConverterReturnObject {
-    buffer: Float32Array;
-    count: number;
+    "buffer": Float32Array;
+    "count": number;
 }

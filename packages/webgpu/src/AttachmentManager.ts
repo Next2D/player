@@ -16,7 +16,7 @@ export class AttachmentManager
     private texturePool: Map<string, ITextureObject[]>;
     private colorBufferPool: IColorBufferObject[];
     private stencilBufferPool: IStencilBufferObject[];
-    private idCounter: { attachmentId: number; textureId: number; stencilId: number };
+    private idCounter: { "attachmentId": number; "textureId": number; "stencilId": number };
 
     /**
      * @description AttachmentManagerのコンストラクタ

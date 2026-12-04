@@ -4,6 +4,7 @@ import type { ITextSetting } from "../../interface/ITextSetting";
 import { $cacheStore } from "@next2d/cache";
 import { decodeTextData } from "@next2d/render-queue";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
+import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as textFieldDrawOffscreenCanvasUseCase } from "./TextFieldDrawOffscreenCanvasUseCase";
 import { $context } from "../../RendererUtil";
 
@@ -51,10 +52,17 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     // text state (bit 0 = changed, bit 1 = cacheAsBitmap)
     const changedFlag = render_queue[index++];
     const changed = Boolean(changedFlag & 1);
-    const isCacheAsBitmap = Boolean(changedFlag & 2);
+    let xScale = render_queue[index++];
+    let yScale = render_queue[index++];
 
-    const xScale = render_queue[index++];
-    const yScale = render_queue[index++];
+    // アトラスの上限を超える大きさの文字は、解像度を下げて描き、cacheAsBitmap と同じ経路で引き伸ばす
+    let isCacheAsBitmap = Boolean(changedFlag & 2);
+    const ratio = displayObjectFitRasterScaleService(xMax - xMin, yMax - yMin, xScale, yScale);
+    if (ratio < 1) {
+        xScale *= ratio;
+        yScale *= ratio;
+        isCacheAsBitmap = true;
+    }
 
     // フィルターキャッシュ用のユニークキー（instanceId）
     // 文字列化はフィルター使用時のみ行う

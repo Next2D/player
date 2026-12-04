@@ -13,40 +13,40 @@ export interface ILocalFilterConfig {
      * @description GPUデバイス
      *              GPU device instance
      */
-    device: GPUDevice;
+    "device": GPUDevice;
     /**
      * @description GPUコマンドエンコーダー
      *              GPU command encoder
      */
-    commandEncoder: GPUCommandEncoder;
+    "commandEncoder": GPUCommandEncoder;
     /**
      * @description バッファマネージャー
      *              Buffer manager instance
      */
-    bufferManager: BufferManager;
+    "bufferManager": BufferManager;
     /**
      * @description フレームバッファマネージャー
      *              Frame buffer manager instance
      */
-    frameBufferManager: FrameBufferManager;
+    "frameBufferManager": FrameBufferManager;
     /**
      * @description パイプラインマネージャー
      *              Pipeline manager instance
      */
-    pipelineManager: PipelineManager;
+    "pipelineManager": PipelineManager;
     /**
      * @description テクスチャマネージャー
      *              Texture manager instance
      */
-    textureManager: TextureManager;
+    "textureManager": TextureManager;
     /**
      * @description メインのアタッチメントオブジェクト（任意）
      *              Main attachment object (optional)
      */
-    mainAttachment?: IAttachmentObject;
+    "mainAttachment"?: IAttachmentObject;
     /**
      * @description フレームテクスチャの配列
      *              Array of frame textures
      */
-    frameTextures: GPUTexture[];
+    "frameTextures": GPUTexture[];
 }

@@ -14,7 +14,7 @@
 const $nativeHash: ((buffer: Float32Array) => number) | null = ((): ((buffer: Float32Array) => number) | null =>
 {
     const shape = (globalThis as unknown as {
-        __next2dShape?: { hash?: (buffer: Float32Array) => number }
+        "__next2dShape"?: { "hash"?: (buffer: Float32Array) => number }
     }).__next2dShape;
 
     return shape && typeof shape.hash === "function" ? shape.hash : null;

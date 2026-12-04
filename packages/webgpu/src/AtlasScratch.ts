@@ -2,10 +2,10 @@ import type { IAttachmentObject } from "./interface/IAttachmentObject";
 import { $samples } from "./WebGPUUtil";
 
 interface IAtlasScratch {
-    color: GPUTexture;
-    stencil: GPUTexture;
-    owner: GPUTexture | null;
-    pipeline: GPURenderPipeline;
+    "color": GPUTexture;
+    "stencil": GPUTexture;
+    "owner": GPUTexture | null;
+    "pipeline": GPURenderPipeline;
 }
 let pools = new WeakMap<GPUDevice, Map<string, IAtlasScratch>>();
 
@@ -26,15 +26,25 @@ export function atlasScratch(device: GPUDevice, width: number, height: number): 
             return textureLoad(image,vec2i(p.xy),0);
         }` });
     const value: IAtlasScratch = {
-        "color": device.createTexture({ "size": { width, height }, "format": "rgba8unorm",
-            "sampleCount": $samples, "usage": GPUTextureUsage.RENDER_ATTACHMENT }),
-        "stencil": device.createTexture({ "size": { width, height }, "format": "stencil8",
-            "sampleCount": $samples, "usage": GPUTextureUsage.RENDER_ATTACHMENT }),
+        "color": device.createTexture({
+            "size": { width, height },
+            "format": "rgba8unorm",
+            "sampleCount": $samples,
+            "usage": GPUTextureUsage.RENDER_ATTACHMENT
+        }),
+        "stencil": device.createTexture({
+            "size": { width, height },
+            "format": "stencil8",
+            "sampleCount": $samples,
+            "usage": GPUTextureUsage.RENDER_ATTACHMENT
+        }),
         "owner": null,
-        "pipeline": device.createRenderPipeline({ "layout": "auto",
+        "pipeline": device.createRenderPipeline({
+            "layout": "auto",
             "vertex": { "module": shader, "entryPoint": "vertex" },
             "fragment": { "module": shader, "entryPoint": "fragment", "targets": [{ "format": "rgba8unorm" }] },
-            "multisample": { "count": $samples } })
+            "multisample": { "count": $samples }
+        })
     };
     pool.set(key, value);
     return value;
@@ -50,12 +60,16 @@ export function restoreAtlas(device: GPUDevice, encoder: GPUCommandEncoder, atta
     const scratch = atlasScratch(device, attachment.width, attachment.height);
     if (!attachment.texture || !attachment.msaaTexture) { return }
     const pass = encoder.beginRenderPass({ "colorAttachments": [{
-        "view": attachment.msaaTexture.view, "loadOp": "clear", "storeOp": "store",
+        "view": attachment.msaaTexture.view,
+        "loadOp": "clear",
+        "storeOp": "store",
         "clearValue": { "r": 0, "g": 0, "b": 0, "a": 0 }
     }] });
     pass.setPipeline(scratch.pipeline);
-    pass.setBindGroup(0, device.createBindGroup({ "layout": scratch.pipeline.getBindGroupLayout(0),
-        "entries": [{ "binding": 0, "resource": attachment.texture.view }] }));
+    pass.setBindGroup(0, device.createBindGroup({
+        "layout": scratch.pipeline.getBindGroupLayout(0),
+        "entries": [{ "binding": 0, "resource": attachment.texture.view }]
+    }));
     pass.draw(3); pass.end();
     scratch.owner = attachment.texture.resource;
 }

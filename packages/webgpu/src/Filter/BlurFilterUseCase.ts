@@ -28,12 +28,12 @@ export const calculateBlurParams = (
     quality: number,
     device_pixel_ratio: number
 ): {
-    baseBlurX: number;
-    baseBlurY: number;
-    offsetX: number;
-    offsetY: number;
-    bufferScaleX: number;
-    bufferScaleY: number;
+    "baseBlurX": number;
+    "baseBlurY": number;
+    "offsetX": number;
+    "offsetY": number;
+    "bufferScaleX": number;
+    "bufferScaleY": number;
 } => {
     const xScale = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
     const yScale = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
@@ -95,11 +95,11 @@ export const calculateDirectionalBlurParams = (
     texture_width: number,
     texture_height: number
 ): {
-    offsetX: number;
-    offsetY: number;
-    fraction: number;
-    samples: number;
-    halfBlur: number;
+    "offsetX": number;
+    "offsetY": number;
+    "fraction": number;
+    "samples": number;
+    "halfBlur": number;
 } => {
     const halfBlur = Math.ceil(blur * 0.5);
     const fraction = 1 - (halfBlur - blur * 0.5);

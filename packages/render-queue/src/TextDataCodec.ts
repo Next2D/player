@@ -1,40 +1,40 @@
 interface ITextDataCodecFormat {
-    font: string | null;
-    size: number | null;
-    color: number | null;
-    bold: boolean | null;
-    italic: boolean | null;
-    underline: boolean | null;
-    align: "center" | "left" | "right" | null;
-    leftMargin: number | null;
-    rightMargin: number | null;
-    leading: number | null;
-    letterSpacing: number | null;
+    "font": string | null;
+    "size": number | null;
+    "color": number | null;
+    "bold": boolean | null;
+    "italic": boolean | null;
+    "underline": boolean | null;
+    "align": "center" | "left" | "right" | null;
+    "leftMargin": number | null;
+    "rightMargin": number | null;
+    "leading": number | null;
+    "letterSpacing": number | null;
 }
 
 interface ITextDataCodecObject {
-    mode: "break" | "wrap" | "image" | "text";
-    text: string;
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-    line: number;
-    textFormat: ITextDataCodecFormat;
+    "mode": "break" | "wrap" | "image" | "text";
+    "text": string;
+    "x": number;
+    "y": number;
+    "w": number;
+    "h": number;
+    "line": number;
+    "textFormat": ITextDataCodecFormat;
 }
 
 export interface ITextDataCodecData {
-    textTable: ITextDataCodecObject[];
-    lineTable: ITextDataCodecObject[];
-    ascentTable: number[];
-    heightTable: number[];
-    widthTable: number[];
+    "textTable": ITextDataCodecObject[];
+    "lineTable": ITextDataCodecObject[];
+    "ascentTable": number[];
+    "heightTable": number[];
+    "widthTable": number[];
 }
 
 type ITextDataTuple = [ITextDataCodecObject["mode"], string, number, number, number, number, number, number];
 type ITextDataPacked = Omit<ITextDataCodecData, "textTable" | "lineTable"> & {
-    textTable: ITextDataTuple[];
-    lineTable: ITextDataTuple[];
+    "textTable": ITextDataTuple[];
+    "lineTable": ITextDataTuple[];
 };
 type ITextDataWire = [number, ITextDataCodecFormat[], ITextDataPacked];
 
@@ -92,9 +92,14 @@ export const decodeTextData = (json: string): ITextDataCodecData | null =>
             return values;
         }
         return {
-            "mode": values[0], "text": values[1],
-            "x": values[2], "y": values[3], "w": values[4], "h": values[5],
-            "line": values[6], "textFormat": formats[values[7]]
+            "mode": values[0],
+            "text": values[1],
+            "x": values[2],
+            "y": values[3],
+            "w": values[4],
+            "h": values[5],
+            "line": values[6],
+            "textFormat": formats[values[7]]
         };
     };
     return {

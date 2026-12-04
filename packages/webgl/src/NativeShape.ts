@@ -34,7 +34,7 @@ export interface INativeShape {
  * @public
  */
 export const $nativeShape: INativeShape | null =
-    (globalThis as unknown as { __next2dShape?: INativeShape }).__next2dShape || null;
+    (globalThis as unknown as { "__next2dShape"?: INativeShape }).__next2dShape || null;
 
 /**
  * @description 実行環境が線の外周の計算 (strokeSize) も提供しているかどうか

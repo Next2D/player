@@ -3,15 +3,12 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
-import { execute as displayObjectGenerateHashService } from "../../DisplayObject/service/DisplayObjectGenerateHashService";
-import { $cacheStore } from "@next2d/cache";
+import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import { renderQueue, encodeTextData } from "@next2d/render-queue";
 import { stage } from "../../Stage";
 import {
     $clamp,
     $RENDERER_TEXT_TYPE,
-    $getArray,
-    $poolArray,
     $poolBoundsArray,
     $getBoundsArray,
     $getFloat32Array6,
@@ -136,22 +133,23 @@ export const execute = (
         return;
     }
 
+    // アセットから作った TextField は、見た目がアセットどおりの間だけ、同じアセットのインスタンスと
+    // キャッシュを共有する (タイムラインで同じ文字を何度も使うときに、作り直さずに済む)。
+    // 文字・背景色・書式などを変えたインスタンスは、インスタンスごとのキー (instanceId) にする。
+    // 共有したままだと、同じキャッシュを取り合い、別のインスタンスの見た目で描かれてしまう
+    const sharesAsset = Boolean(text_field.characterId && text_field.loaderInfo)
+        && text_field.$rasterRevision === text_field.$characterRevision;
     if (!text_field.uniqueKey) {
-        if (text_field.characterId && text_field.loaderInfo) {
-
-            const values = $getArray(
-                text_field.loaderInfo.id,
-                text_field.characterId
-            );
-
-            text_field.uniqueKey = `${displayObjectGenerateHashService(new Float32Array(values))}`;
-            $poolArray(values);
-
-        } else {
-
-            text_field.uniqueKey = `${text_field.instanceId}`;
-
-        }
+        text_field.uniqueKey = sharesAsset
+            ? $cacheIdRegistry.acquireKey(
+                text_field, `c:${(text_field.loaderInfo as NonNullable<typeof text_field.loaderInfo>).id}:${text_field.characterId}`
+            )
+            : `${text_field.instanceId}`;
+    } else if (!sharesAsset && +text_field.uniqueKey < 0) {
+        // アセットのキー (表から受け取った負の ID) から、インスタンスごとのキーに切り替える
+        $cacheIdRegistry.release(text_field);
+        text_field.uniqueKey = `${text_field.instanceId}`;
+        text_field.$cache    = null;
     }
 
     // cacheAsBitmap: 指定Matrix × 自身のスケール × stageのrendererScaleでキャッシュ品質を決定
@@ -267,7 +265,7 @@ export const execute = (
 
     // Timeline characters can share a raster across instances. Keep their
     // existing invalidation rule; instance-owned text uses per-entry revisions.
-    const rasterChanged = text_field.characterId && text_field.loaderInfo
+    const rasterChanged = sharesAsset
         ? text_field.changed
         : cache !== text_field.$rasterRevision;
     if (!cache || rasterChanged) {

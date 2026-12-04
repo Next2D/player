@@ -94,16 +94,30 @@ export class CommandController
                     break;
 
                 case "initialize":
-                    await commandInitializeContextService(
-                        object.canvas as OffscreenCanvas,
-                        object.devicePixelRatio as number
-                    );
-                    globalThis.postMessage({
-                        "message": "renderFlowControl",
-                        // Both backends must bound Main -> Worker render requests.
-                        // Both backends additionally wait for GPU frame capacity above.
-                        "enabled": true
-                    });
+                    {
+                        let renderer: string;
+                        try {
+                            renderer = await commandInitializeContextService(
+                                object.canvas as OffscreenCanvas,
+                                object.devicePixelRatio as number
+                            );
+                        } catch (error) {
+                            // どの描画方式も使えない。メインに伝えて、起動を待ち続けないようにする
+                            globalThis.postMessage({
+                                "message": "rendererFailure",
+                                "reason": "initialize",
+                                "detail": error instanceof Error ? error.message : String(error)
+                            });
+                            throw error;
+                        }
+                        globalThis.postMessage({
+                            "message": "renderFlowControl",
+                            // Both backends must bound Main -> Worker render requests.
+                            // Both backends additionally wait for GPU frame capacity above.
+                            "enabled": true,
+                            "renderer": renderer
+                        });
+                    }
                     break;
 
                 case "removeCache":

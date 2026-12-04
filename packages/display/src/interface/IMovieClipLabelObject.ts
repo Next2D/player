@@ -1,4 +1,4 @@
 export interface IMovieClipLabelObject {
-    name: string;
-    frame: number;
+    "name": string;
+    "frame": number;
 }

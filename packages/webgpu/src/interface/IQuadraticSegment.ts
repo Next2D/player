@@ -9,10 +9,10 @@ export interface IQuadraticSegment {
      * @description 制御点
      *              Control point
      */
-    ctrl: IPoint;
+    "ctrl": IPoint;
     /**
      * @description 終点
      *              End point
      */
-    end: IPoint;
+    "end": IPoint;
 }

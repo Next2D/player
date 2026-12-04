@@ -5,14 +5,14 @@ import type { IPlaceObject } from "./IPlaceObject";
 import type { IDictionaryTag } from "./IDictionaryTag";
 
 export interface IMovieClipCharacter {
-    symbol?: string;
-    extends: string;
-    totalFrame: number;
-    controller: Array<Array<number>>;
-    dictionary: IDictionaryTag[];
-    placeMap: Array<Array<number>>;
-    placeObjects: IPlaceObject[];
-    labels?: IMovieClipLabelObject[];
-    actions?: IMovieClipActionObject[];
-    sounds?: IMovieClipSoundObject[];
+    "symbol"?: string;
+    "extends": string;
+    "totalFrame": number;
+    "controller": Array<Array<number>>;
+    "dictionary": IDictionaryTag[];
+    "placeMap": Array<Array<number>>;
+    "placeObjects": IPlaceObject[];
+    "labels"?: IMovieClipLabelObject[];
+    "actions"?: IMovieClipActionObject[];
+    "sounds"?: IMovieClipSoundObject[];
 }

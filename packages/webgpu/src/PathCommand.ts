@@ -420,7 +420,7 @@ export class PathCommand
     getStrokeSource(half_thickness: number, joints: number, caps: number, pixel_scale: number): IPath[]
     {
         if (this.$native && $nativeStroke) {
-            const size = ($nativeShape as { strokeSize: (t: number, j: number, c: number, p: number) => number })
+            const size = ($nativeShape as { "strokeSize": (t: number, j: number, c: number, p: number) => number })
                 .strokeSize(half_thickness, joints, caps, pixel_scale);
             if (!size) {
                 return $EMPTY_VERTICES;

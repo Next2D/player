@@ -2,6 +2,7 @@ import type { Node } from "@next2d/texture-packer";
 import { $cacheStore } from "@next2d/cache";
 import { execute as shapeCommandService } from "../service/ShapeCommandService";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
+import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { $context } from "../../RendererUtil";
 
 /**
@@ -50,8 +51,19 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     const uniqueKey = `${render_queue[index++]}`;
     const cacheKey  = `${render_queue[index++]}`;
 
-    const xScale = render_queue[index++];
-    const yScale = render_queue[index++];
+    let xScale = render_queue[index++];
+    let yScale = render_queue[index++];
+
+    // アトラスの上限を超える大きさのベクターは、解像度を下げて描き、cacheAsBitmap と同じ経路で引き伸ばす
+    let drawScaled = isCacheAsBitmap;
+    if (!isBitmap && !isGridEnabled) {
+        const ratio = displayObjectFitRasterScaleService(xMax - xMin, yMax - yMin, xScale, yScale);
+        if (ratio < 1) {
+            xScale *= ratio;
+            yScale *= ratio;
+            drawScaled = true;
+        }
+    }
 
     // フィルターキャッシュ用のユニークキー（instanceId）
     // 文字列化はフィルター使用時のみ行う
@@ -240,7 +252,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             boundsXMin, boundsYMin, boundsXMax, boundsYMax,
             render_queue, colorTransformIndex
         );
-    } else if (isCacheAsBitmap) {
+    } else if (drawScaled) {
 
         // cacheAsBitmap: Bitmapと同様の描画パスで、cacheScaleを補正
         // baseBounds原点(xMin,yMin)のスクリーン座標をtranslationに反映

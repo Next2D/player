@@ -7,8 +7,8 @@ import type { TextField } from "../../TextField";
  * @private
  */
 interface IRange {
-    min: number;
-    max: number;
+    "min": number;
+    "max": number;
 }
 
 /**

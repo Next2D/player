@@ -254,6 +254,21 @@ export class CacheStore
      * @method
      * @public
      */
+    /**
+     * @description 指定IDのキャッシュを、削除待ちのものも含めて消します (Worker へは送りません)
+     *              Removes the cache of the ID, including one waiting for removal (nothing is sent to the worker)
+     *
+     * @param  {string} id
+     * @return {void}
+     * @method
+     * @public
+     */
+    forget (id: string): void
+    {
+        this._$trash.delete(id);
+        cacheStoreRemoveByIdService(this, this._$store, id);
+    }
+
     getById (id: string): Map<string, any>
     {
         const data = this._$store.get(id);

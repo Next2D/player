@@ -7,10 +7,10 @@ export interface IBlendState {
      * @description カラーチャンネルのブレンド設定
      *              Blend component configuration for the color channel
      */
-    color: GPUBlendComponent;
+    "color": GPUBlendComponent;
     /**
      * @description アルファチャンネルのブレンド設定
      *              Blend component configuration for the alpha channel
      */
-    alpha: GPUBlendComponent;
+    "alpha": GPUBlendComponent;
 }

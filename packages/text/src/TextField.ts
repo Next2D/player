@@ -81,6 +81,20 @@ export class TextField extends InteractiveObject
     public $rasterRevision: number = $getNextTextRasterRevision();
 
     /**
+     * @description アセットから組み立てた直後の $rasterRevision (アセットから作っていなければ -1)。
+     *              $rasterRevision がこの値のままなら見た目はアセットどおりなので、同じアセットの
+     *              インスタンスと描画キャッシュを共有できる。変わったら、インスタンスごとのキャッシュにする。
+     *              The $rasterRevision right after the field was built from an asset (-1 otherwise).
+     *              While $rasterRevision keeps this value the field looks as the asset does and can share
+     *              the render cache with other instances of it. Once it changes, the cache is per instance.
+     *
+     * @type {number}
+     * @default -1
+     * @protected
+     */
+    public $characterRevision: number = -1;
+
+    /**
      * @description テキストが HTML であるかどうかを示します。
      *              Indicates whether the text is HTML.
      *
@@ -1315,5 +1329,8 @@ export class TextField extends InteractiveObject
             super.$syncLoaderInfo(loader_info);
         }
         textFieldBuildFromCharacterUseCase(this, character as ITextFieldCharacter);
+
+        // ここまでがアセットどおりの見た目
+        this.$characterRevision = this.$rasterRevision;
     }
 }

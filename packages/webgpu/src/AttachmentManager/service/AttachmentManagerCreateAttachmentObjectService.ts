@@ -10,7 +10,7 @@ import type { IAttachmentObject } from "../../interface/IAttachmentObject";
  * @protected
  */
 export const execute = (
-    id_counter: { attachmentId: number }
+    id_counter: { "attachmentId": number }
 ): IAttachmentObject => {
     return {
         "id": id_counter.attachmentId++,

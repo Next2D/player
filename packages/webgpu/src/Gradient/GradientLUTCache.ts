@@ -121,9 +121,9 @@ export const $clearGradientAttachmentObjects = (): void =>
  *              Interface for gradient LUT cache entry
  */
 interface IGradientLUTEntry {
-    texture: GPUTexture;
-    view: GPUTextureView;
-    lastUsedFrame: number;
+    "texture": GPUTexture;
+    "view": GPUTextureView;
+    "lastUsedFrame": number;
 }
 
 /**

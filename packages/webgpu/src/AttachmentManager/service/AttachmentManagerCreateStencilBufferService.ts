@@ -16,7 +16,7 @@ export const execute = (
     device: GPUDevice,
     width: number,
     height: number,
-    id_counter: { stencilId: number }
+    id_counter: { "stencilId": number }
 ): IStencilBufferObject => {
     const texture = device.createTexture({
         "size": { width, height },

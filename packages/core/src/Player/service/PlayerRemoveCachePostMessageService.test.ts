@@ -1,11 +1,14 @@
 import { execute } from "./PlayerRemoveCachePostMessageService";
-import { $cacheStore } from "@next2d/cache";
+import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import { $rendererWorker } from "../../RendererWorker";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("@next2d/cache", () => ({
     $cacheStore: {
         $removeIds: []
+    },
+    $cacheIdRegistry: {
+        flush: vi.fn()
     }
 }));
 
@@ -59,5 +62,17 @@ describe("PlayerRemoveCachePostMessageService.js test", () =>
         expect(message.buffer).toBeInstanceOf(Float32Array);
         expect(options).toBeInstanceOf(Array);
         expect(options[0]).toBeInstanceOf(ArrayBuffer);
+    });
+
+    it("削除を送ってから、解放した ID を使い回せるようにする", () =>
+    {
+        $cacheStore.$removeIds = [-3];
+        const order: string[] = [];
+        vi.mocked($rendererWorker.postMessage).mockImplementationOnce(() => { order.push("post") });
+        vi.mocked($cacheIdRegistry.flush).mockImplementationOnce(() => { order.push("flush") });
+
+        execute();
+
+        expect(order).toEqual(["post", "flush"]);
     });
 });

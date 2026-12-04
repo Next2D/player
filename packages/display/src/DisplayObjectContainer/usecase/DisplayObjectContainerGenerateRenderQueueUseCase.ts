@@ -568,6 +568,9 @@ export const execute = <P extends DisplayObjectContainer>(
     } // end cacheAsBitmap else
 
     // mask
+    // マスクが画面内に無いときは、描ける範囲が無いので子を 1 つも描かない。
+    // マスク無し(0)として送るだけだと、マスクが効かずに子が全部描かれてしまう
+    let maskOutsideViewport = false;
     const maskDisplayObject = display_object_container.mask;
     if (maskDisplayObject) {
 
@@ -579,6 +582,7 @@ export const execute = <P extends DisplayObjectContainer>(
         );
 
         if (!bounds) {
+            maskOutsideViewport = true;
             renderQueue.push1(0);
         } else {
 
@@ -621,6 +625,13 @@ export const execute = <P extends DisplayObjectContainer>(
         const child = children[idx] as DisplayObject;
 
         renderQueue.push2(child.placeId, child.clipDepth);
+
+        // コンテナのマスクが画面外: 子もタイムラインのマスクも描かない（どちらも先頭の 0 で読み飛ばされる）
+        if (maskOutsideViewport) {
+            renderQueue.push1(0);
+            child.changed = false;
+            continue;
+        }
 
         // マスクオブジェクトは描画しない（hidden=0）
         if (child.isMask) {

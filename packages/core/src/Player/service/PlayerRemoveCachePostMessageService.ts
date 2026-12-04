@@ -1,5 +1,5 @@
 import type { IRemoveCacheMessage } from "../../interface/IRemoveCacheMessage";
-import { $cacheStore } from "@next2d/cache";
+import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import { $rendererWorker } from "../../RendererWorker";
 
 /**
@@ -41,4 +41,7 @@ export const execute = (): void =>
 
     // postMessage
     $rendererWorker.postMessage(message, options);
+
+    // 削除を送った ID は、これ以降の描画で使い回してよい (Worker には削除が先に届く)
+    $cacheIdRegistry.flush();
 };

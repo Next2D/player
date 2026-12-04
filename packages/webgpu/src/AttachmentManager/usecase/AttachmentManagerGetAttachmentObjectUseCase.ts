@@ -33,7 +33,7 @@ export const execute = (
     width: number,
     height: number,
     msaa: boolean,
-    id_counter: { attachmentId: number; textureId: number; stencilId: number }
+    id_counter: { "attachmentId": number; "textureId": number; "stencilId": number }
 ): IAttachmentObject => {
     // プールから再利用
     const attachment = attachment_pool.length > 0

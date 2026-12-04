@@ -1,4 +1,4 @@
 export interface IEntriesObject {
-    name: string;
-    value: number | IEntriesObject[];
+    "name": string;
+    "value": number | IEntriesObject[];
 }

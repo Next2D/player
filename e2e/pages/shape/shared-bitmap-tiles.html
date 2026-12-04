@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Shared Bitmap Tiles</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 同じ画像を複数の Shape で並べる（マップのタイル用途）。
+    // 行1: canvas の BitmapData で beginBitmapFill
+    // 行2: setBitmapBuffer した Shape の bitmapData で beginBitmapFill
+    // 行3: 同じ Uint8Array で setBitmapBuffer
+    // 行4: beginFill（色の基準）
+    // 背景は白。塗りが半透明なら白が透けて色が薄くなる。
+    window.addEventListener("DOMContentLoaded", async () => {
+        // ?manual: 起動時には並べず、window.__addTiles(count) で後から足す（テクスチャ転送の計測用）
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape, BitmapData } = next2d.display;
+
+        const bg = new Shape();
+        bg.graphics.beginFill(0xFFFFFF).drawRect(0, 0, 480, 320).endFill();
+        root.addChild(bg);
+
+        const SIZE = 64;
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = SIZE;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#C83C28";
+        ctx.fillRect(0, 0, SIZE, SIZE);
+        ctx.fillStyle = "#2850C8";
+        ctx.fillRect(0, 0, SIZE / 2, SIZE / 2);
+        const pixels = new Uint8Array(ctx.getImageData(0, 0, SIZE, SIZE).data.buffer);
+
+        const canvasBitmap = new BitmapData(SIZE, SIZE);
+        canvasBitmap.canvas = canvas;
+
+        const source = new Shape();
+        source.setBitmapBuffer(SIZE, SIZE, pixels);
+        const bufferBitmap = source.bitmapData;
+
+        // 計測側がテクスチャ転送のフックを入れてから呼ぶ。各行 COUNT 個ずつ足す
+        window.__addTiles = (count = 6) => {
+            for (let i = 0; i < count; i++) {
+                const x = 8 + (i % 6) * 76 + Math.floor(i / 6) * 4;
+                const a = new Shape();
+                a.graphics.beginBitmapFill(canvasBitmap, null, true, false).drawRect(0, 0, SIZE, SIZE).endFill();
+                a.x = x; a.y = 8;
+                root.addChild(a);
+
+                const b = new Shape();
+                b.graphics.beginBitmapFill(bufferBitmap, null, true, false).drawRect(0, 0, SIZE, SIZE).endFill();
+                b.x = x; b.y = 84;
+                root.addChild(b);
+
+                const c = new Shape();
+                c.setBitmapBuffer(SIZE, SIZE, pixels);
+                c.x = x; c.y = 160;
+                root.addChild(c);
+
+                const d = new Shape();
+                d.graphics.beginFill(0xC83C28).drawRect(0, 0, SIZE, SIZE).endFill();
+                d.graphics.beginFill(0x2850C8).drawRect(0, 0, SIZE / 2, SIZE / 2).endFill();
+                d.x = x; d.y = 236;
+                root.addChild(d);
+            }
+        };
+        if (!new URLSearchParams(location.search).has("manual")) {
+            window.__addTiles(6);
+        }
+
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

@@ -3,15 +3,12 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
-import { execute as displayObjectGenerateHashService } from "../../DisplayObject/service/DisplayObjectGenerateHashService";
 import { $cacheStore } from "@next2d/cache";
 import { renderQueue } from "@next2d/render-queue";
 import {
     $clamp,
     $RENDERER_VIDEO_TYPE,
-    $getArray,
     $poolBoundsArray,
-    $poolArray,
     $getBoundsArray,
     $prepareFilterBuffers,
     $pushFilterBuffers,
@@ -135,22 +132,10 @@ export const execute = (
         return;
     }
 
+    // キャッシュのキーはインスタンスごと (instanceId)。アセットから作った Video でも、再生位置はインスタンスごとに
+    // 違うので、アセットのキーで共有すると、別のインスタンスの映像で描かれてしまう
     if (!video.uniqueKey) {
-        if (video.characterId && video.loaderInfo) {
-
-            const values = $getArray(
-                video.loaderInfo.id,
-                video.characterId
-            );
-
-            video.uniqueKey = `${displayObjectGenerateHashService(new Float32Array(values))}`;
-            $poolArray(values);
-
-        } else {
-
-            video.uniqueKey = `${video.instanceId}`;
-
-        }
+        video.uniqueKey = `${video.instanceId}`;
     }
 
     // rennder on

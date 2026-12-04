@@ -345,4 +345,37 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
         renderQueue.buffer.fill(0);
         renderQueue.offset = 0;
     });
+    it("マスクが画面外のときは、子を描かない（マスク無しとして全部描かない）", () =>
+    {
+        const build = (maskX: number) => {
+            const container = new MovieClip();
+            const child = new Shape();
+            child.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
+            container.addChild(child);
+            const mask = new Shape();
+            mask.graphics.beginFill(0).drawRect(0, 0, 10, 10).endFill();
+            mask.x = maskX;
+            container.mask = mask;
+            return container;
+        };
+        const matrix = new Float32Array([1, 0, 0, 1, 0, 0]);
+        const colorTransform = new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]);
+        const run = (maskX: number) => {
+            renderQueue.offset = 0;
+            renderQueue.buffer.fill(0);
+            execute(build(maskX), [], matrix, colorTransform, 100, 100);
+            return renderQueue.buffer.slice(0, renderQueue.offset);
+        };
+
+        // 画面外: マスク無し(0)・子 1 個・その子は描かない(0) で終わる
+        const outside = run(5000);
+        expect(Array.from(outside.slice(-5))).toEqual([0, 1, outside[outside.length - 3], 0, 0]);
+
+        // 画面内: マスクの範囲を送り、子は描く（キューが続く）
+        const inside = run(0);
+        expect(inside.length).toBeGreaterThan(outside.length);
+
+        renderQueue.buffer.fill(0);
+        renderQueue.offset = 0;
+    });
 });

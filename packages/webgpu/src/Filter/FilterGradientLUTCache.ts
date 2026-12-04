@@ -107,9 +107,9 @@ export const $clearFilterGradientAttachment = (): void =>
  *              Filter LUT cache entry
  */
 interface IFilterGradientLUTEntry {
-    texture: GPUTexture;
-    view: GPUTextureView;
-    lastUsedFrame: number;
+    "texture": GPUTexture;
+    "view": GPUTextureView;
+    "lastUsedFrame": number;
 }
 
 /**

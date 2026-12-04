@@ -18,12 +18,12 @@ const $entries3: GPUBindGroupEntry[] = [
 ];
 
 interface IBlurBindingCache {
-    device: GPUDevice;
-    layout: GPUBindGroupLayout;
-    sampler: GPUSampler;
-    buffer: GPUBuffer;
-    size: number | undefined;
-    groups: Map<number, GPUBindGroup>;
+    "device": GPUDevice;
+    "layout": GPUBindGroupLayout;
+    "sampler": GPUSampler;
+    "buffer": GPUBuffer;
+    "size": number | undefined;
+    "groups": Map<number, GPUBindGroup>;
 }
 
 // Only the latest buffer/layout/sampler combination is kept for each live view.

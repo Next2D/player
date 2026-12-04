@@ -21,7 +21,7 @@ export const execute = (
     width: number,
     height: number,
     smooth: boolean,
-    id_counter: { textureId: number }
+    id_counter: { "textureId": number }
 ): ITextureObject => {
     const key = `${width}x${height}_${smooth ? "smooth" : "nearest"}`;
 

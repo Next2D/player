@@ -1,4 +1,4 @@
 export interface ISoundCharacter {
-    buffer: number[] | null;
-    audioBuffer: AudioBuffer | null;
+    "buffer": number[] | null;
+    "audioBuffer": AudioBuffer | null;
 }

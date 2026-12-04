@@ -86,6 +86,7 @@ import {
     $setBitmapFrameBuffer
 } from "./FrameBufferManager";
 import {
+    $RENDER_MAX_SIZE,
     $setRenderMaxSize,
     $setWebGL2RenderingContext,
     $setSamples,
@@ -494,6 +495,19 @@ export class Context
     get atlasAttachmentObject (): IAttachmentObject
     {
         return $getAtlasAttachmentObject();
+    }
+
+    /**
+     * @description アトラスに確保できるノードの一辺の上限 (px)
+     *              Maximum side length (px) of a node allocated in the atlas
+     *
+     * @return {number}
+     * @readonly
+     * @public
+     */
+    get renderMaxSize (): number
+    {
+        return $RENDER_MAX_SIZE;
     }
 
     createNode (width: number, height: number): Node

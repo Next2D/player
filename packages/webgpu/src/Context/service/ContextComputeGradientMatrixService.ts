@@ -10,7 +10,7 @@ export const execute = (
     gradient_matrix: Float32Array,
     _context_matrix: Float32Array,
     type: number
-): { inverseMatrix: Float32Array; linearPoints: Float32Array | null } => {
+): { "inverseMatrix": Float32Array; "linearPoints": Float32Array | null } => {
     // グラデーション行列
     const ga = gradient_matrix[0];
     const gb = gradient_matrix[1];

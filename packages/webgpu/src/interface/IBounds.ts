@@ -11,20 +11,20 @@ export interface IBounds
      * @description X軸の最小値
      *              Minimum value on the X axis
      */
-    xMin: number;
+    "xMin": number;
     /**
      * @description Y軸の最小値
      *              Minimum value on the Y axis
      */
-    yMin: number;
+    "yMin": number;
     /**
      * @description X軸の最大値
      *              Maximum value on the X axis
      */
-    xMax: number;
+    "xMax": number;
     /**
      * @description Y軸の最大値
      *              Maximum value on the Y axis
      */
-    yMax: number;
+    "yMax": number;
 }

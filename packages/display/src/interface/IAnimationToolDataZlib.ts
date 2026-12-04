@@ -1,4 +1,4 @@
 export interface IAnimationToolDataZlib {
-    type: "zlib";
-    buffer: number[];
+    "type": "zlib";
+    "buffer": number[];
 }
