@@ -10,7 +10,10 @@ import { execute as shaderManagerDrawTextureUseCase } from "../../Shader/ShaderM
 import { execute as textureManagerReleaseTextureObjectUseCase } from "../../TextureManager/usecase/TextureManagerReleaseTextureObjectUseCase";
 import { execute as blendOperationUseCase } from "../../Blend/usecase/BlendOperationUseCase";
 import { $context } from "../../WebGLUtil";
-import { $getAtlasAttachmentObject } from "../../AtlasManager";
+import {
+    $getAtlasAttachmentObject,
+    $setActiveAtlasIndex
+} from "../../AtlasManager";
 
 /**
  * @description コンテナ用のカラー変換（恒等変換）
@@ -47,7 +50,13 @@ export const execute = (node: Node): void =>
     frameBufferManagerReleaseAttachmentObjectUseCase(tempAttachment, false);
 
     if (textureObject) {
-        // アトラスにバインド
+        // アトラスにバインド。子の描画中にノードの確保でページが切り替わっていることがあるため、
+        // このノードを確保したページを選び直してから描画先を取得する
+        // (選び直さないと、別のページの同じ座標に描いてしまい、そこにある別のキャッシュを壊す)
+        // Bind the atlas. Drawing the children may have switched the active page while
+        // allocating their nodes, so select the page this node belongs to first
+        // (otherwise the copy lands at the same coordinates on another page).
+        $setActiveAtlasIndex(node.index);
         const atlas = $getAtlasAttachmentObject() as IAttachmentObject;
         $context.bind(atlas);
 

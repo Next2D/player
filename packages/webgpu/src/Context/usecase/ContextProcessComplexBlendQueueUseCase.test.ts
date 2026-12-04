@@ -31,7 +31,8 @@ vi.mock("../../Blend/usecase/BlendApplyComplexBlendUseCase", () => ({
 }));
 
 vi.mock("../../AtlasManager", () => ({
-    "$getAtlasAttachmentObject": vi.fn(() => null)
+    "$getAtlasAttachmentObject": vi.fn(() => null),
+    "$getAtlasAttachmentObjectByIndex": vi.fn(() => null)
 }));
 
 describe("ContextProcessComplexBlendQueueUseCase", () =>
@@ -321,6 +322,38 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
             expect(main.msaaDirty).toBe(true); // Output dirties MSAA again for the next queued blend.
             expect(vi.mocked(frameBufferManager.releaseTemporaryAttachment).mock.calls.some(([attachment]) => attachment === main)).toBe(false);
             expect(device.queue.writeBuffer).not.toHaveBeenCalled();
+        });
+
+        it("reads each node from the atlas page it lives on, not the active page", async () =>
+        {
+            const { $getAtlasAttachmentObject, $getAtlasAttachmentObjectByIndex } = await import("../../AtlasManager");
+            const pages = [createMockAttachment(10), createMockAttachment(11)];
+            pages[0].texture!.resource = { "label": "page0" } as unknown as GPUTexture;
+            pages[1].texture!.resource = { "label": "page1" } as unknown as GPUTexture;
+            // ページ 0 が選択中だが、2 つ目のノードはページ 1 にある
+            vi.mocked($getAtlasAttachmentObject).mockReturnValue(pages[0]);
+            vi.mocked($getAtlasAttachmentObjectByIndex).mockImplementation((index: number) => pages[index] ?? null);
+            for (const index of [0, 1]) {
+                mockQueue.push({
+                    "node": { "index": index, "x": 10, "y": 20, "w": 50, "h": 40 },
+                    "x_min": 0, "y_min": 0, "x_max": 50, "y_max": 40,
+                    "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
+                    "matrix": [1, 0, 0, 0, 1, 0, 0, 0],
+                    "blend_mode": "multiply", "global_alpha": 1
+                });
+            }
+            mockBlendApplyComplexBlendUseCase.mockReturnValue(createMockAttachment(200));
+            const commandEncoder = createMockCommandEncoder();
+            execute(createMockDevice(), commandEncoder, createMockAttachment(),
+                createMockFrameBufferManager(), createMockTextureManager(), createMockPipelineManager(), createMockBufferManager());
+
+            const sources = vi.mocked(commandEncoder.copyTextureToTexture).mock.calls
+                .map(([source]) => (source.texture as unknown as { label: string }).label)
+                .filter((label) => label.startsWith("page"));
+            expect(sources).toEqual(["page0", "page1"]);
+
+            vi.mocked($getAtlasAttachmentObject).mockReturnValue(null);
+            vi.mocked($getAtlasAttachmentObjectByIndex).mockReturnValue(null);
         });
 
         it("should skip items with zero dimensions", () =>

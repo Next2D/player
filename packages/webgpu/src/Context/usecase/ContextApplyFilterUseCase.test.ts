@@ -27,7 +27,8 @@ vi.mock("../../WebGPUUtil", () => ({
 
 // Mock AtlasManager
 vi.mock("../../AtlasManager", () => ({
-    "$getAtlasAttachmentObject": vi.fn(() => null)
+    "$getAtlasAttachmentObject": vi.fn(() => null),
+    "$getAtlasAttachmentObjectByIndex": vi.fn(() => null)
 }));
 
 // Mock BlendApplyComplexBlendUseCase
@@ -455,6 +456,52 @@ describe("ContextApplyFilterUseCase", () =>
             );
 
             expect(frameBufferManager.createTemporaryAttachment).toHaveBeenCalledWith(100, 80);
+        });
+
+        it("copies from the atlas page the node lives on, not the active page", async () =>
+        {
+            const { $getAtlasAttachmentObject, $getAtlasAttachmentObjectByIndex } = await import("../../AtlasManager");
+            const page = (label: string): any => ({
+                "width": 2048, "height": 2048,
+                "texture": { "resource": { label }, "view": {} }
+            });
+            const pages = [page("page0"), page("page1")];
+            // ページ 0 が選択中だが、フィルターをかけるノードはページ 1 にある
+            vi.mocked($getAtlasAttachmentObject).mockReturnValue(pages[0]);
+            vi.mocked($getAtlasAttachmentObjectByIndex).mockImplementation((index: number) => pages[index] ?? null);
+            const node = { ...createMockNode(), "index": 1 } as Node;
+            const device = createMockDevice();
+            const commandEncoder = createMockCommandEncoder();
+            const frameBufferManager = createMockFrameBufferManager();
+            const bufferManager = createMockBufferManager();
+            const config = {
+                device,
+                commandEncoder,
+                bufferManager,
+                frameBufferManager,
+                "pipelineManager": createMockPipelineManager(),
+                "textureManager": createMockTextureManager()
+            };
+            try {
+                execute(
+                    node,
+                    100, 80,
+                    false,
+                    new Float32Array([1, 0, 0, 1, 0, 0]),
+                    new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]),
+                    "normal",
+                    new Float32Array([0, 0, 100, 80]),
+                    new Float32Array([1, 5, 5, 2]),
+                    config,
+                    { "label": "mainTextureView" } as unknown as GPUTextureView,
+                    bufferManager
+                );
+                const source = vi.mocked(commandEncoder.copyTextureToTexture).mock.calls[0][0];
+                expect((source.texture as unknown as { label: string }).label).toBe("page1");
+            } finally {
+                vi.mocked($getAtlasAttachmentObject).mockReturnValue(null);
+                vi.mocked($getAtlasAttachmentObjectByIndex).mockReturnValue(null);
+            }
         });
 
         it("should copy texture from atlas", () =>

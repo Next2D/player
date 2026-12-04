@@ -18,6 +18,7 @@ vi.mock("../../RendererUtil", () => ({
         "reset": vi.fn(),
         "setTransform": vi.fn(),
         "createNode": vi.fn(() => mockNode),
+        "reuseNode": vi.fn(() => true),
         "beginNodeRendering": vi.fn(),
         "endNodeRendering": vi.fn(),
         "drawElement": vi.fn(),
@@ -245,6 +246,22 @@ describe("TextField color transform queue offset", () => {
         expect($context.drawDisplayObject).toHaveBeenCalledWith(
             mockNode, 8, 14, 208, 164, input, 9
         );
+    });
+
+    it("selects the page of the cached node before redrawing changed text into it", () => {
+        // hasCache=0, hasNode=1: the text changed but the node is kept, so the redraw must
+        // target the page that node lives on, not whichever page is currently active.
+        const data = [...header(1, 0.5, 64), 0, 1, 4, 0,
+            2, -1, 0, 0, 100, 50, 100, 50, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 10,
+            0, 0];
+        const input = queue(data);
+        new Uint8Array(input.buffer, input.byteOffset + (3 + 31) * 4, 4)
+            .set(new TextEncoder().encode("null"));
+        vi.mocked(drawText).mockReturnValueOnce({} as OffscreenCanvas);
+        execute(input, 3);
+        expect($context.reuseNode).toHaveBeenCalledWith(mockNode);
+        expect(vi.mocked($context.reuseNode).mock.invocationCallOrder[0])
+            .toBeLessThan(vi.mocked($context.beginNodeRendering).mock.invocationCallOrder[0]);
     });
 
     it("reuses only the last small canvas after its upload and drops oversized rasters", () => {
