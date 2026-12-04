@@ -5,15 +5,12 @@ import { renderQueue } from"@next2d/render-queue";
 import { execute as displayObjectGetRawColorTransformUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawColorTransformUseCase";
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
-import { execute as displayObjectGenerateHashService } from "../../DisplayObject/service/DisplayObjectGenerateHashService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
 import { stage } from "../../Stage";
-import { $cacheStore } from "@next2d/cache";
+import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import {
     $clamp,
     $RENDERER_SHAPE_TYPE,
-    $getArray,
-    $poolArray,
     $poolBoundsArray,
     $MATRIX_ARRAY_IDENTITY,
     $getFloat32Array6,
@@ -147,18 +144,19 @@ export const execute = (
         ? Math.abs(rawMatrix[1]) < 0.001 && Math.abs(rawMatrix[2]) < 0.0001
         : false;
 
+    // キャッシュの ID は表から受け取る。ハッシュをそのまま使うと、中身の違う画像や図形が
+    // 同じ値になったときに、別のもののキャッシュで描かれてしまう
     if (!shape.uniqueKey) {
         if (shape.characterId && shape.loaderInfo) {
-            const values = $getArray(
-                shape.loaderInfo.id,
-                shape.characterId
+            shape.uniqueKey = $cacheIdRegistry.acquireKey(
+                shape, `c:${shape.loaderInfo.id}:${shape.characterId}`
             );
-            shape.uniqueKey = `${displayObjectGenerateHashService(new Float32Array(values))}`;
-            $poolArray(values);
         } else {
             shape.uniqueKey = shape.isBitmap
-                ? `${displayObjectGenerateHashService(new Float32Array((shape.$bitmapBuffer as Uint8Array).buffer))}`
-                : `${displayObjectGenerateHashService(graphics.buffer)}`;
+                ? $cacheIdRegistry.acquireBitmap(
+                    shape, shape.$bitmapBuffer as Uint8Array, graphics.xMax, graphics.yMax
+                )
+                : $cacheIdRegistry.acquireVector(shape, graphics.buffer);
         }
     }
 

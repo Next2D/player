@@ -3,15 +3,12 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
-import { execute as displayObjectGenerateHashService } from "../../DisplayObject/service/DisplayObjectGenerateHashService";
-import { $cacheStore } from "@next2d/cache";
+import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import { renderQueue, encodeTextData } from "@next2d/render-queue";
 import { stage } from "../../Stage";
 import {
     $clamp,
     $RENDERER_TEXT_TYPE,
-    $getArray,
-    $poolArray,
     $poolBoundsArray,
     $getBoundsArray,
     $getFloat32Array6,
@@ -139,13 +136,9 @@ export const execute = (
     if (!text_field.uniqueKey) {
         if (text_field.characterId && text_field.loaderInfo) {
 
-            const values = $getArray(
-                text_field.loaderInfo.id,
-                text_field.characterId
+            text_field.uniqueKey = $cacheIdRegistry.acquireKey(
+                text_field, `c:${text_field.loaderInfo.id}:${text_field.characterId}`
             );
-
-            text_field.uniqueKey = `${displayObjectGenerateHashService(new Float32Array(values))}`;
-            $poolArray(values);
 
         } else {
 
