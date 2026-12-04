@@ -88,6 +88,18 @@ export class Shape extends DisplayObject
     public $bitmapBuffer: Uint8Array | null;
 
     /**
+     * @description アセットから組み立てた後に、図形が描き換えられたかどうか。
+     *              描き換えた Shape はアセットの絵と違うので、キャッシュのキーをアセットではなく中身から決める。
+     *              Whether the graphics were changed after the shape was built from an asset.
+     *              A changed shape no longer matches the asset, so its cache key comes from its content.
+     *
+     * @type {boolean}
+     * @default false
+     * @protected
+     */
+    public $graphicsEdited: boolean;
+
+    /**
      * @constructor
      * @public
      */
@@ -106,6 +118,8 @@ export class Shape extends DisplayObject
         // bitmap
         this.$bitmapBuffer = null;
         this.isBitmap      = false;
+
+        this.$graphicsEdited = false;
     }
 
     /**
@@ -254,5 +268,8 @@ export class Shape extends DisplayObject
             super.$syncLoaderInfo(loader_info);
         }
         shapeBuildFromCharacterUseCase(this, character as IShapeCharacter);
+
+        // アセットの絵に戻ったので、アセットのキーで共有してよい
+        this.$graphicsEdited = false;
     }
 }

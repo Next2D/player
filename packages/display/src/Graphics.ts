@@ -31,6 +31,7 @@ import { execute as graphicsDrawRectService } from "./Graphics/service/GraphicsD
 import { execute as graphicsDrawRoundRectService } from "./Graphics/service/GraphicsDrawRoundRectService";
 import { execute as graphicsToBufferService } from "./Graphics/service/GraphicsToBufferService";
 import { execute as graphicsInvalidateOwnerCacheUseCase } from "./Graphics/usecase/GraphicsInvalidateOwnerCacheUseCase";
+import { execute as graphicsMarkChangedUseCase } from "./Graphics/usecase/GraphicsMarkChangedUseCase";
 import {
     $getArray,
     $poolArray,
@@ -804,7 +805,11 @@ export class Graphics
             this.$recodes = graphics.$recodes.slice(0);
         }
 
-        this._$buffer = null;
+        this._$buffer    = null;
+        this.isConfirmed = false;
+
+        // 中身が入れ替わったので、所有する DisplayObject の描画キャッシュを破棄する
+        graphicsInvalidateOwnerCacheUseCase(this);
     }
 
     /**
@@ -892,7 +897,7 @@ export class Graphics
         }
 
         // marge path
-        this.isConfirmed = false;
+        graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
             this._$fills.push($CUBIC, control_x1, control_y1, control_x2, control_y2, anchor_x, anchor_y);
         }
@@ -976,7 +981,7 @@ export class Graphics
         }
 
         // marge path
-        this.isConfirmed = false;
+        graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
             this._$fills.push($CURVE_TO, control_x, control_y, anchor_x, anchor_y);
         }
@@ -1473,7 +1478,7 @@ export class Graphics
         }
 
         // marge path
-        this.isConfirmed = false;
+        graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
             this._$fills.push($LINE_TO, x, y);
         }
@@ -1550,7 +1555,7 @@ export class Graphics
 
         // marge path
         if (!duplication) {
-            this.isConfirmed = false;
+            graphicsMarkChangedUseCase(this);
             if (this._$hasFillEnabled && this._$fills) {
                 this._$fills.push($MOVE_TO, x, y);
             }

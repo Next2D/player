@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Graphics Redraw Keys</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 一度描かれた図形を描き換えたとき、その結果が画面に出ること。
+    // 1) clear() せずに描き足した図形 (描き足した部分が出ないことがあった)
+    // 2) 同じアセットから作った 2 つの Shape の片方だけを描き換えた場合
+    //    (描き換えた方もアセットのキーのままで、元の絵とキャッシュを取り合っていた)
+    //    アセットからの読み込みは、characterId と $syncLoaderInfo で同じ状態を作る。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape } = next2d.display;
+
+        const bg = new Shape();
+        bg.graphics.beginFill(0xFFFFFF).drawRect(0, 0, 480, 320).endFill();
+        root.addChild(bg);
+
+        // 1) 赤い四角 → (描かれた後) 右に緑の四角を描き足す
+        const added = new Shape();
+        added.graphics.beginFill(0xC83C28).drawRect(0, 0, 80, 80).endFill();
+        added.x = 20;
+        added.y = 20;
+        root.addChild(added);
+
+        // 2) 同じアセットの 2 つの Shape (青い四角) → (描かれた後) 片方だけ黄色い円に描き換える
+        const loaderInfo = { "id": 9001 };
+        const fromAsset = (x) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(0x2850C8).drawRect(0, 0, 80, 80).endFill();
+            shape.characterId = 7;
+            shape.$syncLoaderInfo(loaderInfo);
+            shape.x = x;
+            shape.y = 180;
+            root.addChild(shape);
+            return shape;
+        };
+        fromAsset(20);
+        const changed = fromAsset(200);
+
+        let frame = 0;
+        const onEnterFrame = () => {
+            frame++;
+            if (frame === 10) {
+                added.graphics.beginFill(0x28B43C).drawRect(100, 0, 80, 80).endFill();
+                changed.graphics.clear();
+                changed.graphics.beginFill(0xE6C81E).drawCircle(40, 40, 40).endFill();
+                return;
+            }
+            if (frame >= 20) {
+                root.removeEventListener("enterFrame", onEnterFrame);
+                window.__PROBES__ = {
+                    "addedOriginal": { "x": 60, "y": 60 },
+                    "addedNew": { "x": 160, "y": 60 },
+                    "assetUnchanged": { "x": 60, "y": 220 },
+                    "assetChanged": { "x": 240, "y": 220 }
+                };
+                window.__E2E_RENDER_COMPLETE__ = true;
+            }
+        };
+        root.addEventListener("enterFrame", onEnterFrame);
+    });
+</script>
+</body>
+</html>

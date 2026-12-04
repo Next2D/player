@@ -47,11 +47,16 @@ const $updateFree = (node: Node): void =>
  *              解放する矩形を含まない枝には、一致するノードは無い。その枝はたどらずに戻る。
  *              これを省くと、解放 1 回ごとに木の全ノードをたどることになり、画面の切り替えで多数の
  *              キャッシュをまとめて解放するときに、ノード数 × 解放数の時間がかかる。
+ *              子は重ならないので、矩形を含む子は多くて 1 つ。たどる道は 1 本なので、再帰ではなくループでたどる
+ *              (木は確保のたびに深くなり、再帰ではスタックの上限を超えることがある)。
  *
  *              Child nodes always lie inside their parent's rectangle (NodeInsertService splits the
  *              parent's rectangle in two), so a branch that does not contain the rectangle being
  *              released cannot hold a matching node and is skipped. Without this, every release walks
  *              the whole tree, which costs nodes x releases when many caches are released at once.
+ *              Children do not overlap, so at most one child contains the rectangle and the walk is a
+ *              single path, done with a loop instead of recursion (the tree deepens with allocations and
+ *              recursion can exceed the call stack).
  *
  * @param  {Node} node
  * @param  {number} x
@@ -62,6 +67,36 @@ const $updateFree = (node: Node): void =>
  * @method
  * @protected
  */
+/**
+ * @description 根から、矩形を含むノードまでの道 (使い回して確保を減らす)
+ *              The path from the root to the node containing the rectangle (reused to avoid allocations)
+ *
+ * @type {Node[]}
+ * @private
+ */
+const $path: Node[] = [];
+
+/**
+ * @description ノードの矩形が、指定の矩形を含むか
+ *              Whether the node's rectangle contains the given rectangle
+ *
+ * @param  {Node} node
+ * @param  {number} x
+ * @param  {number} y
+ * @param  {number} width
+ * @param  {number} height
+ * @return {boolean}
+ * @method
+ * @private
+ */
+const $contains = (node: Node, x: number, y: number, width: number, height: number): boolean =>
+{
+    return !(x < node.x
+        || y < node.y
+        || x + width > node.x + node.w
+        || y + height > node.y + node.h);
+};
+
 export const execute = (
     node: Node,
     x: number,
@@ -71,54 +106,65 @@ export const execute = (
 ): boolean => {
 
     // このノードの矩形に含まれない矩形は、このノードにも子孫にも無い
-    if (x < node.x
-        || y < node.y
-        || x + width > node.x + node.w
-        || y + height > node.y + node.h
-    ) {
+    if (!$contains(node, x, y, width, height)) {
         return false;
     }
 
-    const left  = node.left;
-    const right = node.right;
-
-    if (left && execute(left, x, y, width, height)) {
-        if (!left.used && !(right && right.used)) {
-            // 子ノードをプールに返却
-            left.release();
-            if (right) {
-                right.release();
-            }
-            node.left = node.right = null;
-            node.used = false;
-        }
-        $updateFree(node);
-        return true;
+    // 矩形を含む子をたどる (左を先に見る。子は重ならないので、含むのは多くて 1 つ)
+    $path.length = 0;
+    let current: Node | null = node;
+    while (current) {
+        $path.push(current);
+        const left: Node | null  = current.left;
+        const right: Node | null = current.right;
+        current = left && $contains(left, x, y, width, height)
+            ? left
+            : right && $contains(right, x, y, width, height)
+                ? right
+                : null;
     }
 
-    if (right && execute(right, x, y, width, height)) {
-        if (!right.used && !(left && left.used)) {
+    // 深い方から、矩形と一致するノードを探す (子で見つからなければ、親が一致するかを見る)
+    let index = $path.length - 1;
+    for (; index > -1; --index) {
+        const target = $path[index];
+        if (x === target.x
+            && y === target.y
+            && width === target.w
+            && height === target.h
+        ) {
+            break;
+        }
+    }
+
+    if (index < 0) {
+        $path.length = 0;
+        return false;
+    }
+
+    const found = $path[index];
+    found.used = false;
+    $updateFree(found);
+
+    // 根に向かって、子が両方とも空いた枝はまとめて 1 つの空き領域に戻す
+    for (let idx = index - 1; idx > -1; --idx) {
+        const parent = $path[idx];
+        const left   = parent.left;
+        const right  = parent.right;
+        if (!(left && left.used) && !(right && right.used)) {
             // 子ノードをプールに返却
             if (left) {
                 left.release();
             }
-            right.release();
-            node.left = node.right = null;
-            node.used = false;
+            if (right) {
+                right.release();
+            }
+            parent.left = parent.right = null;
+            parent.used = false;
         }
-        $updateFree(node);
-        return true;
+        $updateFree(parent);
     }
 
-    if (x === node.x
-        && y === node.y
-        && width === node.w
-        && height === node.h
-    ) {
-        node.used = false;
-        $updateFree(node);
-        return true;
-    }
-
-    return false;
+    $path.length = 0;
+    return true;
 };

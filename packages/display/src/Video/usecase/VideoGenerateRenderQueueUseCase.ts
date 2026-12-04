@@ -3,7 +3,7 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
-import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
+import { $cacheStore } from "@next2d/cache";
 import { renderQueue } from "@next2d/render-queue";
 import {
     $clamp,
@@ -132,18 +132,10 @@ export const execute = (
         return;
     }
 
+    // キャッシュのキーはインスタンスごと (instanceId)。アセットから作った Video でも、再生位置はインスタンスごとに
+    // 違うので、アセットのキーで共有すると、別のインスタンスの映像で描かれてしまう
     if (!video.uniqueKey) {
-        if (video.characterId && video.loaderInfo) {
-
-            video.uniqueKey = $cacheIdRegistry.acquireKey(
-                video, `c:${video.loaderInfo.id}:${video.characterId}`
-            );
-
-        } else {
-
-            video.uniqueKey = `${video.instanceId}`;
-
-        }
+        video.uniqueKey = `${video.instanceId}`;
     }
 
     // rennder on

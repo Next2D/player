@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - TextField Shared Asset Key</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 同じアセットから作った TextField の片方だけを変えたとき、それぞれの見た目で描かれること。
+    // アセットのキー (loaderId と characterId) をインスタンス間で共有していたので、キャッシュを取り合っていた。
+    // アセットからの読み込み ($sync) は、characterId・$syncLoaderInfo と、組み立て直後の版数の記録で同じ状態を作る。
+    // 見た目がアセットどおりの間は共有し、変えたインスタンスだけがインスタンスごとのキャッシュになる。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape } = next2d.display;
+        const { TextField } = next2d.text;
+
+        const bg = new Shape();
+        bg.graphics.beginFill(0xFFFFFF).drawRect(0, 0, 480, 320).endFill();
+        root.addChild(bg);
+
+        const loaderInfo = { "id": 9101 };
+        const fromAsset = (x, y) => {
+            const text = new TextField();
+            text.background = true;
+            text.backgroundColor = 0x2850C8;
+            text.width = 120;
+            text.height = 60;
+            text.text = "A";
+            text.characterId = 11;
+            text.$syncLoaderInfo(loaderInfo);
+            text.$characterRevision = text.$rasterRevision;
+            text.x = x;
+            text.y = y;
+            root.addChild(text);
+            return text;
+        };
+        // 背景色だけを変える組
+        fromAsset(20, 20);
+        const colored = fromAsset(200, 20);
+        // 文字を変える組 (文字が増えると幅が変わらないよう、背景で判定する)
+        fromAsset(20, 180);
+        const typed = fromAsset(200, 180);
+
+        let frame = 0;
+        const onEnterFrame = () => {
+            frame++;
+            if (frame === 10) {
+                colored.backgroundColor = 0xE6C81E;
+                typed.backgroundColor = 0x28B43C;
+                typed.text = "B";
+                return;
+            }
+            if (frame >= 20) {
+                root.removeEventListener("enterFrame", onEnterFrame);
+                // 文字に重ならない、背景の右下を調べる
+                window.__PROBES__ = {
+                    "colorUnchanged": { "x": 130, "y": 70 },
+                    "colorChanged": { "x": 310, "y": 70 },
+                    "textUnchanged": { "x": 130, "y": 230 },
+                    "textChanged": { "x": 310, "y": 230 }
+                };
+                window.__E2E_RENDER_COMPLETE__ = true;
+            }
+        };
+        root.addEventListener("enterFrame", onEnterFrame);
+    });
+</script>
+</body>
+</html>

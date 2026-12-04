@@ -147,7 +147,7 @@ export const execute = (
     // キャッシュの ID は表から受け取る。ハッシュをそのまま使うと、中身の違う画像や図形が
     // 同じ値になったときに、別のもののキャッシュで描かれてしまう
     if (!shape.uniqueKey) {
-        if (shape.characterId && shape.loaderInfo) {
+        if (shape.characterId && shape.loaderInfo && !shape.$graphicsEdited) {
             shape.uniqueKey = $cacheIdRegistry.acquireKey(
                 shape, `c:${shape.loaderInfo.id}:${shape.characterId}`
             );

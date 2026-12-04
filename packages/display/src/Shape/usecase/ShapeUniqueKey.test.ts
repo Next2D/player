@@ -75,4 +75,49 @@ describe("Shape の uniqueKey", () =>
         draw(shape);
         expect(shape.uniqueKey).not.toBe(oldKey);
     });
+
+    it("描かれた後に clear() せずに描き足すと、変更が伝わり別の uniqueKey になる", () =>
+    {
+        const shape = new Shape();
+        shape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
+        draw(shape);
+        const oldKey = shape.uniqueKey;
+        shape.changed = false;
+
+        shape.graphics.beginFill(0x00ff00).drawRect(20, 0, 10, 10).endFill();
+        expect(shape.changed).toBe(true);
+
+        draw(shape);
+        expect(shape.uniqueKey).not.toBe(oldKey);
+    });
+
+    it("最初に描くときは、描画命令を足しても変更を何度も伝えない", () =>
+    {
+        const shape = new Shape();
+        shape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10);
+        shape.changed = false;
+        shape.graphics.lineTo(30, 30).lineTo(0, 30).endFill();
+        expect(shape.changed).toBe(false);
+    });
+
+    it("同じアセットの Shape の片方だけを描き換えると、別の uniqueKey になる", () =>
+    {
+        const fromAsset = (): Shape => {
+            const shape = new Shape();
+            shape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
+            shape.characterId = 5;
+            shape.$syncLoaderInfo({ "id": 8001 } as unknown as Parameters<Shape["$syncLoaderInfo"]>[0]);
+            return shape;
+        };
+        const a = fromAsset();
+        const b = fromAsset();
+        draw(a);
+        draw(b);
+        expect(a.uniqueKey).toBe(b.uniqueKey);
+
+        b.graphics.clear();
+        b.graphics.beginFill(0x00ff00).drawCircle(0, 0, 30).endFill();
+        draw(b);
+        expect(b.uniqueKey).not.toBe(a.uniqueKey);
+    });
 });

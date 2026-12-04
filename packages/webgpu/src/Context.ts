@@ -3390,6 +3390,19 @@ export class Context
     }
 
     /**
+     * @description アトラスに確保できるノードの一辺の上限 (px)
+     *              Maximum side length (px) of a node allocated in the atlas
+     *
+     * @return {number}
+     * @readonly
+     * @public
+     */
+    get renderMaxSize (): number
+    {
+        return WebGPUUtil.getRenderMaxSize();
+    }
+
+    /**
      * @description ノードを作成
      *              Create a node in the texture atlas
      *              アトラスがいっぱいの場合は新しいアトラスを作成して再試行

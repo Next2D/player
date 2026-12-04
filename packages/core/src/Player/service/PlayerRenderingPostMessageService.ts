@@ -71,6 +71,15 @@ const $MAX_PENDING_RENDERS: number = 2;
 let $resolveRendererReady: (() => void) | null = null;
 
 /**
+ * @description 描画側の準備に失敗したことを伝える関数（伝えた後は null）
+ *              The function that reports the renderer failed to start (null after it was called)
+ *
+ * @type {Function | null}
+ * @private
+ */
+let $rejectRendererReady: ((error: Error) => void) | null = null;
+
+/**
  * @description 描画側 (レンダラーのワーカー) の準備が終わったら解決する Promise。
  *              ワーカーは初期化の最後に renderFlowControl を送るので、それを合図にする。
  *              準備 (描画コンテキストの作成、シェーダーのコンパイルなど) の間は何も描けない。
@@ -82,10 +91,15 @@ let $resolveRendererReady: (() => void) | null = null;
  * @type {Promise<void>}
  * @protected
  */
-export const $rendererReady: Promise<void> = new Promise<void>((resolve): void =>
+export const $rendererReady: Promise<void> = new Promise<void>((resolve, reject): void =>
 {
     $resolveRendererReady = resolve;
+    $rejectRendererReady  = reject;
 });
+
+// 待っている側には失敗が伝わる。まだ誰も待っていないときに、未処理の拒否として報告されないようにする
+// Awaiting callers still see the failure; this only avoids an unhandled-rejection report before anyone awaits
+$rendererReady.catch((): undefined => undefined);
 
 // 受け取りイベントを登録
 $rendererWorker.addEventListener("message", (event: MessageEvent): void =>
@@ -94,8 +108,18 @@ $rendererWorker.addEventListener("message", (event: MessageEvent): void =>
         $limitRenderQueue = Boolean(event.data.enabled);
         if ($resolveRendererReady) {
             $resolveRendererReady();
-            $resolveRendererReady = null;
         }
+        $resolveRendererReady = null;
+        $rejectRendererReady  = null;
+        return;
+    }
+    // どの描画方式も使えなかった。createRootMovieClip が待ち続けないように、失敗として伝える
+    if (event.data.message === "rendererFailure" && event.data.reason === "initialize") {
+        if ($rejectRendererReady) {
+            $rejectRendererReady(new Error(`Renderer initialization failed: ${event.data.detail}`));
+        }
+        $resolveRendererReady = null;
+        $rejectRendererReady  = null;
         return;
     }
     if (event.data.message !== "render") {

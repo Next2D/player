@@ -216,15 +216,20 @@ export class Node
      */
     release (): void
     {
-        if (this.left) {
-            this.left.release();
-            this.left = null;
+        // 木は深くなることがあるので、再帰ではなくスタックでたどる
+        const stack: Node[] = [this];
+        while (stack.length) {
+            const node = stack.pop() as Node;
+            if (node.left) {
+                stack.push(node.left);
+                node.left = null;
+            }
+            if (node.right) {
+                stack.push(node.right);
+                node.right = null;
+            }
+            node.used = false;
+            $nodePool.push(node);
         }
-        if (this.right) {
-            this.right.release();
-            this.right = null;
-        }
-        this.used = false;
-        $nodePool.push(this);
     }
 }

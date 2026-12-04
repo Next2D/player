@@ -152,6 +152,8 @@ describe("TextField raster cache revisions", () => {
         for (const field of [first, second]) {
             vi.spyOn(field, "loaderInfo", "get").mockReturnValue(loader);
             field.characterId = 123;
+            // $sync で組み立てた直後と同じ状態 (見た目がアセットどおり)
+            field.$characterRevision = field.$rasterRevision;
         }
         draw(first);
         draw(second);
@@ -161,5 +163,36 @@ describe("TextField raster cache revisions", () => {
         expect(draw(second)[30]).toBe(1);
         first.x += 1;
         expect(draw(first)[30]).toBe(0);
+    });
+
+    it("見た目を変えたアセットの TextField は、インスタンスごとのキーに切り替える", () => {
+        const first = make();
+        const second = make();
+        const loader = new LoaderInfo();
+        for (const field of [first, second]) {
+            vi.spyOn(field, "loaderInfo", "get").mockReturnValue(loader);
+            field.characterId = 124;
+            field.$characterRevision = field.$rasterRevision;
+        }
+        draw(first);
+        draw(second);
+        expect(first.uniqueKey).toBe(second.uniqueKey);
+        expect(+first.uniqueKey).toBeLessThan(0);
+
+        second.backgroundColor = 0x28b43c;
+        draw(second);
+        expect(second.uniqueKey).toBe(`${second.instanceId}`);
+        expect(first.uniqueKey).not.toBe(second.uniqueKey);
+        // 変えていない方は共有のキーのまま
+        draw(first);
+        expect(+first.uniqueKey).toBeLessThan(0);
+    });
+
+    it("$sync で組み立てていない TextField は、characterId があってもインスタンスごとのキー", () => {
+        const field = make();
+        vi.spyOn(field, "loaderInfo", "get").mockReturnValue(new LoaderInfo());
+        field.characterId = 125;
+        draw(field);
+        expect(field.uniqueKey).toBe(`${field.instanceId}`);
     });
 });
