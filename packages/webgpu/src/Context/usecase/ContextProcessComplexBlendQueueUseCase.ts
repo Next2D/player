@@ -5,7 +5,10 @@ import type { TextureManager } from "../../TextureManager";
 import type { PipelineManager } from "../../Shader/PipelineManager";
 import { getComplexBlendQueue, clearComplexBlendQueue } from "../../Blend/BlendInstancedManager";
 import { execute as blendApplyComplexBlendUseCase } from "../../Blend/usecase/BlendApplyComplexBlendUseCase";
-import { $getAtlasAttachmentObject } from "../../AtlasManager";
+import {
+    $getAtlasAttachmentObject,
+    $getAtlasAttachmentObjectByIndex
+} from "../../AtlasManager";
 import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
 
 // プリアロケート配列
@@ -153,6 +156,13 @@ export const execute = (
     for (const item of queue) {
         const { node, x_min, y_min, x_max, y_max, color_transform, matrix, blend_mode, global_alpha } = item;
 
+        // ノードごとに、そのノードがあるページから読む (選択中のページとは限らない)
+        // Read each node from the page it lives on, which may not be the active page.
+        const nodeAtlas = $getAtlasAttachmentObjectByIndex(node.index) || atlasAttachment;
+        if (!nodeAtlas.texture) {
+            continue;
+        }
+
         const width = Math.ceil(Math.abs(x_max - x_min));
         const height = Math.ceil(Math.abs(y_max - y_min));
 
@@ -203,7 +213,7 @@ export const execute = (
                 const originalAttachment = frame_buffer_manager.createTemporaryAttachment(node.w, node.h);
                 command_encoder.copyTextureToTexture(
                     {
-                        "texture": atlasAttachment.texture.resource,
+                        "texture": nodeAtlas.texture.resource,
                         "origin": { "x": node.x, "y": node.y, "z": 0 }
                     },
                     {
@@ -252,7 +262,7 @@ export const execute = (
             } else {
                 command_encoder.copyTextureToTexture(
                     {
-                        "texture": atlasAttachment.texture.resource,
+                        "texture": nodeAtlas.texture.resource,
                         "origin": { "x": node.x, "y": node.y, "z": 0 }
                     },
                     {
@@ -266,7 +276,7 @@ export const execute = (
             srcAttachment = frame_buffer_manager.createTemporaryAttachment(blendWidth, blendHeight);
             command_encoder.copyTextureToTexture(
                 {
-                    "texture": atlasAttachment.texture.resource,
+                    "texture": nodeAtlas.texture.resource,
                     "origin": { "x": node.x, "y": node.y, "z": 0 }
                 },
                 {
