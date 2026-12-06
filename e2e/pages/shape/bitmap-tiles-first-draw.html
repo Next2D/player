@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Bitmap Tiles First Draw</title>
+    <script>
+        // 描画要求(render)の送信から、ワーカーの返却(render)までの時間を測る。
+        // 描画はワーカーで行うため、GPU の詰まりはメインの rAF より、この往復時間に表れる
+        const flow = window.__FLOW__ = { "pending": [], "latencies": [] };
+        const workers = new WeakSet();
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, ...args) {
+            if (!workers.has(this)) {
+                workers.add(this);
+                this.addEventListener("message", ({ data }) => {
+                    if (data.message === "renderFlowControl") {
+                        flow.renderer = data.renderer;
+                    }
+                    if (data.message === "render" && flow.pending.length) {
+                        flow.latencies.push(performance.now() - flow.pending.shift());
+                    }
+                });
+            }
+            if (message && message.command === "render") {
+                flow.pending.push(performance.now());
+            }
+            return Reflect.apply(post, this, [message, ...args]);
+        };
+    </script>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 内容の違う 16x16 のビットマップを 800 枚、同じフレームで初めて表示する（マップのタイル用途）。
+    // 各タイルの上半分は番号ごとに違う色、下半分は共通の青。
+    // window.__reveal() で一斉に表示し、window.__drawVector() で後からベクターを描いてアトラスを解決させる
+    window.addEventListener("DOMContentLoaded", async () => {
+        const STAGE_W = 640;
+        const STAGE_H = 400;
+        const SIZE = 16;
+        const COUNT = 800;
+        const COLUMNS = 40;
+
+        const root = await next2d.createRootMovieClip(STAGE_W, STAGE_H, 60);
+        const { Shape, Sprite } = next2d.display;
+
+        const bg = new Shape();
+        bg.graphics.beginFill(0xFFFFFF).drawRect(0, 0, STAGE_W, STAGE_H).endFill();
+        root.addChild(bg);
+
+        const topColor = (i) => [200, i & 0xFF, 40 + (i >> 8) * 50];
+        const BOTTOM = [40, 80, 200];
+
+        const layer = new Sprite();
+        layer.visible = false;
+        root.addChild(layer);
+
+        for (let i = 0; i < COUNT; i++) {
+            const pixels = new Uint8Array(SIZE * SIZE * 4);
+            const top = topColor(i);
+            for (let y = 0; y < SIZE; y++) {
+                const color = y < SIZE / 2 ? top : BOTTOM;
+                for (let x = 0; x < SIZE; x++) {
+                    const p = (y * SIZE + x) * 4;
+                    pixels[p] = color[0];
+                    pixels[p + 1] = color[1];
+                    pixels[p + 2] = color[2];
+                    pixels[p + 3] = 255;
+                }
+            }
+            const tile = new Shape();
+            tile.setBitmapBuffer(SIZE, SIZE, pixels);
+            tile.x = (i % COLUMNS) * SIZE;
+            tile.y = Math.floor(i / COLUMNS) * SIZE;
+            layer.addChild(tile);
+        }
+
+        window.__TILES__ = { SIZE, COUNT, COLUMNS, STAGE_W, STAGE_H, BOTTOM, "top": [] };
+        for (let i = 0; i < COUNT; i++) {
+            window.__TILES__.top.push(topColor(i));
+        }
+
+        // 毎フレーム少し動かす図形。描画要求が毎フレーム出るので、GPU が詰まるとワーカーの返却が遅れる
+        const marker = new Shape();
+        marker.graphics.beginFill(0x000000).drawRect(0, 0, 8, 8).endFill();
+        marker.y = 330;
+        root.addChild(marker);
+
+        // 表示した後の frames フレームについて、最長の rAF 間隔と最長の描画往復時間を返す
+        window.__reveal = (frames = 60) => new Promise((resolve) => {
+            const flow = window.__FLOW__;
+            flow.latencies.length = 0;
+            let last = performance.now();
+            let maxFrame = 0;
+            let count = 0;
+            layer.visible = true;
+            const finish = () => {
+                // 送った描画要求がすべて返るまで待つ
+                if (flow.pending.length && performance.now() - last < 20000) {
+                    requestAnimationFrame(finish);
+                    return;
+                }
+                resolve({ maxFrame, "maxRender": Math.max(0, ...flow.latencies), "renders": flow.latencies.length });
+            };
+            const tick = (now) => {
+                maxFrame = Math.max(maxFrame, now - last);
+                last = now;
+                marker.x = count % 2 ? 0 : 8;
+                if (++count >= frames) {
+                    requestAnimationFrame(finish);
+                    return;
+                }
+                requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+        });
+
+        // 新しいベクター図形を描く（アトラスへの描画とリゾルブが起きる）
+        window.__drawVector = () => {
+            for (let i = 0; i < 8; i++) {
+                const vector = new Shape();
+                vector.graphics.beginFill(0x30A040).drawCircle(0, 0, 10 + i).endFill();
+                vector.x = 40 + i * 70;
+                vector.y = 360;
+                root.addChild(vector);
+            }
+        };
+
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>
