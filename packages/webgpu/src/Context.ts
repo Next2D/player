@@ -2273,6 +2273,26 @@ export class Context
         const width = node.w;
         const height = node.h;
 
+        // MSAA のアトラスでは、beginNodeRendering() が開いた同じアトラスのパスにそのまま描く。
+        // パスを閉じるたびにアトラス全体がリゾルブされる（シザーはリゾルブ範囲を狭めない）ため、
+        // ビットマップごとにパスを閉じると、初めて表示する枚数だけ全面リゾルブが走って止まる。
+        // 続くノードも同じパスを使い、リゾルブはパスを閉じる時の 1 回にまとまる
+        // On an MSAA atlas, draw into the pass beginNodeRendering() opened for the same atlas.
+        // Ending a pass resolves the whole atlas (the scissor does not limit the resolve), so
+        // ending it per bitmap costs one full resolve per newly shown bitmap.
+        if (attachment.msaa && attachment.msaaTexture?.view
+            && this.renderPassEncoder
+            && this.renderPassEncoder !== this.cachedFilterPass
+            && node.index >= 0
+            && this.nodeRenderPassAtlasIndex === node.index
+            && this.currentNodeScissor
+            && this.currentRenderTarget === attachment.texture.view
+        ) {
+            this.ensureNodeAreaCleared();
+            this.drawPixelsToMsaa(attachment, node, pixels, width, height);
+            return;
+        }
+
         // レンダーパスがアクティブな場合はマージンクリアしてから終了
         if (this.renderPassEncoder) {
             if (this.renderPassEncoder !== this.cachedFilterPass) {
@@ -2398,13 +2418,20 @@ export class Context
             $msaaDescriptor.depthStencilAttachment = undefined;
         }
 
-        const renderPass = this.commandEncoder!.beginRenderPass($msaaDescriptor);
+        // 開いているノードパス（同じアトラス・MSAA）があればそこに描き、パスは閉じない。
+        // 一時テクスチャはフレーム終了（提出後）までプールに戻らないので、提出前の writeTexture と競合しない
+        // Draw into the open node pass when there is one and keep it open. The temporary texture
+        // stays out of the pool until the frame is submitted, so its writeTexture cannot race.
+        const renderPass = this.renderPassEncoder
+            || this.commandEncoder!.beginRenderPass($msaaDescriptor);
         renderPass.setViewport(0, 0, attachment.width, attachment.height, 0, 1);
         renderPass.setScissorRect(node.x, node.y, width, height);
         renderPass.setPipeline(pipeline);
         renderPass.setBindGroup(0, bindGroup);
         renderPass.draw(6);
-        renderPass.end();
+        if (!this.renderPassEncoder) {
+            renderPass.end();
+        }
 
         // endFrame()でプールに返却
         this.pooledRenderTextures.push(tempTexture);
