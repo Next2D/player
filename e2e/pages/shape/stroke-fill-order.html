@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Stroke / Fill Order</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 1 つの Graphics の中では、命令の順に描かれる。後から描いた塗りは、先に描いた線を隠すこと。
+    // lineStyle を有効にしたまま beginFill / endFill を続けた時、先のパスの線が後の塗りの上に出てはいけない。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape } = next2d.display;
+
+        const bg = new Shape();
+        bg.graphics.beginFill(0x808080).drawRect(0, 0, 480, 320).endFill();
+        root.addChild(bg);
+
+        const SCALE = 6;
+
+        // 1: 吹き出しの尻尾（塗り + 線）の後に、線が有効なまま本体（塗り + 線）を描く
+        const bubble = new Shape();
+        bubble.graphics
+            .lineStyle(2, 0x22303A).beginFill(0xFFFFFF).moveTo(-5, 3).lineTo(0, 13).lineTo(4, 3).endFill()
+            .beginFill(0xFFFFFF).drawRoundRect(-12, -9, 24, 17, 8).endFill();
+        bubble.x = 120;
+        bubble.y = 120;
+        bubble.scaleX = bubble.scaleY = SCALE;
+        root.addChild(bubble);
+
+        // 2: 塗りなしの線を描いた後に、その線を覆う塗りを描く
+        const cover = new Shape();
+        cover.graphics
+            .lineStyle(2, 0x22303A).moveTo(-10, 0).lineTo(10, 0)
+            .beginFill(0xFFFFFF).drawRect(-8, -6, 16, 12).endFill();
+        cover.x = 340;
+        cover.y = 120;
+        cover.scaleX = cover.scaleY = SCALE;
+        root.addChild(cover);
+
+        const at = (shape, x, y) => ({ "x": shape.x + x * SCALE, "y": shape.y + y * SCALE });
+        window.__PROBES__ = {
+            // 本体の内側にある尻尾の線（左右）。本体の白で隠れるべき
+            "hidden": [at(bubble, -4, 5), at(bubble, 3.2, 5), at(cover, 0, 0)],
+            // 本体の外に出た尻尾の線、塗りの外に出た線。線の色で見えるべき
+            "visible": [at(bubble, -1.5, 10), at(bubble, 1.2, 10), at(cover, -9.5, 0)]
+        };
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

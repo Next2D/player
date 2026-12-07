@@ -223,6 +223,13 @@ export class Graphics
     private _$lineGradient: GraphicsGradientFill | null;
 
     /**
+     * @type {GraphicsBitmapFill}
+     * @default null
+     * @private
+     */
+    private _$lineBitmap: GraphicsBitmapFill | null;
+
+    /**
      * @type {string}
      * @default "round"
      * @private
@@ -292,6 +299,7 @@ export class Graphics
         this._$hasLineEnabled = false;
         this._$lineType       = 0;
         this._$lineGradient   = null;
+        this._$lineBitmap     = null;
         this._$joints         = "round";
         this._$miterLimit     = 0;
         this._$lineColor      = 0;
@@ -535,6 +543,9 @@ export class Graphics
             this.endFill();
         }
 
+        // 塗りより前に描いた線は、塗りより先に描く
+        this._$flushLine();
+
         if (!this._$fills) {
             this._$fills = $getArray();
         }
@@ -576,6 +587,9 @@ export class Graphics
         if (this._$hasFillEnabled) {
             this.endFill();
         }
+
+        // 塗りより前に描いた線は、塗りより先に描く
+        this._$flushLine();
 
         if (!this._$fills) {
             this._$fills = $getArray();
@@ -641,6 +655,9 @@ export class Graphics
             this.endFill();
         }
 
+        // 塗りより前に描いた線は、塗りより先に描く
+        this._$flushLine();
+
         if (!this._$fills) {
             this._$fills = $getArray();
         }
@@ -695,6 +712,7 @@ export class Graphics
         this._$lineWidth      = 1;
         this._$lineType       = 0;
         this._$lineGradient   = null;
+        this._$lineBitmap     = null;
         this._$joints         = "round";
         this._$miterLimit     = 0;
         this._$lineColor      = 0;
@@ -771,6 +789,10 @@ export class Graphics
 
         if (graphics._$lineGradient) {
             this._$lineGradient = graphics._$lineGradient.clone();
+        }
+
+        if (graphics._$lineBitmap) {
+            this._$lineBitmap = graphics._$lineBitmap.clone();
         }
 
         // stroke
@@ -1162,6 +1184,9 @@ export class Graphics
 
         }
 
+        // 同じパスの線は塗りの上に、後から描く塗りの下に描く
+        this._$flushLine();
+
         // reset
         this._$fillType       = 0;
         this._$fillColor      = 0;
@@ -1186,6 +1211,107 @@ export class Graphics
     {
         if (!this._$hasLineEnabled || !this._$lines) {
             return this;
+        }
+
+        this._$pushLine();
+
+        // reset
+        this._$lineType       = 0;
+        this._$lineWidth      = 0;
+        this._$lineGradient   = null;
+        this._$lineBitmap     = null;
+        this._$lineColor      = 0;
+        this._$caps           = "none";
+        this._$joints         = "round";
+        this._$miterLimit     = 0;
+        this._$hasLineEnabled = false;
+
+        return this;
+    }
+
+    /**
+     * @description 線のパスに、移動以外の描画命令が含まれているかを返す
+     *              Returns whether the line path contains any drawing command other than moves
+     *
+     * @return {boolean}
+     * @method
+     * @private
+     */
+    private _$hasLineSegment (): boolean
+    {
+        const lines = this._$lines;
+        if (!lines) {
+            return false;
+        }
+
+        for (let idx = 0; idx < lines.length; ) {
+            switch (lines[idx]) {
+
+                case $BEGIN_PATH:
+                case $CLOSE_PATH:
+                    idx += 1;
+                    break;
+
+                case $MOVE_TO:
+                    idx += 3;
+                    break;
+
+                default:
+                    return true;
+
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @description 描きかけの線を、線のスタイルを保ったまま描画データに確定する。
+     *              命令の順に描くため、塗りの開始・終了のたびに呼び、後から描く塗りが先の線を隠せるようにする。
+     *              Commits the pending stroke while keeping the line style,
+     *              so that strokes are drawn in command order with fills.
+     *
+     * @return {void}
+     * @method
+     * @private
+     */
+    private _$flushLine (): void
+    {
+        if (!this._$hasLineEnabled || !this._$lines || !this._$hasLineSegment()) {
+            return ;
+        }
+
+        this._$pushLine();
+
+        // 同じスタイルで、現在の描画位置から線を続ける
+        this._$lines = $getArray();
+        this._$lines.push(
+            Graphics.BEGIN_PATH,
+            Graphics.MOVE_TO,
+            this._$positionX,
+            this._$positionY
+        );
+    }
+
+    /**
+     * @description 描きかけの線のパスとスタイルを描画データに追加する
+     *              Pushes the pending line path and its style to the drawing data
+     *
+     * @return {void}
+     * @method
+     * @private
+     */
+    private _$pushLine (): void
+    {
+        if (!this._$lines) {
+            return ;
+        }
+
+        // 移動しか無い線は描くものが無いので捨てる
+        if (!this._$hasLineSegment()) {
+            $poolArray(this._$lines);
+            this._$lines = null;
+            return ;
         }
 
         if (!this.$recodes) {
@@ -1230,31 +1356,19 @@ export class Graphics
                 break;
 
             case Graphics.BITMAP_STROKE:
-                if (this._$fillBitmap) {
+                if (this._$lineBitmap) {
                     this.$recodes.push(
                         this._$lineType,
                         this._$lineWidth,
                         this._$caps,
                         this._$joints,
                         this._$miterLimit,
-                        ...this._$fillBitmap.toArray()
+                        ...this._$lineBitmap.toArray()
                     );
                 }
                 break;
 
         }
-
-        // reset
-        this._$lineType       = 0;
-        this._$lineWidth      = 0;
-        this._$lineGradient   = null;
-        this._$lineColor      = 0;
-        this._$caps           = "none";
-        this._$joints         = "round";
-        this._$miterLimit     = 0;
-        this._$hasLineEnabled = false;
-
-        return this;
     }
 
     /**
@@ -1293,7 +1407,7 @@ export class Graphics
         this._$lines.push(Graphics.BEGIN_PATH);
 
         this._$lineType   = Graphics.BITMAP_STROKE;
-        this._$fillBitmap = new GraphicsBitmapFill(
+        this._$lineBitmap = new GraphicsBitmapFill(
             bitmap_data, matrix, repeat, smooth
         );
 
