@@ -4,6 +4,15 @@ import { $samples } from "./WebGPUUtil";
 interface IAtlasScratch {
     "color": GPUTexture;
     "stencil": GPUTexture;
+    /**
+     * MSAA のアトラスで、各ページが持つ単一サンプルのステンシル。描画には MSAA のステンシルを使い、
+     * これは「ステンシルを使うページか」の目印にしかならないので、ページごとに作らず共有する
+     * (4096 四方で 1 ページ 16 MiB、8192 四方で 64 MiB)。
+     * The single-sample stencil each MSAA atlas page carries. Drawing uses the multisample stencil and
+     * this one only marks the page as stencil-capable, so it is shared instead of created per page
+     * (16 MiB per page at 4096, 64 MiB at 8192).
+     */
+    "single": GPUTexture;
     "owner": GPUTexture | null;
     "pipeline": GPURenderPipeline;
 }
@@ -36,6 +45,11 @@ export function atlasScratch(device: GPUDevice, width: number, height: number): 
             "size": { width, height },
             "format": "stencil8",
             "sampleCount": $samples,
+            "usage": GPUTextureUsage.RENDER_ATTACHMENT
+        }),
+        "single": device.createTexture({
+            "size": { width, height },
+            "format": "stencil8",
             "usage": GPUTextureUsage.RENDER_ATTACHMENT
         }),
         "owner": null,

@@ -67,4 +67,23 @@ describe("TextureManagerReleaseTextureObjectUseCase.js method test", () =>
             $acquirePooledTexture(128, 128);
         }
     });
+
+    it("use_pool=false の時はプールへ返さず削除する", () =>
+    {
+        const textureObject = {
+            "id": 0,
+            "resource": { "delete": false } as unknown as WebGLTexture,
+            "width": 16,
+            "height": 16,
+            "area": 256,
+            "smooth": false,
+            "dirty": false,
+            "pooled": false
+        };
+        execute(textureObject, false);
+        // @ts-ignore
+        expect(textureObject.resource.delete).toBe(true);
+        expect(textureObject.pooled).toBe(false);
+        expect($acquirePooledTexture(16, 16)).toBeNull();
+    });
 });

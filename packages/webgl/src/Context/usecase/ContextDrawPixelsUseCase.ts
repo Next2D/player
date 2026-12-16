@@ -18,7 +18,13 @@ import { execute as blendResetService } from "../../Blend/service/BlendResetServ
  */
 export const execute = (node: Node, pixels: Uint8Array): void =>
 {
-    const textureObject = textureManagerCreateFromPixelsUseCase(node.w, node.h, pixels);
+    // プールのテクスチャは使わない。初めて表示するビットマップが多いと、同じ大きさの
+    // テクスチャを描画待ちのまま書き換え続けることになり、GPU がその都度直列化して止まる
+    // (16 四方 800 枚で約 300ms)。毎回新しいテクスチャへ転送し、描いたら削除する
+    // Do not use a pooled texture. Rewriting the same texture while earlier draws still
+    // read it makes the GPU serialize every upload, which stalls when many bitmaps are
+    // shown for the first time. Upload into a fresh texture and delete it after drawing.
+    const textureObject = textureManagerCreateFromPixelsUseCase(node.w, node.h, pixels, false, false);
 
     const shaderManager = variantsBlendTexturePremultiplyShaderService();
     shaderManagerSetTextureUniformService(shaderManager, node.w, node.h);
@@ -27,6 +33,6 @@ export const execute = (node: Node, pixels: Uint8Array): void =>
     blendResetService();
     shaderManagerDrawTextureUseCase(shaderManager);
 
-    // テクスチャオブジェクトを解放
-    textureManagerReleaseTextureObjectUseCase(textureObject);
+    // テクスチャオブジェクトを削除 (描画待ちの間は GL が保持する)
+    textureManagerReleaseTextureObjectUseCase(textureObject, false);
 };

@@ -2,7 +2,7 @@ import type { Node } from "@next2d/texture-packer";
 import type { IAttachmentObject } from "./interface/IAttachmentObject";
 import type { ITextureObject } from "./interface/ITextureObject";
 import { $currentAttachment } from "./FrameBufferManager";
-import { $getAtlasAttachmentObject, $setAtlasPageDirty } from "./AtlasManager";
+import { $getAtlasAttachmentObject, $setAtlasPageDirty, $setActiveAtlasIndex } from "./AtlasManager";
 import { $gl, $context, $RENDER_MAX_SIZE } from "./WebGLUtil";
 import { execute as bindAttachment } from "./Context/usecase/ContextBindUseCase";
 import { execute as beginNode } from "./Context/service/ContextBeginNodeRenderingService";
@@ -127,6 +127,10 @@ export const queueTextUpload = (node: Node, source: OffscreenCanvas): boolean =>
     if (!canvasContext) {
         return false;
     }
+    // 共有アタッチメントをこのノードのページへ向ける。別のページの描き込みが残っていれば、
+    // ここで転写される (置き場所を決める前に行う。転写の前にたまった文字を描き出すため)
+    $setActiveAtlasIndex(node.index);
+    const attachment = $getAtlasAttachmentObject();
     flushTextUploadsForNode(node);
     if (count === limit) {
         flushTextUploads();
@@ -139,7 +143,6 @@ export const queueTextUpload = (node: Node, source: OffscreenCanvas): boolean =>
     if (y + height > size) {
         flushTextUploads();
     }
-    const attachment = $getAtlasAttachmentObject();
     canvasContext.drawImage(source, x, y);
     const offset = count * 6;
     data[offset] = node.x;

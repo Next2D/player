@@ -33,9 +33,7 @@ vi.mock("../../AtlasManager", async (importOriginal) =>
     const mod = await importOriginal<typeof import("../../AtlasManager")>();
     return {
         ...mod,
-        "$activeAtlasIndex": 0,
-        "$getActiveTransferBounds": vi.fn(() => [0, 0, 100, 100]),
-        "$getActiveAllTransferBounds": vi.fn(() => [0, 0, 200, 200]),
+        "$activeAtlasIndex": 0
     }
 });
 

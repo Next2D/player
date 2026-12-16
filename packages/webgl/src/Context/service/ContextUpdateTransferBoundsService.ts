@@ -1,9 +1,14 @@
 import type { Node } from "@next2d/texture-packer";
-import { $getActiveTransferBounds } from "../../AtlasManager";
+import { $addAtlasPendingRect } from "../../AtlasManager";
 
 /**
- * @description 転写範囲を更新します。
- *              Update the transfer range.
+ * @description ノードの範囲を、アトラスへ転写する範囲に加えます (初期化と同じく右と下に 1 ピクセル広げる)。
+ *              描き込んだノードにだけ使うこと: 共有アタッチメントの残りの部分には別のページの内容が
+ *              残っているので、描いていない範囲を加えると、そのページの正しい内容を上書きしてしまう。
+ *              Add the node's area to the areas transferred to the atlas
+ *              (one pixel wider to the right and bottom, as the node is cleared).
+ *              Use it only for nodes that were drawn: the rest of the shared attachment still holds
+ *              another page's content, so adding an area that was not drawn overwrites the page.
  *
  * @param  {Node} node
  * @return {void}
@@ -12,14 +17,5 @@ import { $getActiveTransferBounds } from "../../AtlasManager";
  */
 export const execute = (node: Node): void =>
 {
-    const bounds = $getActiveTransferBounds(node.index);
-    const xMin = bounds[0];
-    const yMin = bounds[1];
-    const xMax = bounds[2];
-    const yMax = bounds[3];
-
-    bounds[0] = Math.min(node.x, xMin);
-    bounds[1] = Math.min(node.y, yMin);
-    bounds[2] = Math.max(node.x + node.w + 1, xMax);
-    bounds[3] = Math.max(node.y + node.h + 1, yMax);
+    $addAtlasPendingRect(node.x, node.y, node.w + 1, node.h + 1);
 };

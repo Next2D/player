@@ -2,7 +2,7 @@ import { execute as frameBufferManagerReleaseAttachmentObjectUseCase } from "../
 import {
     $rootNodes,
     $setActiveAtlasIndex,
-    $getAtlasAttachmentObjects
+    $takeSharedAtlasAttachmentObject
 } from "../../AtlasManager";
 
 /**
@@ -18,11 +18,8 @@ export const execute = (): void =>
     $rootNodes.length = 0;
     $setActiveAtlasIndex(0);
 
-    const atlasAttachmentObjects = $getAtlasAttachmentObjects();
-    for (let idx = 0; idx < atlasAttachmentObjects.length; idx++) {
-        frameBufferManagerReleaseAttachmentObjectUseCase(
-            atlasAttachmentObjects[idx]
-        );
+    const attachmentObject = $takeSharedAtlasAttachmentObject();
+    if (attachmentObject) {
+        frameBufferManagerReleaseAttachmentObjectUseCase(attachmentObject);
     }
-    atlasAttachmentObjects.length = 0;
 };
