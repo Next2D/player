@@ -75,8 +75,10 @@ import {
     $getAtlasTextureObject,
     $setAtlasPageDirty,
     $rootNodes,
-    $setActiveAtlasIndex
+    $setActiveAtlasIndex,
+    $setAtlasOwnerChangeHandler
 } from "./AtlasManager";
+import { execute as frameBufferManagerTransferAtlasTextureService } from "./FrameBufferManager/service/FrameBufferManagerTransferAtlasTextureService";
 import {
     $setReadFrameBuffer,
     $setDrawFrameBuffer,
@@ -129,6 +131,14 @@ export class Context
 
         disposeTextUploads();
         $setWebGL2RenderingContext(gl);
+
+        // アトラスの共有アタッチメントを別のページへ渡す前に、それまでの描き込みを転写する
+        // (まだ描いていない文字の転送を先に描いてから)
+        $setAtlasOwnerChangeHandler((): void =>
+        {
+            flushTextUploads();
+            frameBufferManagerTransferAtlasTextureService();
+        });
         $setRenderMaxSize(gl.getParameter(gl.MAX_TEXTURE_SIZE));
         $setSamples(samples);
         $setDevicePixelRatio(device_pixel_ratio);
@@ -604,7 +614,8 @@ export class Context
         color_transform: Float32Array,
         color_transform_offset: number = 0
     ): void {
-        contextUpdateTransferBoundsService(node);
+        // 表示するだけのノードは転写範囲に加えない (描き込んだ範囲は、描いたときに加えてあり、
+        // 転写するまで残る。加えると、共有アタッチメントに残る別のページの内容で上書きしてしまう)
         blnedDrawDisplayObjectUseCase(
             node, x_min, y_min, x_max, y_max, color_transform, color_transform_offset
         );
