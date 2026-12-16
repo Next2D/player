@@ -63,7 +63,8 @@ const fixture = async () =>
     }));
     vi.doMock("./FrameBufferManager", () => ({ get $currentAttachment () { return native; } }));
     vi.doMock("./AtlasManager", () => ({
-        $getAtlasAttachmentObject: () => atlases[active], $setAtlasPageDirty: vi.fn()
+        $getAtlasAttachmentObject: () => atlases[active], $setAtlasPageDirty: vi.fn(),
+        $setActiveAtlasIndex: vi.fn()
     }));
     vi.doMock("./TextureManager", () => ({ $boundTextures: bindings }));
     vi.doMock("./Context/usecase/ContextBindUseCase", () => ({
