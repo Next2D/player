@@ -58,8 +58,40 @@ interface IFinalizationRegistry {
 }
 
 /**
+ * @description 実行環境が提供するハッシュ値の計算 (グローバルの __next2dShape.hash)。
+ *              JIT が使えない実行環境 (ゲーム機向けのホスト) が置く。無い環境 (ブラウザ) では null。
+ *              Float32Array 以外を渡すと -1 を返す。
+ *
+ *              The hash computation provided by the runtime (__next2dShape.hash on the global).
+ *              Runtimes without a JIT (hosts for game consoles) put it there; null where it is absent
+ *              (browsers). It returns -1 for anything but a Float32Array.
+ *
+ * @type {Function | null}
+ * @private
+ */
+const $nativeHash: ((buffer: Float32Array) => number) | null = ((): ((buffer: Float32Array) => number) | null =>
+{
+    const shape = (globalThis as unknown as {
+        "__next2dShape"?: { "hash"?: (buffer: Float32Array) => number }
+    }).__next2dShape;
+
+    return shape && typeof shape.hash === "function" ? shape.hash : null;
+})();
+
+/**
  * @description 32bit のハッシュ (仕分けにだけ使う。同じかどうかは中身を比べて決める)
  *              32-bit hash, used only to pick a bucket. Equality is decided by comparing the content.
+ *
+ *              画像は 1 枚で数十万バイトあり、初めて見る画像ごとに全体をなめる。JIT の無い環境では
+ *              JavaScript で計算すると 1 枚で数十 ms かかるので、実行環境が計算を提供していればそちらを使う。
+ *              値は JavaScript の計算と一致しないが、仕分けにしか使わず、同じ内容は常に同じ方法で
+ *              計算する (4 バイト境界に揃っているかで決まる) ので、表の中では食い違わない。
+ *
+ *              An image is hundreds of kilobytes and is scanned whole the first time it is seen. Without
+ *              a JIT that takes tens of milliseconds per image in JavaScript, so the runtime's computation
+ *              is used when it provides one. Its values differ from the JavaScript ones, but they only
+ *              pick buckets, and the same content always takes the same path (decided by 4-byte alignment),
+ *              so the table stays consistent.
  *
  * @param  {Uint8Array | Float32Array} data
  * @return {number}
@@ -68,6 +100,16 @@ interface IFinalizationRegistry {
  */
 const hashData = (data: Uint8Array | Float32Array): number =>
 {
+    if ($nativeHash && data.byteOffset % 4 === 0 && data.byteLength % 4 === 0) {
+        const hash = $nativeHash(data instanceof Float32Array
+            ? data
+            : new Float32Array(data.buffer, data.byteOffset, data.byteLength >>> 2)
+        );
+        if (hash >= 0) {
+            return hash;
+        }
+    }
+
     let hash = 2166136261 ^ data.byteLength;
     if (data.byteOffset % 4 === 0 && data.byteLength % 4 === 0) {
         const bits = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >>> 2);
