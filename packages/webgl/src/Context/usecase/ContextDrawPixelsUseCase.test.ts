@@ -62,4 +62,17 @@ describe("ContextDrawPixelsUseCase.js method test", () =>
             execute(mockNode, pixels);
         }).not.toThrow();
     });
+
+    it("プールのテクスチャを使わず、描いた後に削除する", async () =>
+    {
+        const { execute: create } = await import("../../TextureManager/usecase/TextureManagerCreateFromPixelsUseCase");
+        const { execute: release } = await import("../../TextureManager/usecase/TextureManagerReleaseTextureObjectUseCase");
+
+        const node = { "x": 0, "y": 0, "w": 16, "h": 16 } as Node;
+        const pixels = new Uint8Array(16 * 16 * 4);
+        execute(node, pixels);
+
+        expect(create).toHaveBeenCalledWith(16, 16, pixels, false, false);
+        expect(release).toHaveBeenCalledWith({ "width": 100, "height": 100 }, false);
+    });
 });
