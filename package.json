@@ -1,6 +1,6 @@
 {
   "name": "@next2d/player",
-  "version": "3.28.0",
+  "version": "3.29.0",
   "description": "Experience the fast and beautiful anti-aliased rendering of WebGL/WebGPU. You can create rich, interactive graphics, cross-platform applications and games without worrying about browser or device compatibility.",
   "author": "Toshiyuki Ienaga<ienaga@next2d.app> (https://github.com/ienaga/)",
   "license": "MIT",
@@ -52,14 +52,14 @@
     "url": "https://github.com/sponsors/Next2D"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "@stylistic/eslint-plugin": "^6.0.1",
+    "@playwright/test": "^1.66.0",
+    "@stylistic/eslint-plugin": "^6.1.0",
     "@webgpu/types": "^0.1.74",
-    "jsdom": "^31.0.1",
-    "oxlint": "^1.96.0",
+    "jsdom": "^31.3.0",
+    "oxlint": "^1.98.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2",
     "vitest-webgl-canvas-mock": "^1.1.0"
   },
