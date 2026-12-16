@@ -97,7 +97,8 @@ export const execute = (
     let msaaStencil: IStencilBufferObject | null = null;
 
     if (isAtlas || name === "main" || mask) {
-        const stencilTexture = device.createTexture({
+        // MSAA のアトラスは MSAA のステンシルへ描くので、単一サンプルのステンシルは全ページで共有する
+        const stencilTexture = isAtlas && useMsaa ? atlasScratch(device, width, height).single : device.createTexture({
             "size": { width, height },
             "format": "stencil8",
             "usage": GPUTextureUsage.RENDER_ATTACHMENT
