@@ -20,6 +20,25 @@ const MAX_ID: number = 0xffffff;
 const FINGERPRINT_SAMPLES: number = 64;
 
 /**
+ * @description 画像のハッシュ値に使う、連続した区間の数と 1 区間のバイト数
+ *              Number of contiguous ranges, and bytes per range, used for an image's hash
+ *
+ * @type {number}
+ * @const
+ */
+const BITMAP_HASH_CHUNKS: number = 32;
+const BITMAP_HASH_CHUNK_BYTES: number = 1024;
+
+/**
+ * @description 画像から抜き出した区間を並べる作業領域 (4 バイト境界に揃っている)
+ *              Scratch the ranges taken from an image are placed in (aligned to 4 bytes)
+ *
+ * @type {Uint8Array}
+ * @private
+ */
+let $bitmapHashScratch: Uint8Array | null = null;
+
+/**
  * @type {number}
  * @const
  */
@@ -126,6 +145,55 @@ const hashData = (data: Uint8Array | Float32Array): number =>
     }
     hash = Math.imul(hash ^ hash >>> 16, 0x85EBCA6B);
     return (hash ^ hash >>> 13) >>> 0;
+};
+
+/**
+ * @description 画像の 32bit のハッシュ (仕分けにだけ使う)。全体ではなく、全体に均等に散らばる
+ *              32 個の区間 (1 区間 1024 バイト) だけから作る。
+ *              画像は 1 枚で数十万バイトあり、全体をなめると、繰り返し読み込み直される画像
+ *              (たとえば上限付きの置き場から追い出されては読み直されるコマ) のたびに大きな計算になる。
+ *              同じかどうかは、これまでどおり中身を全部比べて決めるので、結果の ID は変わらない。
+ *              区間の外だけが違う画像は同じ仕分け先に入り、比べる手間が少し増えるだけになる。
+ *              区間は作業領域へ写してから計算するので、元の配列の位置に関わらず、同じ中身は同じ値になる。
+ *
+ *              32-bit hash of an image, used only to pick a bucket. It is made from 32 ranges
+ *              (1024 bytes each) spread evenly over the image instead of the whole of it.
+ *              An image is hundreds of kilobytes, and scanning all of it is a large cost each time an
+ *              image is loaded again (for example frames evicted from a bounded pool and reloaded).
+ *              Equality is still decided by comparing the whole content, so the resulting IDs do not
+ *              change; images that differ only outside the ranges share a bucket and cost one more
+ *              comparison. The ranges are copied into a scratch first, so equal content gets the same
+ *              value wherever the source array starts.
+ *
+ * @param  {Uint8Array} data
+ * @return {number}
+ * @method
+ * @private
+ */
+const hashBitmap = (data: Uint8Array): number =>
+{
+    const length = data.byteLength;
+    const total  = BITMAP_HASH_CHUNKS * BITMAP_HASH_CHUNK_BYTES;
+    if (length <= total * 2) {
+        return hashData(data);
+    }
+
+    if (!$bitmapHashScratch) {
+        $bitmapHashScratch = new Uint8Array(total);
+    }
+    const scratch = $bitmapHashScratch;
+
+    // 先頭と末尾の区間を必ず含め、その間を均等に割る
+    // Always include the first and last range, and divide the rest evenly
+    const span = length - BITMAP_HASH_CHUNK_BYTES;
+    for (let idx = 0; idx < BITMAP_HASH_CHUNKS; ++idx) {
+        const start = Math.floor(span * idx / (BITMAP_HASH_CHUNKS - 1));
+        scratch.set(data.subarray(start, start + BITMAP_HASH_CHUNK_BYTES), idx * BITMAP_HASH_CHUNK_BYTES);
+    }
+
+    // 全体の長さも混ぜる (区間が同じでも大きさが違えば別の値にする)
+    // Mix in the whole length too (same ranges but a different size gives another value)
+    return (hashData(scratch) ^ Math.imul(length, 0x9E3779B1)) >>> 0;
 };
 
 /**
@@ -374,7 +442,9 @@ export class CacheIdRegistry
         height: number
     ): IEntry {
 
-        const hash = hashData(data);
+        const hash = kind === KIND_BITMAP
+            ? hashBitmap(data as Uint8Array)
+            : hashData(data);
         let bucket = this._$byHash.get(hash);
         if (bucket) {
             for (let idx = 0; idx < bucket.length; ++idx) {
