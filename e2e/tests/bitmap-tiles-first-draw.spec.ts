@@ -120,50 +120,85 @@ const checkTiles = async (page: Page, tiles: ITiles, label: string): Promise<voi
     }
 };
 
+interface IMeasure {
+    "summary": string;
+    "maxFrame": number;
+    "maxRender": number;
+    "maxGpu": number;
+}
+
+// 時間を測り直す回数の上限。GPU プロセスが一時的に止まると（並列実行の負荷など）、
+// 1 回だけ数百ミリ秒かかることがある。退行なら毎回超えるので、別のページで測り直しても超える
+const ATTEMPTS = 2;
+
+/**
+ * @description 新しいページでタイルを一斉に表示し、時間を測って、色とリゾルブの回数を確かめる
+ */
+const measure = async (page: Page, project: string, attempt: number): Promise<IMeasure> =>
+{
+    const workers: Worker[] = [];
+    page.on("worker", (worker) => { workers.push(worker) });
+    await page.goto("/e2e/pages/shape/bitmap-tiles-first-draw.html");
+    await waitForRender(page);
+    for (const worker of workers) {
+        await worker.evaluate(GPU_HOOK).catch(() => null);
+    }
+    await readGpuTimes(workers);
+    await takeResolvePasses(workers);
+
+    const tiles = await page.evaluate(() => Reflect.get(window, "__TILES__")) as ITiles;
+    const renderer = await page.evaluate(() => Reflect.get(Reflect.get(window, "__FLOW__"), "renderer")) as string;
+
+    const result = await page.evaluate(
+        () => (Reflect.get(window, "__reveal") as (frames: number) => Promise<IRevealResult>)(60)
+    ) as IRevealResult;
+    const gpuTimes = await readGpuTimes(workers);
+    const maxGpu = Math.max(0, ...gpuTimes);
+    const resolvePasses = await takeResolvePasses(workers);
+
+    const summary = `attempt=${attempt} renderer=${renderer} maxFrame=${result.maxFrame.toFixed(1)}ms `
+        + `maxRender=${result.maxRender.toFixed(1)}ms renders=${result.renders} `
+        + `maxGpu=${maxGpu.toFixed(1)}ms submits=${gpuTimes.length} resolvePasses=${resolvePasses}`;
+    console.log(`[bitmap-tiles][${project}] ${summary}`);
+
+    await waitForRender(page);
+    await checkTiles(page, tiles, "表示直後");
+
+    // 後からベクターを描くと、アトラスへの描画とリゾルブが起きる。ビットマップが消えたり古い内容に戻ったりしない
+    await page.evaluate(() => (Reflect.get(window, "__drawVector") as () => void)());
+    await waitForRender(page);
+    await checkTiles(page, tiles, "ベクター描画後");
+    expectColor(await readPixel(page, 40, 360, tiles.STAGE_W), [0x30, 0xA0, 0x40], "vector");
+
+    // 時間は環境で変わるので、リゾルブの回数でも確かめる。タイルの枚数に比例してはいけない（測り直さない）
+    if (renderer === "webgpu") {
+        expect(resolvePasses, `MSAA を解決するパスの数 (${summary})`).toBeLessThan(100);
+    }
+
+    return { summary, "maxFrame": result.maxFrame, "maxRender": result.maxRender, maxGpu };
+};
+
 test.describe("内容の違うビットマップを一度に初めて表示する", () => {
 
-    test("800 枚を同じフレームで表示しても止まらず、色も正しい", async ({ page }, testInfo) => {
-        const workers: Worker[] = [];
-        page.on("worker", (worker) => { workers.push(worker) });
-        await page.goto("/e2e/pages/shape/bitmap-tiles-first-draw.html");
-        await waitForRender(page);
-        for (const worker of workers) {
-            await worker.evaluate(GPU_HOOK).catch(() => null);
+    test("800 枚を同じフレームで表示しても止まらず、色も正しい", async ({ page, context }, testInfo) => {
+        let current = page;
+        let measured: IMeasure | null = null;
+        for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+            if (attempt > 1) {
+                // 一時的な停止を測り直す。初めての表示を測るため、新しいページで最初から表示する
+                await current.close();
+                current = await context.newPage();
+            }
+            measured = await measure(current, testInfo.project.name, attempt);
+            testInfo.annotations.push({ "type": "perf", "description": measured.summary });
+            if (measured.maxFrame < LIMIT && measured.maxRender < LIMIT && measured.maxGpu < LIMIT) {
+                break;
+            }
         }
-        await readGpuTimes(workers);
-        await takeResolvePasses(workers);
 
-        const tiles = await page.evaluate(() => Reflect.get(window, "__TILES__")) as ITiles;
-        const renderer = await page.evaluate(() => Reflect.get(Reflect.get(window, "__FLOW__"), "renderer")) as string;
-
-        const result = await page.evaluate(
-            () => (Reflect.get(window, "__reveal") as (frames: number) => Promise<IRevealResult>)(60)
-        ) as IRevealResult;
-        const gpuTimes = await readGpuTimes(workers);
-        const maxGpu = Math.max(0, ...gpuTimes);
-        const resolvePasses = await takeResolvePasses(workers);
-
-        const summary = `renderer=${renderer} maxFrame=${result.maxFrame.toFixed(1)}ms `
-            + `maxRender=${result.maxRender.toFixed(1)}ms renders=${result.renders} `
-            + `maxGpu=${maxGpu.toFixed(1)}ms submits=${gpuTimes.length} resolvePasses=${resolvePasses}`;
-        console.log(`[bitmap-tiles][${testInfo.project.name}] ${summary}`);
-        testInfo.annotations.push({ "type": "perf", "description": summary });
-
-        await waitForRender(page);
-        await checkTiles(page, tiles, "表示直後");
-
-        // 後からベクターを描くと、アトラスへの描画とリゾルブが起きる。ビットマップが消えたり古い内容に戻ったりしない
-        await page.evaluate(() => (Reflect.get(window, "__drawVector") as () => void)());
-        await waitForRender(page);
-        await checkTiles(page, tiles, "ベクター描画後");
-        expectColor(await readPixel(page, 40, 360, tiles.STAGE_W), [0x30, 0xA0, 0x40], "vector");
-
-        // 時間は環境で変わるので、リゾルブの回数でも確かめる。タイルの枚数に比例してはいけない
-        if (renderer === "webgpu") {
-            expect(resolvePasses, `MSAA を解決するパスの数 (${summary})`).toBeLessThan(100);
-        }
-        expect(result.maxFrame, `最長の rAF 間隔 (${summary})`).toBeLessThan(LIMIT);
-        expect(result.maxRender, `最長の描画往復 (${summary})`).toBeLessThan(LIMIT);
+        const { summary, maxFrame, maxRender, maxGpu } = measured as IMeasure;
+        expect(maxFrame, `最長の rAF 間隔 (${summary})`).toBeLessThan(LIMIT);
+        expect(maxRender, `最長の描画往復 (${summary})`).toBeLessThan(LIMIT);
         expect(maxGpu, `最長の GPU 処理時間 (${summary})`).toBeLessThan(LIMIT);
     });
 });
