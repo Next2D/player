@@ -68,6 +68,17 @@ export class Shape extends DisplayObject
     public readonly cacheParams: number[];
 
     /**
+     * @description cacheKey を文字列にした値と、その元の cacheKey(レンダーキュー生成で使い回す)
+     *              The cacheKey as a string and the cacheKey it was made from (reused by render queue generation)
+     *
+     * @type {string}
+     * @default ""
+     * @public
+     */
+    public $cacheKeyString: string;
+    public $cacheKeyStringOf: number;
+
+    /**
      * @description ビットマップ描画の判定フラグ
      *              Bitmap drawing judgment flag
      *
@@ -110,6 +121,8 @@ export class Shape extends DisplayObject
         this.isShape     = true;
         this.cacheKey    = 0;
         this.cacheParams = $getArray(0, 0, 0);
+        this.$cacheKeyString   = "";
+        this.$cacheKeyStringOf = NaN;
 
         // private
         this._$graphics = null;

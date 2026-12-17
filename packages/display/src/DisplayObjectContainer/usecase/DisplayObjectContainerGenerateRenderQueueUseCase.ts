@@ -19,7 +19,6 @@ import { stage } from "../../Stage";
 import { renderQueue } from "@next2d/render-queue";
 import { $cacheStore } from "@next2d/cache";
 import {
-    $clamp,
     $getBoundsArray,
     $poolBoundsArray,
     $RENDERER_CONTAINER_TYPE,
@@ -75,7 +74,16 @@ export const execute = <P extends DisplayObjectContainer>(
     }
 
     // transformed ColorTransform(tColorTransform)
-    const rawColor = displayObjectGetRawColorTransformUseCase(display_object_container);
+    // タイムライン上に置かれていないもの(placeObject が無く placeId が -1)は、getter と同じ値を直接読む。
+    // 毎フレーム全ノードで呼ぶため、関数呼び出しを省く(JIT の無い環境で効く)
+    // Read the same value the getter returns directly for objects not placed on a timeline.
+    const timelinePlaced = display_object_container.placeObject !== null
+        || display_object_container.placeId !== -1;
+    const rawColor = display_object_container.$colorTransform
+        ? display_object_container.$colorTransform.rawData
+        : timelinePlaced
+            ? displayObjectGetRawColorTransformUseCase(display_object_container)
+            : null;
     let tColorTransform = rawColor
         && (rawColor[0] !== 1 || rawColor[1] !== 1
         || rawColor[2] !== 1 || rawColor[3] !== 1
@@ -84,7 +92,10 @@ export const execute = <P extends DisplayObjectContainer>(
         ? ColorTransform.multiply(color_transform, rawColor)
         : color_transform;
 
-    const alpha = $clamp(tColorTransform[3] + tColorTransform[7] / 255, 0, 1, 0);
+    // $clamp(value, 0, 1, 0) と同じ
+    // Same as $clamp(value, 0, 1, 0)
+    const alphaValue = tColorTransform[3] + tColorTransform[7] / 255;
+    const alpha = isNaN(alphaValue) ? 0 : Math.min(Math.max(0, alphaValue), 1);
     if (!alpha) {
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
@@ -103,7 +114,11 @@ export const execute = <P extends DisplayObjectContainer>(
     }
 
     // transformed matrix(tMatrix)
-    const rawMatrix = displayObjectGetRawMatrixUseCase(display_object_container);
+    const rawMatrix = display_object_container.$matrix
+        ? display_object_container.$matrix.rawData
+        : timelinePlaced
+            ? displayObjectGetRawMatrixUseCase(display_object_container)
+            : null;
     let tMatrix = rawMatrix
         && (rawMatrix[0] !== 1 || rawMatrix[1] !== 0
         || rawMatrix[2] !== 0 || rawMatrix[3] !== 1
@@ -128,8 +143,14 @@ export const execute = <P extends DisplayObjectContainer>(
     renderQueue.push2(1, $RENDERER_CONTAINER_TYPE);
 
     // blendMode
-    const blendMode = display_object_container.blendMode;
-    renderQueue.push1(displayObjectBlendToNumberService(blendMode));
+    const blendMode = display_object_container.$blendMode
+        || (timelinePlaced ? display_object_container.blendMode : "normal");
+    renderQueue.push1(blendMode === "normal" ? 11 : displayObjectBlendToNumberService(blendMode));
+
+    // filters (getter と同じ値)
+    // filters (same value as the getter)
+    const containerFilters = display_object_container.$filters
+        || (timelinePlaced ? display_object_container.filters : null);
 
     // cacheAsBitmap: フィルターキャッシュ形式でコンテナ全体をビットマップキャッシュ
     // キャッシュテクスチャは親のスケールを含むサイズで描画し、
@@ -179,7 +200,7 @@ export const execute = <P extends DisplayObjectContainer>(
         ) === bitmapCacheKey;
 
         // コンテナ自身のフィルター境界を収集
-        const cacheFilters = display_object_container.filters;
+        const cacheFilters = containerFilters;
         const cacheFilterBounds = $getBoundsArray(0, 0, 0, 0);
         if (cacheFilters) {
             for (let idx = 0; idx < cacheFilters.length; idx++) {
@@ -351,7 +372,7 @@ export const execute = <P extends DisplayObjectContainer>(
     } else {
 
         // filters
-        const filters = display_object_container.filters;
+        const filters = containerFilters;
         if (filters) {
 
             // cacheStoreキー用のinstanceId文字列(遅延メモ化)。uniqueKeyは流用不可
@@ -618,6 +639,11 @@ export const execute = <P extends DisplayObjectContainer>(
     // children
     renderQueue.push1(children.length);
 
+    // 自身が filter を発動した、または既に filter layer 内にいる場合は、
+    // 子コンテナに伝播して cacheAsBitmap 合成scaleの二重適用を防ぐ
+    const childInFilterLayer = in_filter_layer
+        || Boolean(containerFilters && containerFilters.length);
+
     let clipDepth = 0;
     let canRenderMask = true;
     for (let idx = 0; idx < children.length; ++idx) {
@@ -695,10 +721,15 @@ export const execute = <P extends DisplayObjectContainer>(
             continue;
         }
 
-        // 自身が filter を発動した、または既に filter layer 内にいる場合は、
-        // 子コンテナに伝播して cacheAsBitmap 合成scaleの二重適用を防ぐ
-        const childInFilterLayer = in_filter_layer
-            || Boolean(display_object_container.filters && display_object_container.filters.length);
+        // 非表示の子は、各生成関数の先頭と同じく 0 だけを積む(関数を呼ばない)
+        // A hidden child pushes only 0, exactly as each generator does first (without calling it)
+        if (!child.visible
+            && (child.isContainerEnabled || child.isShape || child.isText || child.isVideo)
+        ) {
+            renderQueue.push1(0);
+            child.changed = false;
+            continue;
+        }
 
         switch (true) {
 
