@@ -37,6 +37,28 @@ describe("CacheIdRegistry", () =>
         expect(registry.acquireBitmap({}, bytes, 4, 1)).not.toBe(registry.acquireBitmap({}, bytes.slice(), 2, 2));
     });
 
+    it("大きな画像は、ハッシュに使う区間の外だけが違っても別の ID になり、中身が同じなら配列の位置に関わらず同じ ID になる", () =>
+    {
+        // 256x256 (256 KiB)。ハッシュは 32 区間 x 1024 バイトだけから作る
+        const width = 256, height = 256, bytes = width * height * 4;
+        const image = (): Uint8Array => {
+            const data = new Uint8Array(bytes);
+            for (let idx = 0; idx < bytes; ++idx) { data[idx] = idx * 31 & 0xff }
+            return data;
+        };
+        const a = registry.acquireBitmap({}, image(), width, height);
+
+        // 区間と区間の間 (最初の区間の終わりから少し先) の 1 バイトだけ違う
+        const other = image();
+        other[1024 + 100] ^= 0xff;
+        expect(registry.acquireBitmap({}, other, width, height)).not.toBe(a);
+
+        // 同じ中身を、4 バイト境界に揃っていない位置から始まる配列で渡す
+        const shifted = new Uint8Array(bytes + 1).subarray(1);
+        shifted.set(image());
+        expect(registry.acquireBitmap({}, shifted, width, height)).toBe(a);
+    });
+
     it("同じ Uint8Array を書き換えて渡し直すと、別の ID になる", () =>
     {
         const buffer = blue();
