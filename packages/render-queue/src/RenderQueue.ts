@@ -27,48 +27,62 @@ class RenderQueue
         }
     }
 
+    // 毎フレーム何千回も呼ぶため、buffer と offset はローカルに取り出してから書く
+    // (プロパティの読み書きを減らす。JIT の無い環境で効く)
+    // Called thousands of times per frame: read buffer and offset into locals first.
     push1 (a: number): void
     {
-        if (this.buffer.length < this.offset + 1) {
+        const offset = this.offset;
+        if (this.buffer.length < offset + 1) {
             this.resize(1);
         }
 
-        this.buffer[this.offset++] = a;
+        this.buffer[offset] = a;
+        this.offset = offset + 1;
     }
 
     push2 (a: number, b: number): void
     {
-        if (this.buffer.length < this.offset + 2) {
+        const offset = this.offset;
+        if (this.buffer.length < offset + 2) {
             this.resize(2);
         }
 
-        this.buffer[this.offset++] = a;
-        this.buffer[this.offset++] = b;
+        const buffer = this.buffer;
+        buffer[offset]     = a;
+        buffer[offset + 1] = b;
+        this.offset = offset + 2;
     }
 
     push4 (a: number, b: number, c: number, d: number): void
     {
-        if (this.buffer.length < this.offset + 4) {
+        const offset = this.offset;
+        if (this.buffer.length < offset + 4) {
             this.resize(4);
         }
 
-        this.buffer[this.offset++] = a;
-        this.buffer[this.offset++] = b;
-        this.buffer[this.offset++] = c;
-        this.buffer[this.offset++] = d;
+        const buffer = this.buffer;
+        buffer[offset]     = a;
+        buffer[offset + 1] = b;
+        buffer[offset + 2] = c;
+        buffer[offset + 3] = d;
+        this.offset = offset + 4;
     }
 
     push5 (a: number, b: number, c: number, d: number, e: number): void
     {
-        if (this.buffer.length < this.offset + 5) {
+        const offset = this.offset;
+        if (this.buffer.length < offset + 5) {
             this.resize(5);
         }
 
-        this.buffer[this.offset++] = a;
-        this.buffer[this.offset++] = b;
-        this.buffer[this.offset++] = c;
-        this.buffer[this.offset++] = d;
-        this.buffer[this.offset++] = e;
+        const buffer = this.buffer;
+        buffer[offset]     = a;
+        buffer[offset + 1] = b;
+        buffer[offset + 2] = c;
+        buffer[offset + 3] = d;
+        buffer[offset + 4] = e;
+        this.offset = offset + 5;
     }
 
     push7 (

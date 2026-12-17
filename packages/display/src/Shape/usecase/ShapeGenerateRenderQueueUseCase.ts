@@ -9,7 +9,6 @@ import { execute as displayObjectBlendToNumberService } from "../../DisplayObjec
 import { stage } from "../../Stage";
 import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import {
-    $clamp,
     $RENDERER_SHAPE_TYPE,
     $poolBoundsArray,
     $MATRIX_ARRAY_IDENTITY,
@@ -63,7 +62,15 @@ export const execute = (
     }
 
     // transformed ColorTransform(tColorTransform)
-    const rawColor = displayObjectGetRawColorTransformUseCase(shape);
+    // タイムライン上に置かれていないもの(placeObject が無く placeId が -1)は、getter と同じ値を直接読む。
+    // 毎フレーム全ノードで呼ぶため、関数呼び出しを省く(JIT の無い環境で効く)
+    // Read the same value the getter returns directly for objects not placed on a timeline.
+    const timelinePlaced = shape.placeObject !== null || shape.placeId !== -1;
+    const rawColor = shape.$colorTransform
+        ? shape.$colorTransform.rawData
+        : timelinePlaced
+            ? displayObjectGetRawColorTransformUseCase(shape)
+            : null;
     const tColorTransform = rawColor
         && (rawColor[0] !== 1 || rawColor[1] !== 1
         || rawColor[2] !== 1 || rawColor[3] !== 1
@@ -72,7 +79,10 @@ export const execute = (
         ? ColorTransform.multiply(color_transform, rawColor)
         : color_transform;
 
-    const alpha = $clamp(tColorTransform[3] + tColorTransform[7] / 255, 0, 1, 0);
+    // $clamp(value, 0, 1, 0) と同じ
+    // Same as $clamp(value, 0, 1, 0)
+    const alphaValue = tColorTransform[3] + tColorTransform[7] / 255;
+    const alpha = isNaN(alphaValue) ? 0 : Math.min(Math.max(0, alphaValue), 1);
     if (!alpha) {
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
@@ -82,7 +92,11 @@ export const execute = (
     }
 
     // transformed matrix(tMatrix)
-    const rawMatrix = displayObjectGetRawMatrixUseCase(shape);
+    const rawMatrix = shape.$matrix
+        ? shape.$matrix.rawData
+        : timelinePlaced
+            ? displayObjectGetRawMatrixUseCase(shape)
+            : null;
     const tMatrix = rawMatrix
         && (rawMatrix[0] !== 1 || rawMatrix[1] !== 0
         || rawMatrix[2] !== 0 || rawMatrix[3] !== 1
@@ -318,9 +332,17 @@ export const execute = (
         shape.$cache = null;
     }
 
+    // キャッシュを引くキーの文字列は、キーが変わったときだけ作り直す
+    // Rebuild the cache key string only when the key changes
+    if (shape.$cacheKeyStringOf !== cacheKey) {
+        shape.$cacheKeyStringOf = cacheKey;
+        shape.$cacheKeyString = `${cacheKey}`;
+    }
+    const cacheKeyString = shape.$cacheKeyString;
+
     const cache = shape.$cache
-        ? shape.$cache.get(`${cacheKey}`)
-        : $cacheStore.get(shape.uniqueKey, `${cacheKey}`);
+        ? shape.$cache.get(cacheKeyString)
+        : $cacheStore.get(shape.uniqueKey, cacheKeyString);
 
     if (!cache) {
 
@@ -423,7 +445,7 @@ export const execute = (
             renderQueue.setUint8(buffer);
         }
 
-        $cacheStore.set(shape.uniqueKey, `${cacheKey}`, true);
+        $cacheStore.set(shape.uniqueKey, cacheKeyString, true);
 
         if (shape.$cache) {
             shape.$cache = null;
@@ -437,11 +459,14 @@ export const execute = (
         renderQueue.push1(1);
     }
 
+    const blendMode = shape.$blendMode
+        || (timelinePlaced ? shape.blendMode : "normal");
     renderQueue.push1(
-        displayObjectBlendToNumberService(shape.blendMode)
+        blendMode === "normal" ? 11 : displayObjectBlendToNumberService(blendMode)
     );
 
-    const filters = shape.filters;
+    const filters = shape.$filters
+        || (timelinePlaced ? shape.filters : null);
     if (filters) {
 
         const bounds = $getBoundsArray(0, 0, 0, 0);
