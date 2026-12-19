@@ -20,7 +20,11 @@ export const execute = (job: Job, timestamp: number): number =>
     }
 
     // update current time
-    job.currentTime = (timestamp - job.startTime) / 1000;
+    // requestAnimationFrame の時刻はフレームの開始時刻なので、開始時に記録した performance.now() より
+    // 前になることがある。マイナスの経過時間をイージングに渡すと値が大きく外れるため 0 で止める
+    // The rAF timestamp is the frame start time and can be earlier than the performance.now()
+    // recorded at boot. A negative elapsed time makes easing overshoot wildly, so clamp it at 0.
+    job.currentTime = Math.max(0, (timestamp - job.startTime) / 1000);
 
     // update property
     jobUpdatePropertyService(
