@@ -24,6 +24,7 @@ import {
 } from "./AtlasManager";
 import { addDisplayObjectToInstanceArray, getInstancedShaderManager, getComplexBlendQueue } from "./Blend/BlendInstancedManager";
 import { execute as maskBeginMaskService } from "./Mask/service/MaskBeginMaskService";
+import { execute as maskFillStencilService } from "./Mask/service/MaskFillStencilService";
 import { execute as maskSetMaskBoundsService } from "./Mask/service/MaskSetMaskBoundsService";
 import { execute as maskEndMaskService } from "./Mask/service/MaskEndMaskService";
 import { execute as maskLeaveMaskUseCase } from "./Mask/usecase/MaskLeaveMaskUseCase";
@@ -90,21 +91,6 @@ const $IDENTITY_UV = new Float32Array([1.0, 1.0, 0.0, 0.0]);
  *              Float32Array pool for save()/restore() operations
  */
 const $matrixPool: Float32Array[] = [];
-
-/**
- * @description leaveMask() 用フルスクリーンメッシュ定数
- *              Full-screen mesh constant for leaveMask()
- */
-const $FULLSCREEN_MESH = new Float32Array([
-    // Triangle 1: (0,0), (1,0), (0,1)
-    0, 0, 0.5, 0.5, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1,
-    1, 0, 0.5, 0.5, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1,
-    0, 1, 0.5, 0.5, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1,
-    // Triangle 2: (1,0), (1,1), (0,1)
-    1, 0, 0.5, 0.5, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1,
-    1, 1, 0.5, 0.5, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1,
-    0, 1, 0.5, 0.5, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1
-]);
 
 /**
  * @description clearNodeArea() 用クワッド頂点定数
@@ -3901,31 +3887,21 @@ export class Context
             const clearLevel = currentClipLevel; // デクリメント前のレベル
             const clampedLevel = Math.min(8, Math.max(1, clearLevel));
             const pipelineName = `clip_clear_main_${clampedLevel}`;
-            const pipeline = this.pipelineManager.getPipeline(pipelineName);
 
-            if (pipeline) {
-                // ステンシル付きレンダーパスを開始
-                // resolveTargetなし: clip_clear_mainはwriteMask=0でcolorを変更しない
-                const renderPassDescriptor = this.frameBufferManager.createStencilRenderPassDescriptor(
-                    leaveColorView!,
-                    leaveStencilView,
-                    "load", // カラーは保持
-                    "load"  // ステンシルは保持（特定のビットのみクリア）
-                );
-                const passEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-
-                // 全画面矩形を描画（ステンシルビットをクリア）
-                // 17-float vertex buffer format for clip pipelines
-                // Format: position(2) + bezier(2) + color(4) + matrix(9) = 17 floats
-                // Matrix is identity: row0=(1,0,0), row1=(0,1,0), row2=(0,0,1)
-                const meshBuffer = this.bufferManager.acquireVertexBuffer($FULLSCREEN_MESH.byteLength, $FULLSCREEN_MESH);
-
-                passEncoder.setPipeline(pipeline);
-                passEncoder.setStencilReference(0); // 参照値0でREPLACE
-                passEncoder.setVertexBuffer(0, meshBuffer);
-                passEncoder.draw(6, 1, 0, 0);
-                passEncoder.end();
-            }
+            // ステンシル付きレンダーパスを開始
+            // resolveTargetなし: clip_clear_mainはwriteMask=0でcolorを変更しない
+            const renderPassDescriptor = this.frameBufferManager.createStencilRenderPassDescriptor(
+                leaveColorView!,
+                leaveStencilView,
+                "load", // カラーは保持
+                "load"  // ステンシルは保持（特定のビットのみクリア）
+            );
+            const passEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
+            maskFillStencilService(
+                this.device, passEncoder, this.bufferManager, this.pipelineManager,
+                pipelineName, 0
+            );
+            passEncoder.end();
         }
     }
 

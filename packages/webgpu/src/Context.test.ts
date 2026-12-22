@@ -142,6 +142,28 @@ describe("Context", () =>
         await expect(context.getRenderCompletion()).rejects.toThrow("lost");
     });
 
+    it("内側のマスクを抜けるとき、行列と色を渡してからステンシルを消す", () => {
+        const view = {} as GPUTextureView;
+        const attachment = {
+            "width": 100, "height": 100, "clipLevel": 2, "mask": true, "msaa": false,
+            "texture": { view }, "stencil": { view }
+        } as unknown as IAttachmentObject;
+        context["$mainAttachmentObject"] = attachment;
+        vi.spyOn(context["frameBufferManager"], "getCurrentAttachment").mockReturnValue(attachment);
+        const pipeline = { "label": "clear" } as unknown as GPURenderPipeline;
+        const getPipeline = vi.spyOn(context["pipelineManager"], "getPipeline").mockReturnValue(pipeline);
+        context.beginFrame();
+        mockRenderPassEncoder.setBindGroup.mockClear();
+        mockRenderPassEncoder.draw.mockClear();
+        context.leaveMask();
+
+        expect(getPipeline).toHaveBeenCalledWith("clip_clear_main_2");
+        expect(attachment.clipLevel).toBe(1);
+        expect(mockRenderPassEncoder.draw).toHaveBeenCalledTimes(1);
+        expect(mockRenderPassEncoder.setBindGroup.mock.invocationCallOrder[0])
+            .toBeLessThan(mockRenderPassEncoder.draw.mock.invocationCallOrder[0]);
+    });
+
     it("flushes staged images before submitting frame draws", () => {
         const flush = vi.fn();
         context["externalImageUploadBatch"] = { flush } as unknown as ExternalImageUploadBatch;
