@@ -124,6 +124,32 @@ describe("PipelineManager", () =>
         expect(descriptors.size - initialCount).toBe(10);
     });
 
+    it("マスクのまとめと消去は、本描画と同じサンプル数で、親のマスクのビットに触れない", () =>
+    {
+        const device = createMockDevice();
+        vi.stubGlobal("GPUColorWrite", { "ALL": 15 });
+        const descriptors = new Map<GPURenderPipeline, GPURenderPipelineDescriptor>();
+        vi.mocked(device.createRenderPipeline).mockImplementation(descriptor =>
+        {
+            const pipeline = {} as GPURenderPipeline;
+            descriptors.set(pipeline, descriptor);
+            return pipeline;
+        });
+        const manager = new PipelineManager(device, "bgra8unorm");
+        for (let level = 1; level <= 8; level++) {
+            const write = descriptors.get(manager.getPipeline(`clip_write_main_${level}`)!)!;
+            const merge = descriptors.get(manager.getPipeline(`mask_union_merge_${level}`)!)!;
+            const clear = descriptors.get(manager.getPipeline(`clip_clear_main_${level}`)!)!;
+            const levelBits = 0xFF << level - 1 & 0xFF;
+
+            expect(merge.multisample!.count).toBe(write.multisample!.count);
+            expect(clear.multisample!.count).toBe(write.multisample!.count);
+            expect(merge.depthStencil!.stencilReadMask).toBe(levelBits);
+            expect(merge.depthStencil!.stencilWriteMask).toBe(levelBits);
+            expect(clear.depthStencil!.stencilWriteMask).toBe(levelBits);
+        }
+    });
+
     it("creates the default gradient variants at start-up, not on first use", () =>
     {
         const device = createMockDevice();

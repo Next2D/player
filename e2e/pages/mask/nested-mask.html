@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Nested Mask</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // マスクの中のマスク。いちばん外は左半分、いちばん内は上半分だけを残すので、見えるのは左上だけ。
+    // 段を抜けた後に描く兄弟と、マスクの無い図形も、正しく描かれること。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape, Sprite } = next2d.display;
+
+        const rect = (color, x, y, w, h) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(color).drawRect(x, y, w, h).endFill();
+            return shape;
+        };
+        root.addChild(rect(0xFFFFFF, 0, 0, 480, 320));
+
+        const SIZE = 80;
+        const probes = {};
+        const nested = (level, x) => {
+            const top = new Sprite();
+            top.x = x;
+            top.y = 20;
+            root.addChild(top);
+            let parent = top;
+            for (let i = 1; i <= level; ++i) {
+                const container = i === 1 ? top : new Sprite();
+                if (i > 1) {
+                    parent.addChild(container);
+                }
+                container.mask = i === 1
+                    ? rect(0, 0, 0, SIZE / 2, SIZE)
+                    : i === level ? rect(0, 0, 0, SIZE, SIZE / 2) : rect(0, 0, 0, SIZE, SIZE);
+                parent = container;
+            }
+            parent.addChild(rect(0xC83C28, 0, 0, SIZE, SIZE));
+            probes[`level${level}`] = {
+                "inside": { "x": x + SIZE / 4, "y": 20 + SIZE / 4 },
+                "outsideOuter": { "x": x + SIZE * 3 / 4, "y": 20 + SIZE / 4 },
+                "outsideInner": { "x": x + SIZE / 4, "y": 20 + SIZE * 3 / 4 }
+            };
+        };
+        nested(2, 20);
+        nested(3, 135);
+        nested(6, 250);
+        nested(8, 365);
+
+        // 同じ親マスクの中に、別々のマスクを持つ兄弟を並べる（前の兄弟のマスクが残らないこと）
+        const parent = new Sprite();
+        parent.x = 20;
+        parent.y = 130;
+        parent.mask = rect(0, 0, 0, SIZE / 2, SIZE);
+        const upper = new Sprite();
+        upper.mask = rect(0, 0, 0, SIZE, SIZE / 2);
+        upper.addChild(rect(0xC83C28, 0, 0, SIZE, SIZE));
+        const lower = new Sprite();
+        lower.mask = rect(0, 0, SIZE / 2, SIZE, SIZE / 2);
+        lower.addChild(rect(0x2850C8, 0, 0, SIZE, SIZE));
+        parent.addChild(upper);
+        parent.addChild(lower);
+        root.addChild(parent);
+        probes.sibling = {
+            "upper": { "x": 20 + SIZE / 4, "y": 130 + SIZE / 4 },
+            "lower": { "x": 20 + SIZE / 4, "y": 130 + SIZE * 3 / 4 },
+            "outside": { "x": 20 + SIZE * 3 / 4, "y": 130 + SIZE * 3 / 4 }
+        };
+
+        // 1 つのマスクに図形が 8 個（ステンシルのビットを使い切って、1 ビットにまとめる）
+        const many = new Sprite();
+        many.x = 20;
+        many.y = 230;
+        const holes = new Sprite();
+        for (let i = 0; i < 8; ++i) {
+            holes.addChild(rect(0, i * 40, 0, 20, 60));
+        }
+        many.mask = holes;
+        many.addChild(rect(0xC83C28, 0, 0, 320, 60));
+        root.addChild(many);
+        probes.many = {
+            "first": { "x": 30, "y": 260 },
+            "gap": { "x": 50, "y": 260 },
+            "last": { "x": 310, "y": 260 }
+        };
+
+        // マスクを抜けた後の、マスクの無い図形
+        root.addChild(rect(0x28A050, 250, 130, SIZE, SIZE));
+        probes.after = { "x": 250 + SIZE / 2, "y": 130 + SIZE / 2 };
+
+        window.__PROBES__ = probes;
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>
