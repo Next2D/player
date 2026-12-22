@@ -6,6 +6,7 @@ import type { IFilterArray } from "./interface/IFilterArray";
 import type { LoaderInfo } from "./LoaderInfo";
 import type { Graphics } from "./Graphics";
 import type { MovieClip } from "./MovieClip";
+import type { Shape } from "./Shape";
 import { Point } from "@next2d/geom";
 import { renderQueue } from "@next2d/render-queue";
 
@@ -23,6 +24,52 @@ export const $pointer: Point = new Point();
  * @const
  */
 export const $RENDERER_CONTAINER_TYPE: number = 0x00;
+
+/**
+ * @description 描画データを作った回数。変更の印は、この回数ごとに付け直す。
+ *              描画の途中で読み飛ばした表示物には、前の回の印が残る。印の回数を見て、残った印で上への伝搬を止めない。
+ *              The number of times the render queue was generated. A change mark is stamped with this count,
+ *              so a mark left on a skipped object from an earlier pass does not stop the upward propagation.
+ *
+ * @type {object}
+ * @private
+ */
+export const $changeFrame: { "value": number } = { "value": 0 };
+
+/**
+ * @description 描画データの使い回しの状態。
+ *              block: 使い回せないもの（文字、動画、作り直した Shape、フィルターつきの入れ物など）を作るたびに増える。
+ *                     入れ物は、自分の中を作るあいだにこれが増えなければ、中身ごと描画データを覚えてよい。
+ *              reused: 直前に作った入れ物が、覚えた描画データを写したか。
+ *              hitShapes: 作った描画データに含まれる、描画キャッシュを使う Shape の一覧。
+ *                         入れ物が写すときに、キャッシュが残っているかを調べるために覚える。
+ *
+ *              The state of render record reuse.
+ *              block: incremented whenever something that cannot be reused (text, video, a regenerated Shape,
+ *                     a container with filters and so on) is generated. A container may store the record of its
+ *                     whole subtree only when this did not grow while its children were generated.
+ *              reused: whether the container just generated copied its stored record.
+ *              hitShapes: the Shapes using a render cache in the generated records, kept so that a container
+ *                         can check their caches remain before copying.
+ *
+ * @type {object}
+ * @private
+ */
+export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": Shape[] } = {
+    "block": 0,
+    "reused": false,
+    "hitShapes": []
+};
+
+/**
+ * @description 入力が変わったものは、この回数のあいだ描画データを覚え直しません（動き続けるものに手間をかけないため）。
+ *              The number of generations to wait before storing a record again after the inputs changed,
+ *              so that moving objects do not pay for it every time.
+ *
+ * @type {number}
+ * @const
+ */
+export const $RENDER_RECORD_BACKOFF: number = 7;
 
 /**
  * @type {number}

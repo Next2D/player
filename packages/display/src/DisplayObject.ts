@@ -253,6 +253,16 @@ export class DisplayObject extends EventDispatcher
     public changed: boolean;
 
     /**
+     * @description 変更の印を付けたときの、描画データを作った回数（$changeFrame）。
+     *              The render pass count ($changeFrame) when the change mark was set.
+     *
+     * @type {number}
+     * @default -1
+     * @private
+     */
+    public $changedFrame: number;
+
+    /**
      * @description DisplayObjectの追加イベントが発火したかを示します。
      *              Indicates whether the DisplayObject addition event has been fired.
      *
@@ -502,6 +512,7 @@ export class DisplayObject extends EventDispatcher
         // フラグ
         this.isMask        = false;
         this.changed       = true;
+        this.$changedFrame = -1;
         this.$added        = false;
         this.$addedToStage = false;
 
@@ -656,6 +667,9 @@ export class DisplayObject extends EventDispatcher
     set colorTransform (color_transform: ColorTransform)
     {
         this.$colorTransform = color_transform;
+        // 描画命令の使い回しが、変わったことに気づけるように印を付ける
+        // Mark the change so that reused render records notice it
+        displayObjectApplyChangesService(this);
     }
 
     /**
@@ -672,6 +686,9 @@ export class DisplayObject extends EventDispatcher
     set matrix (matrix: Matrix)
     {
         this.$matrix = matrix;
+        // 描画命令の使い回しが、変わったことに気づけるように印を付ける
+        // Mark the change so that reused render records notice it
+        displayObjectApplyChangesService(this);
     }
 
     /**

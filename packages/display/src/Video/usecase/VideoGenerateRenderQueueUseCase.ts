@@ -12,7 +12,8 @@ import {
     $getBoundsArray,
     $prepareFilterBuffers,
     $pushFilterBuffers,
-    $getFilterUpdated
+    $getFilterUpdated,
+    $renderRecordState
 } from "../../DisplayObjectUtil";
 import {
     ColorTransform,
@@ -41,6 +42,10 @@ export const execute = (
     renderer_width: number,
     renderer_height: number
 ): void => {
+
+    // 動画の描画データは使い回さないので、親の入れ物にも使い回させない
+    // Video records are not reused, so neither are those of its parent containers
+    $renderRecordState.block++;
 
     if (!video.visible
         || !video.$videoElement
