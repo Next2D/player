@@ -41,17 +41,11 @@ describe("MaskUnionMaskService", () =>
         } as unknown as BufferManager;
     };
 
-    const createMockPipelineManager = (hasMergePipeline: boolean = true, hasClearPipeline: boolean = true) =>
+    const createMockPipelineManager = (hasMergePipeline: boolean = true) =>
     {
         return {
             "getPipeline": vi.fn((name: string) => {
                 if (name.startsWith("mask_union_merge_") && hasMergePipeline) {
-                    return {
-                        "label": `mock_${name}`,
-                        "getBindGroupLayout": vi.fn(() => ({ "label": "mockLayout" }))
-                    };
-                }
-                if (name.startsWith("mask_union_clear_") && hasClearPipeline) {
                     return {
                         "label": `mock_${name}`,
                         "getBindGroupLayout": vi.fn(() => ({ "label": "mockLayout" }))
@@ -123,114 +117,27 @@ describe("MaskUnionMaskService", () =>
         });
     });
 
-    describe("two-pass operation", () =>
+    describe("merge", () =>
     {
-        it("should execute merge pass first then clear pass", () =>
+        it("自分の段のビットを参照値にして、1 回だけ描いてまとめる", () =>
         {
-            const device = createMockDevice();
-            const renderPassEncoder = createMockRenderPassEncoder();
-            const bufferManager = createMockBufferManager();
-            const pipelineManager = createMockPipelineManager();
-            const attachment = createMockAttachment(3);
+            for (const [level, reference] of [[1, 1], [3, 4], [5, 16], [8, 128]]) {
+                const renderPassEncoder = createMockRenderPassEncoder();
+                const pipelineManager = createMockPipelineManager();
+                execute(createMockDevice(), renderPassEncoder, createMockBufferManager(), pipelineManager, createMockAttachment(level));
 
-            execute(device, renderPassEncoder, bufferManager, pipelineManager, attachment);
-
-            // Should request both pipelines
-            expect(pipelineManager.getPipeline).toHaveBeenCalledWith("mask_union_merge_3");
-            expect(pipelineManager.getPipeline).toHaveBeenCalledWith("mask_union_clear_3");
-
-            // Should draw twice (merge + clear)
-            expect(renderPassEncoder.draw).toHaveBeenCalledTimes(2);
-            expect(renderPassEncoder.draw).toHaveBeenCalledWith(6, 1, 0, 0);
+                expect(pipelineManager.getPipeline).toHaveBeenCalledWith(`mask_union_merge_${level}`);
+                expect(renderPassEncoder.setStencilReference).toHaveBeenCalledWith(reference);
+                expect(renderPassEncoder.setBindGroup).toHaveBeenCalledTimes(1);
+                expect(renderPassEncoder.draw).toHaveBeenCalledTimes(1);
+                expect(renderPassEncoder.draw).toHaveBeenCalledWith(6, 1, 0, 0);
+            }
         });
 
-        it("should set correct stencil references for merge pass", () =>
+        it("パイプラインが無ければ描かない", () =>
         {
-            const device = createMockDevice();
             const renderPassEncoder = createMockRenderPassEncoder();
-            const bufferManager = createMockBufferManager();
-            const pipelineManager = createMockPipelineManager();
-            const attachment = createMockAttachment(3);
-
-            execute(device, renderPassEncoder, bufferManager, pipelineManager, attachment);
-
-            // mask = 1 << (clipLevel - 1) = 1 << 2 = 4
-            expect(renderPassEncoder.setStencilReference).toHaveBeenCalledWith(4);
-            // clear pass uses 0
-            expect(renderPassEncoder.setStencilReference).toHaveBeenCalledWith(0);
-        });
-
-        it("should calculate correct mask for different clip levels", () =>
-        {
-            const device = createMockDevice();
-            const renderPassEncoder = createMockRenderPassEncoder();
-            const bufferManager = createMockBufferManager();
-            const pipelineManager = createMockPipelineManager();
-            const attachment = createMockAttachment(5);
-
-            execute(device, renderPassEncoder, bufferManager, pipelineManager, attachment);
-
-            // mask = 1 << (5 - 1) = 1 << 4 = 16
-            expect(renderPassEncoder.setStencilReference).toHaveBeenCalledWith(16);
-        });
-
-        it("should set bind groups for both passes", () =>
-        {
-            const device = createMockDevice();
-            const renderPassEncoder = createMockRenderPassEncoder();
-            const bufferManager = createMockBufferManager();
-            const pipelineManager = createMockPipelineManager();
-            const attachment = createMockAttachment(3);
-
-            execute(device, renderPassEncoder, bufferManager, pipelineManager, attachment);
-
-            expect(renderPassEncoder.setBindGroup).toHaveBeenCalledTimes(2);
-            // 1 createBindGroup for dynamic bind group (shared by both passes)
-            expect(device.createBindGroup).toHaveBeenCalledTimes(1);
-        });
-    });
-
-    describe("pipeline not found", () =>
-    {
-        it("should skip merge pass when merge pipeline not found", () =>
-        {
-            const device = createMockDevice();
-            const renderPassEncoder = createMockRenderPassEncoder();
-            const bufferManager = createMockBufferManager();
-            const pipelineManager = createMockPipelineManager(false, true);
-            const attachment = createMockAttachment();
-
-            execute(device, renderPassEncoder, bufferManager, pipelineManager, attachment);
-
-            // Only clear pass should be executed
-            expect(renderPassEncoder.draw).toHaveBeenCalledTimes(1);
-        });
-
-        it("should skip clear pass when clear pipeline not found", () =>
-        {
-            const device = createMockDevice();
-            const renderPassEncoder = createMockRenderPassEncoder();
-            const bufferManager = createMockBufferManager();
-            const pipelineManager = createMockPipelineManager(true, false);
-            const attachment = createMockAttachment();
-
-            execute(device, renderPassEncoder, bufferManager, pipelineManager, attachment);
-
-            // Only merge pass should be executed
-            expect(renderPassEncoder.draw).toHaveBeenCalledTimes(1);
-        });
-
-        it("should skip both passes when no pipelines found", () =>
-        {
-            const device = createMockDevice();
-            const renderPassEncoder = createMockRenderPassEncoder();
-            const bufferManager = createMockBufferManager();
-            const pipelineManager = createMockPipelineManager(false, false);
-            const attachment = createMockAttachment();
-
-            execute(device, renderPassEncoder, bufferManager, pipelineManager, attachment);
-
-            // No drawing should occur
+            execute(createMockDevice(), renderPassEncoder, createMockBufferManager(), createMockPipelineManager(false), createMockAttachment());
             expect(renderPassEncoder.draw).not.toHaveBeenCalled();
         });
     });

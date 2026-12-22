@@ -871,7 +871,8 @@ export class PipelineManager
         }
         this.pipelines.set("clip_write_main", this.pipelines.get("clip_write_main_1")!);
         for (let level = 1; level <= 8; level++) {
-            const stencilWriteMask = 1 << level - 1;
+            // 抜ける段より上のビットも、複数の図形のマスクで使われていることがあるので一緒に消す
+            const stencilWriteMask = 0xFF & ~((1 << level - 1) - 1);
             const clipClearMainPipeline = this.device.createRenderPipeline({
                 "layout": clipPipelineLayout,
                 "vertex": {
@@ -918,8 +919,8 @@ export class PipelineManager
     }
 
     /**
-     * @description マスク合成用パイプラインを作成する（レベル別のマージ・クリア）
-     *              Create mask union pipelines (level-based merge and clear variants)
+     * @description マスク合成用パイプラインを作成する（レベル別）
+     *              Create mask union pipelines for each level
      */
     private createMaskUnionPipelines(): void
     {
@@ -932,8 +933,8 @@ export class PipelineManager
         const vertexShaderModule = this.getOrCreateShaderModule("stencilWriteVertex", ShaderSource.getStencilWriteVertexShader());
         const fragmentShaderModule = this.getOrCreateShaderModule("stencilWriteFragment", ShaderSource.getStencilWriteFragmentShader());
         for (let level = 1; level <= 8; level++) {
-            const mask = 1 << level - 1;
-            const upperBitsMask = ~mask & 0xFF;
+            // 自分の段以上のビット。親のマスクのビットは読みも書きもしない
+            const levelBitsMask = 0xFF & ~((1 << level - 1) - 1);
             const mergePipeline = this.device.createRenderPipeline({
                 "layout": maskUnionPipelineLayout,
                 "vertex": {
@@ -968,50 +969,14 @@ export class PipelineManager
                         "depthFailOp": "replace",
                         "passOp": "replace"
                     },
-                    "stencilReadMask": 0xFF,
-                    "stencilWriteMask": upperBitsMask
+                    "stencilReadMask": levelBitsMask,
+                    "stencilWriteMask": levelBitsMask
+                },
+                "multisample": {
+                    "count": this.sampleCount
                 }
             });
             this.pipelines.set(`mask_union_merge_${level}`, mergePipeline);
-            const clearPipeline = this.device.createRenderPipeline({
-                "layout": maskUnionPipelineLayout,
-                "vertex": {
-                    "module": vertexShaderModule,
-                    "entryPoint": "main",
-                    "buffers": [vertexBufferLayout],
-                    "constants": { "yFlipSign": -1.0 }
-                },
-                "fragment": {
-                    "module": fragmentShaderModule,
-                    "entryPoint": "main",
-                    "targets": [{
-                        "format": this.format,
-                        "writeMask": 0
-                    }]
-                },
-                "primitive": {
-                    "topology": "triangle-list",
-                    "cullMode": "none"
-                },
-                "depthStencil": {
-                    "format": "stencil8",
-                    "stencilFront": {
-                        "compare": "always",
-                        "failOp": "replace",
-                        "depthFailOp": "replace",
-                        "passOp": "replace"
-                    },
-                    "stencilBack": {
-                        "compare": "always",
-                        "failOp": "replace",
-                        "depthFailOp": "replace",
-                        "passOp": "replace"
-                    },
-                    "stencilReadMask": 0xFF,
-                    "stencilWriteMask": 1 << level
-                }
-            });
-            this.pipelines.set(`mask_union_clear_${level}`, clearPipeline);
         }
     }
 
