@@ -7,6 +7,10 @@ import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
 import { stage } from "../../Stage";
+import { execute as shapeRenderRecordIsSameInputService } from "../service/ShapeRenderRecordIsSameInputService";
+import { execute as shapeRenderRecordStoreInputService } from "../service/ShapeRenderRecordStoreInputService";
+import { execute as shapeRenderRecordStoreService } from "../service/ShapeRenderRecordStoreService";
+import { execute as shapeIsRenderCacheAliveService } from "../service/ShapeIsRenderCacheAliveService";
 import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import {
     $RENDERER_SHAPE_TYPE,
@@ -17,7 +21,9 @@ import {
     $getBoundsArray,
     $prepareFilterBuffers,
     $pushFilterBuffers,
-    $getFilterUpdated
+    $getFilterUpdated,
+    $renderRecordState,
+    $RENDER_RECORD_BACKOFF
 } from "../../DisplayObjectUtil";
 import {
     ColorTransform,
@@ -55,6 +61,29 @@ export const execute = (
     }
 
     const graphics   = shape.graphics;
+
+    // 入力が前と同じで、描画キャッシュも残っていれば、覚えた描画データをそのまま写す
+    // If the inputs are unchanged and the render cache remains, copy the stored render record as is
+    let inputChanged = false;
+    if (shape.$renderRecordValid) {
+        if (!shapeRenderRecordIsSameInputService(
+            shape, graphics, matrix, color_transform, renderer_width, renderer_height
+        )) {
+            inputChanged = true;
+        } else if (shapeIsRenderCacheAliveService(shape)) {
+            const record = shape.$renderRecord as Float32Array;
+            const offset = renderQueue.offset;
+            if (renderQueue.buffer.length < offset + record.length) {
+                renderQueue.resize(record.length);
+            }
+            renderQueue.buffer.set(record, offset);
+            renderQueue.offset = offset + record.length;
+            $renderRecordState.hitShapes.push(shape);
+            return ;
+        }
+    }
+    const recordStart = renderQueue.offset;
+
     const isDrawable = graphics.isDrawable;
     if (!isDrawable && !shape.isBitmap) {
         renderQueue.push1(0);
@@ -340,6 +369,7 @@ export const execute = (
     }
     const cacheKeyString = shape.$cacheKeyString;
 
+    let cacheHit = false;
     const cache = shape.$cache
         ? shape.$cache.get(cacheKeyString)
         : $cacheStore.get(shape.uniqueKey, cacheKeyString);
@@ -457,6 +487,7 @@ export const execute = (
             shape.$cache.set(shape.uniqueKey, true);
         }
         renderQueue.push1(1);
+        cacheHit = true;
     }
 
     const blendMode = shape.$blendMode
@@ -488,6 +519,37 @@ export const execute = (
         renderQueue.push1(0);
     }
 
+    // 描画データを覚える。入力が 2 回続けて同じだったときだけ覚え、変わったものはしばらく覚え直さない
+    // （動き続けるものに、覚える手間を毎回かけないため）
+    // フィルター・9 分割・タイムライン配置・キャッシュを作り直したものは覚えず、親の入れ物にも覚えさせない
+    // Store the render record only when the inputs were the same twice in a row; after a change,
+    // wait a while before trying again so that moving shapes do not pay for it every time.
+    // Shapes with filters, scale9Grid, a timeline placement or a regenerated cache are not stored,
+    // and neither are their parent containers.
+    if (cacheHit && !filters && !isGridEnabled && !timelinePlaced) {
+        $renderRecordState.hitShapes.push(shape);
+        if (shape.$renderRecordSkip > 0) {
+            shape.$renderRecordSkip--;
+            shape.$renderRecordValid = false;
+        } else if (!inputChanged && shapeRenderRecordIsSameInputService(
+            shape, graphics, matrix, color_transform, renderer_width, renderer_height
+        )) {
+            shapeRenderRecordStoreService(shape, recordStart);
+            shape.$renderRecordValid = true;
+        } else {
+            if (shape.$renderRecordInput) {
+                shape.$renderRecordSkip = $RENDER_RECORD_BACKOFF;
+            }
+            shapeRenderRecordStoreInputService(
+                shape, graphics, matrix, color_transform, renderer_width, renderer_height
+            );
+            shape.$renderRecordValid = false;
+        }
+    } else {
+        shape.$renderRecordValid = false;
+        $renderRecordState.block++;
+    }
+
     if (tColorTransform !== color_transform) {
         ColorTransform.release(tColorTransform);
     }
@@ -495,3 +557,4 @@ export const execute = (
         Matrix.release(tMatrix);
     }
 };
+

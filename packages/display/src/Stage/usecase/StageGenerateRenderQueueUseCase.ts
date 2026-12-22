@@ -9,6 +9,10 @@ import { execute as displayObjectContainerGenerateRenderQueueUseCase } from "../
 import { execute as shapeGenerateRenderQueueUseCase } from "../../Shape/usecase/ShapeGenerateRenderQueueUseCase";
 import { execute as videoGenerateRenderQueueUseCase } from "../../Video/usecase/VideoGenerateRenderQueueUseCase";
 import { execute as textFieldGenerateRenderQueueUseCase } from "../../TextField/usecase/TextFieldGenerateRenderQueueUseCase";
+import {
+    $renderRecordState,
+    $changeFrame
+} from "../../DisplayObjectUtil";
 
 /**
  * @description renderer workerに渡す描画データを生成
@@ -34,6 +38,10 @@ export const execute = <D extends DisplayObject> (
 ): void => {
 
     renderQueue.push1(stage.backgroundColor);
+
+    // キャッシュを使う Shape の一覧は、回ごとに空から始める
+    // The list of cache-hit shapes starts empty for each pass
+    $renderRecordState.hitShapes.length = 0;
 
     switch (true) {
 
@@ -85,4 +93,10 @@ export const execute = <D extends DisplayObject> (
     }
 
     display_object.changed = false;
+
+    // 作り終えたら回を進める。描画の途中や前に付いた印は、もう上への伝搬を止めない
+    // （作る途中で印を消された親や、読み飛ばされて印が残った中身があるため）
+    // Advance the pass count when done. Marks set before or during this pass no longer stop
+    // the upward propagation, because generation cleared some parents and skipped some subtrees.
+    $changeFrame.value++;
 };

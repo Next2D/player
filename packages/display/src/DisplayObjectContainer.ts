@@ -1,4 +1,5 @@
 import type { DisplayObject } from "./DisplayObject";
+import type { Shape } from "./Shape";
 import type { IDisplayObject } from "./interface/IDisplayObject";
 import type { IParent } from "./interface/IParent";
 import { execute as displayObjectApplyChangesService } from "./DisplayObject/service/DisplayObjectApplyChangesService";
@@ -106,6 +107,96 @@ export class DisplayObjectContainer extends InteractiveObject
     public readonly isContainerEnabled: boolean;
 
     /**
+     * @description 前の回に作って覚えた、中身ごとの描画データ（長さは $renderRecordLength）。
+     *              The render record of the whole subtree stored in an earlier generation (its length is $renderRecordLength).
+     *
+     * @type {Float32Array|null}
+     * @default null
+     * @private
+     */
+    public $renderRecord: Float32Array | null;
+
+    /**
+     * @description 覚えた描画データの長さ。
+     *              The length of the stored render record.
+     *
+     * @type {number}
+     * @default 0
+     * @private
+     */
+    public $renderRecordLength: number;
+
+    /**
+     * @description 描画データを作ったときの入力の値。
+     *              The input values the render record was made with.
+     *
+     * @type {Float64Array|null}
+     * @default null
+     * @private
+     */
+    public $renderRecordInput: Float64Array | null;
+
+    /**
+     * @description 描画データを作ったときの入力の参照。
+     *              The input references the render record was made with.
+     *
+     * @type {array|null}
+     * @default null
+     * @private
+     */
+    public $renderRecordRefs: unknown[] | null;
+
+    /**
+     * @description 描画データに含まれる、描画キャッシュを使う Shape の一覧。写す前に、キャッシュが残っているかを調べる。
+     *              The Shapes using a render cache in the render record, checked before copying.
+     *
+     * @type {Shape[]|null}
+     * @default null
+     * @private
+     */
+    public $renderRecordShapes: Shape[] | null;
+
+    /**
+     * @description 覚えた描画データを、次に写してよいか。
+     *              Whether the stored render record may be copied next time.
+     *
+     * @type {boolean}
+     * @default false
+     * @private
+     */
+    public $renderRecordValid: boolean;
+
+    /**
+     * @description 入力が変わったあと、描画データを覚え直さずに待つ残りの回数。
+     *              The remaining generations to wait before storing a record again after the inputs changed.
+     *
+     * @type {number}
+     * @default 0
+     * @private
+     */
+    public $renderRecordSkip: number;
+
+    /**
+     * @description この回の入力が、覚えた入力と違うと分かっているか。
+     *              Whether the inputs of this generation are known to differ from the stored ones.
+     *
+     * @type {boolean}
+     * @default false
+     * @private
+     */
+    public $renderRecordStale: boolean;
+
+    /**
+     * @description 前に調べたとき、中に使い回せないものがあったか。
+     *              Whether something that cannot be reused was found inside the last time it was checked.
+     *
+     * @type {boolean}
+     * @default false
+     * @private
+     */
+    public $renderRecordBlocked: boolean;
+
+    /**
      * @constructor
      * @public
      */
@@ -125,6 +216,16 @@ export class DisplayObjectContainer extends InteractiveObject
         this.$container  = null;
         this.$layerScaleX = -1;
         this.$layerScaleY = -1;
+
+        this.$renderRecord        = null;
+        this.$renderRecordLength  = 0;
+        this.$renderRecordInput   = null;
+        this.$renderRecordRefs    = null;
+        this.$renderRecordShapes  = null;
+        this.$renderRecordValid   = false;
+        this.$renderRecordSkip    = 0;
+        this.$renderRecordStale   = false;
+        this.$renderRecordBlocked = false;
     }
 
     /**

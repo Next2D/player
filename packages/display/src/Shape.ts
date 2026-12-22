@@ -111,6 +111,56 @@ export class Shape extends DisplayObject
     public $graphicsEdited: boolean;
 
     /**
+     * @description 前の回に作って覚えた描画データ。
+     *              The render record stored in an earlier generation.
+     *
+     * @type {Float32Array|null}
+     * @default null
+     * @private
+     */
+    public $renderRecord: Float32Array | null;
+
+    /**
+     * @description 描画データを作ったときの入力の値。
+     *              The input values the render record was made with.
+     *
+     * @type {Float64Array|null}
+     * @default null
+     * @private
+     */
+    public $renderRecordInput: Float64Array | null;
+
+    /**
+     * @description 描画データを作ったときの入力の参照。
+     *              The input references the render record was made with.
+     *
+     * @type {array|null}
+     * @default null
+     * @private
+     */
+    public $renderRecordRefs: unknown[] | null;
+
+    /**
+     * @description 覚えた描画データを、次に写してよいか。
+     *              Whether the stored render record may be copied next time.
+     *
+     * @type {boolean}
+     * @default false
+     * @private
+     */
+    public $renderRecordValid: boolean;
+
+    /**
+     * @description 入力が変わったあと、描画データを覚え直さずに待つ残りの回数。
+     *              The remaining generations to wait before storing a record again after the inputs changed.
+     *
+     * @type {number}
+     * @default 0
+     * @private
+     */
+    public $renderRecordSkip: number;
+
+    /**
      * @constructor
      * @public
      */
@@ -133,6 +183,12 @@ export class Shape extends DisplayObject
         this.isBitmap      = false;
 
         this.$graphicsEdited = false;
+
+        this.$renderRecord      = null;
+        this.$renderRecordInput = null;
+        this.$renderRecordRefs  = null;
+        this.$renderRecordValid = false;
+        this.$renderRecordSkip  = 0;
     }
 
     /**

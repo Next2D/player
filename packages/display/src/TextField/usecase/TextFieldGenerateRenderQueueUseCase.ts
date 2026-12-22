@@ -15,7 +15,8 @@ import {
     $poolFloat32Array6,
     $prepareFilterBuffers,
     $pushFilterBuffers,
-    $getFilterUpdated
+    $getFilterUpdated,
+    $renderRecordState
 } from "../../DisplayObjectUtil";
 import {
     ColorTransform,
@@ -48,6 +49,10 @@ export const execute = (
     renderer_width: number,
     renderer_height: number
 ): void => {
+
+    // 文字の描画データは使い回さないので、親の入れ物にも使い回させない
+    // Text records are not reused, so neither are those of its parent containers
+    $renderRecordState.block++;
 
     if (!text_field.visible) {
         renderQueue.push1(0);
