@@ -15,6 +15,9 @@ import { execute as displayObjectBlendToNumberService } from "../../DisplayObjec
 import { execute as displayObjectContainerGetLayerBoundsUseCase } from "./DisplayObjectContainerGetLayerBoundsUseCase";
 import { execute as displayObjectContainerGetLayerScaleUseCase } from "./DisplayObjectContainerGetLayerScaleUseCase";
 import { execute as displayObjectContainerCalcBoundsMatrixUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerCalcBoundsMatrixUseCase";
+import { execute as displayObjectContainerRenderRecordIsSameInputService } from "../service/DisplayObjectContainerRenderRecordIsSameInputService";
+import { execute as displayObjectContainerRenderRecordStoreService } from "../service/DisplayObjectContainerRenderRecordStoreService";
+import { execute as displayObjectContainerIsRenderCacheAliveService } from "../service/DisplayObjectContainerIsRenderCacheAliveService";
 import { stage } from "../../Stage";
 import { renderQueue } from "@next2d/render-queue";
 import { $cacheStore } from "@next2d/cache";
@@ -27,7 +30,8 @@ import {
     $poolFloat32Array6,
     $prepareFilterBuffers,
     $pushFilterBuffers,
-    $getFilterUpdated
+    $getFilterUpdated,
+    $renderRecordState
 } from "../../DisplayObjectUtil";
 
 import {
@@ -67,6 +71,38 @@ export const execute = <P extends DisplayObjectContainer>(
     renderer_height: number,
     in_filter_layer: boolean = false
 ): void => {
+
+    // 中身が変わらず、入力も前と同じで、中のキャッシュも残っていれば、覚えた描画データを中身ごと写す
+    // If nothing inside changed, the inputs are the same and the caches inside remain,
+    // copy the stored render record of the whole subtree
+    if (display_object_container.$renderRecordValid && !display_object_container.changed) {
+        if (displayObjectContainerRenderRecordIsSameInputService(
+            display_object_container, matrix, color_transform,
+            renderer_width, renderer_height, in_filter_layer
+        ) && displayObjectContainerIsRenderCacheAliveService(display_object_container)) {
+            const length = display_object_container.$renderRecordLength;
+            const offset = renderQueue.offset;
+            if (renderQueue.buffer.length < offset + length) {
+                renderQueue.resize(length);
+            }
+            renderQueue.buffer.set((display_object_container.$renderRecord as Float32Array).subarray(0, length), offset);
+            renderQueue.offset = offset + length;
+            $renderRecordState.reused = true;
+
+            // 親の入れ物も、中の Shape のキャッシュを調べられるように一覧へ加える
+            // Add the Shapes inside to the list so that the parent container can check their caches too
+            const shapes = display_object_container.$renderRecordShapes as Shape[];
+            const hitShapes = $renderRecordState.hitShapes;
+            for (let idx = 0; idx < shapes.length; ++idx) {
+                hitShapes.push(shapes[idx]);
+            }
+            return ;
+        }
+        // 入力が変わったか、中のキャッシュが消えたので、作り終えたときにすぐには覚え直さない
+        // The inputs changed or a cache inside was removed, so the record is not stored again right after this generation
+        display_object_container.$renderRecordValid = false;
+        display_object_container.$renderRecordStale = true;
+    }
 
     if (!display_object_container.visible) {
         renderQueue.push1(0);
@@ -734,15 +770,64 @@ export const execute = <P extends DisplayObjectContainer>(
         switch (true) {
 
             case child.isContainerEnabled: // 0x00
-                execute(
-                    child as DisplayObjectContainer,
-                    image_bitmaps,
-                    tMatrix,
-                    tColorTransform,
-                    renderer_width,
-                    renderer_height,
-                    childInFilterLayer
-                );
+                if (child.changed) {
+                    // 変わった入れ物は覚えない。祖先も変わっているので、使い回すための記録も要らない。
+                    // 次に作るときは、すぐに覚えられるか調べ直す
+                    // A changed container is not stored, and its ancestors changed too, so no bookkeeping is needed.
+                    // Next time, check right away whether it can be stored
+                    const hitShapesLength = $renderRecordState.hitShapes.length;
+                    (child as DisplayObjectContainer).$renderRecordValid = false;
+                    (child as DisplayObjectContainer).$renderRecordSkip  = 0;
+                    execute(
+                        child as DisplayObjectContainer,
+                        image_bitmaps,
+                        tMatrix,
+                        tColorTransform,
+                        renderer_width,
+                        renderer_height,
+                        childInFilterLayer
+                    );
+                    $renderRecordState.hitShapes.length = hitShapesLength;
+                } else {
+                    const recordStart    = renderQueue.offset;
+                    const blockBefore    = $renderRecordState.block;
+                    const hitShapesStart = $renderRecordState.hitShapes.length;
+                    $renderRecordState.reused = false;
+                    execute(
+                        child as DisplayObjectContainer,
+                        image_bitmaps,
+                        tMatrix,
+                        tColorTransform,
+                        renderer_width,
+                        renderer_height,
+                        childInFilterLayer
+                    );
+                    if (!$renderRecordState.reused) {
+                        if ((child as DisplayObjectContainer).$renderRecordSkip > 0) {
+                            // 入力が変わったあとしばらくは、数を減らすだけにする。
+                            // 前に使い回せないと分かった入れ物は、親にも使い回させない
+                            // For a while after the inputs changed, only count down.
+                            // A container found not reusable before keeps its parent from being reused
+                            (child as DisplayObjectContainer).$renderRecordSkip--;
+                            if ((child as DisplayObjectContainer).$renderRecordBlocked) {
+                                $renderRecordState.block++;
+                            }
+                        } else {
+                            displayObjectContainerRenderRecordStoreService(
+                                child as DisplayObjectContainer,
+                                recordStart,
+                                blockBefore,
+                                hitShapesStart,
+                                tMatrix,
+                                tColorTransform,
+                                renderer_width,
+                                renderer_height,
+                                childInFilterLayer
+                            );
+                        }
+                    }
+                    $renderRecordState.reused = false;
+                }
                 break;
 
             case child.isShape: // 0x01

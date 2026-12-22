@@ -9,7 +9,8 @@ import { execute as displayObjectContainerMouseHitUseCase } from "./DisplayObjec
 import {
     $pointer,
     $rootMap,
-    $stageAssignedMap
+    $stageAssignedMap,
+    $changeFrame
 } from "./DisplayObjectUtil";
 
 /**
@@ -154,6 +155,19 @@ export class Stage extends DisplayObjectContainer
     get namespace (): string
     {
         return "next2d.display.Stage";
+    }
+
+    /**
+     * @description 描画データを作った回数。変更の印をこの回数ごとに付け直すために使う。
+     *              The number of render passes, used to stamp change marks.
+     *
+     * @member {number}
+     * @readonly
+     * @private
+     */
+    get $changeFrame (): number
+    {
+        return $changeFrame.value;
     }
 
     /**
