@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Empty Layer</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 描く中身の無い入れ物にブレンドやフィルターが付いていても、同じフレームのほかの絵が消えないこと。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape, Sprite } = next2d.display;
+        const { BlurFilter } = next2d.filters;
+
+        const rect = (color, x, y, w, h) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(color).drawRect(x, y, w, h).endFill();
+            return shape;
+        };
+        root.addChild(rect(0xFFFFFF, 0, 0, 480, 320));
+
+        // 子が空の入れ物だけ
+        const empty = new Sprite();
+        empty.addChild(new Sprite());
+        empty.blendMode = "layer";
+        root.addChild(empty);
+
+        // 空の入れ物と、中身がすべて非表示の入れ物
+        const hidden = new Sprite();
+        hidden.addChild(new Sprite());
+        hidden.addChild(new Sprite()).addChild(rect(0x000000, 0, 0, 40, 40)).visible = false;
+        hidden.blendMode = "multiply";
+        root.addChild(hidden);
+
+        // フィルターだけが付いた、空の入れ物
+        const filtered = new Sprite();
+        filtered.addChild(new Sprite());
+        filtered.filters = [new BlurFilter(4, 4)];
+        root.addChild(filtered);
+
+        // 同じフレームで初めて作る絵
+        root.addChild(rect(0xC83C28, 40, 40, 80, 80));
+
+        // 中身のあるレイヤー
+        const layer = new Sprite();
+        layer.addChild(rect(0x2850C8, 160, 40, 80, 80));
+        layer.blendMode = "layer";
+        root.addChild(layer);
+
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>
