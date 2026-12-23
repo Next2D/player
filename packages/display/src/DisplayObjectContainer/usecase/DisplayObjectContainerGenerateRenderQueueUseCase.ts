@@ -49,6 +49,24 @@ import {
 const $layerScale: Float32Array = new Float32Array(2);
 
 /**
+ * @description レイヤーに描く中身が無いか。子がすべて非表示か空のとき、範囲は大きさ 0 か、裏返ったままになる。
+ *              そのまま送ると、WebGPU では大きさ 0 の一時テクスチャが検証エラーになり、
+ *              同じコマンドバッファの描画 (新しく作ったキャッシュを含む) がすべて捨てられる。
+ *              Whether the layer has nothing to draw. When every child is hidden or empty, the bounds are zero-sized
+ *              or stay inverted. If sent as is, WebGPU rejects the zero-sized temporary texture and drops
+ *              everything in the same command buffer, including newly created caches.
+ *
+ * @param  {Float32Array} bounds
+ * @return {boolean}
+ * @method
+ * @private
+ */
+const $isEmptyLayer = (bounds: Float32Array): boolean =>
+{
+    return !(bounds[2] > bounds[0] && bounds[3] > bounds[1]);
+};
+
+/**
  * @description renderer workerに渡すコンテナの描画データを生成
  *              Generate rendering data of the container to be passed to the renderer worker
  *
@@ -176,6 +194,7 @@ export const execute = <P extends DisplayObjectContainer>(
         return ;
     }
 
+    const startOffset = renderQueue.offset;
     renderQueue.push2(1, $RENDERER_CONTAINER_TYPE);
 
     // blendMode
@@ -324,6 +343,23 @@ export const execute = <P extends DisplayObjectContainer>(
             display_object_container, cacheParentMatrix
         );
 
+        // 表示している子が 1 つも無いと、範囲は裏返ったまま返る。無限大のキャッシュを作らせない
+        // With no visible child the bounds stay inverted. Do not create a cache of infinite size
+        if (localLayerBounds[2] < localLayerBounds[0]) {
+            Matrix.release(cacheParentMatrix);
+            renderQueue.offset = startOffset;
+            renderQueue.push1(0);
+            $poolBoundsArray(localLayerBounds);
+            $poolBoundsArray(cacheFilterBounds);
+            if (tColorTransform !== color_transform) {
+                ColorTransform.release(tColorTransform);
+            }
+            if (tMatrix !== matrix) {
+                Matrix.release(tMatrix);
+            }
+            return ;
+        }
+
         const localLayerWidth = Math.ceil(Math.abs(localLayerBounds[2] - localLayerBounds[0]));
         const localLayerHeight = Math.ceil(Math.abs(localLayerBounds[3] - localLayerBounds[1]));
 
@@ -440,6 +476,20 @@ export const execute = <P extends DisplayObjectContainer>(
                     display_object_container, matrix
                 );
 
+                if ($isEmptyLayer(layerBounds)) {
+                    renderQueue.offset = startOffset;
+                    renderQueue.push1(0);
+                    $poolBoundsArray(layerBounds);
+                    $poolBoundsArray(bounds);
+                    if (tColorTransform !== color_transform) {
+                        ColorTransform.release(tColorTransform);
+                    }
+                    if (tMatrix !== matrix) {
+                        Matrix.release(tMatrix);
+                    }
+                    return ;
+                }
+
                 // 子孫にcacheAsBitmapを持つ要素があれば、そのスケールに合わせて
                 // filterレイヤーの解像度を引き上げる。これにより親レイヤー内で
                 // 子のcacheScale倍テクスチャが端まで収まる (issue #274 発展対応)。
@@ -546,6 +596,20 @@ export const execute = <P extends DisplayObjectContainer>(
                         matrix
                     );
 
+                    if ($isEmptyLayer(layerBounds)) {
+                        renderQueue.offset = startOffset;
+                        renderQueue.push1(0);
+                        $poolBoundsArray(layerBounds);
+                        $poolBoundsArray(bounds);
+                        if (tColorTransform !== color_transform) {
+                            ColorTransform.release(tColorTransform);
+                        }
+                        if (tMatrix !== matrix) {
+                            Matrix.release(tMatrix);
+                        }
+                        return ;
+                    }
+
                     const layerXMin = layerBounds[0];
                     const layerYMin = layerBounds[1];
 
@@ -588,6 +652,19 @@ export const execute = <P extends DisplayObjectContainer>(
                     display_object_container,
                     matrix
                 );
+
+                if ($isEmptyLayer(layerBounds)) {
+                    renderQueue.offset = startOffset;
+                    renderQueue.push1(0);
+                    $poolBoundsArray(layerBounds);
+                    if (tColorTransform !== color_transform) {
+                        ColorTransform.release(tColorTransform);
+                    }
+                    if (tMatrix !== matrix) {
+                        Matrix.release(tMatrix);
+                    }
+                    return ;
+                }
 
                 const layerXMin2 = layerBounds[0];
                 const layerYMin2 = layerBounds[1];

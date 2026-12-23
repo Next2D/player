@@ -6,6 +6,7 @@ import { MovieClip } from "../../MovieClip";
 import { Shape } from "../../Shape";
 import { $RENDERER_CONTAINER_TYPE } from "../../DisplayObjectUtil";
 import { Matrix } from "@next2d/geom";
+import { BlurFilter } from "@next2d/filters";
 import { stage } from "../../Stage";
 
 describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
@@ -377,5 +378,92 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
 
         renderQueue.buffer.fill(0);
         renderQueue.offset = 0;
+    });
+
+    describe("描く中身の無い入れ物に、ブレンドやフィルターが付いているとき", () =>
+    {
+        const matrix = new Float32Array([1, 0, 0, 1, 0, 0]);
+        const colorTransform = new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]);
+
+        const box = (): Shape =>
+        {
+            const shape = new Shape();
+            shape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 20).endFill();
+            return shape;
+        };
+
+        // 描かない印の 0 だけを積むこと (大きさ 0 や無限大の一時テクスチャを作らせない)
+        const expectSkipped = (container: MovieClip): void =>
+        {
+            renderQueue.offset = 0;
+            renderQueue.buffer.fill(0);
+            execute(container, [], matrix, colorTransform, 800, 600);
+            expect(renderQueue.offset).toBe(1);
+            expect(renderQueue.buffer[0]).toBe(0);
+            renderQueue.buffer.fill(0);
+            renderQueue.offset = 0;
+        };
+
+        it("子がすべて非表示なら描かない", () =>
+        {
+            const container = new MovieClip();
+            const shape = container.addChild(box());
+            shape.visible = false;
+            container.blendMode = "layer";
+            expectSkipped(container);
+        });
+
+        it("子が空の入れ物だけなら描かない", () =>
+        {
+            const container = new MovieClip();
+            container.addChild(new MovieClip());
+            container.blendMode = "layer";
+            expectSkipped(container);
+        });
+
+        it("空の入れ物と、中身がすべて非表示の入れ物が混ざっていても描かない", () =>
+        {
+            const container = new MovieClip();
+            container.addChild(new MovieClip());
+            const inner = container.addChild(new MovieClip());
+            inner.addChild(box()).visible = false;
+            container.blendMode = "multiply";
+            expectSkipped(container);
+        });
+
+        it("フィルターが付いていても描かない", () =>
+        {
+            const container = new MovieClip();
+            container.addChild(box()).visible = false;
+            container.filters = [new BlurFilter(4, 4)];
+            expectSkipped(container);
+        });
+
+        it("cacheAsBitmap が付いていて、子がすべて非表示なら描かない", () =>
+        {
+            const container = new MovieClip();
+            container.addChild(box()).visible = false;
+            container.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+            stage.rendererScale = 1;
+            expectSkipped(container);
+        });
+
+        it("描かなかった後でも、子が表示されれば、その大きさのレイヤーで描く", () =>
+        {
+            const container = new MovieClip();
+            const shape = container.addChild(box());
+            shape.visible = false;
+            container.blendMode = "layer";
+            expectSkipped(container);
+
+            shape.visible = true;
+            execute(container, [], matrix, colorTransform, 800, 600);
+            expect(renderQueue.buffer[0]).toBe(1);
+            expect(renderQueue.buffer[3]).toBe(1);
+            expect(renderQueue.buffer[4]).toBe(10);
+            expect(renderQueue.buffer[5]).toBe(20);
+            renderQueue.buffer.fill(0);
+            renderQueue.offset = 0;
+        });
     });
 });
