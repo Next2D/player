@@ -1,6 +1,8 @@
 import type { DisplayObject } from "../../DisplayObject";
 import type { DisplayObjectContainer } from "../../DisplayObjectContainer";
 import type { Shape } from "../../Shape";
+import type { ShapeBatch } from "../../ShapeBatch";
+import type { IRenderCacheHolder } from "../../interface/IRenderCacheHolder";
 import type { TextField } from "@next2d/text";
 import type { Video } from "@next2d/media";
 import { execute as displayObjectGetRawColorTransformUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawColorTransformUseCase";
@@ -9,6 +11,7 @@ import { execute as shapeGenerateRenderQueueUseCase } from "../../Shape/usecase/
 import { execute as shapeGenerateClipQueueUseCase } from "../../Shape/usecase/ShapeGenerateClipQueueUseCase";
 import { execute as textFieldGenerateRenderQueueUseCase } from "../../TextField/usecase/TextFieldGenerateRenderQueueUseCase";
 import { execute as videoGenerateRenderQueueUseCase } from "../../Video/usecase/VideoGenerateRenderQueueUseCase";
+import { execute as shapeBatchGenerateRenderQueueUseCase } from "../../ShapeBatch/usecase/ShapeBatchGenerateRenderQueueUseCase";
 import { execute as displayObjectIsMaskReflectedInDisplayUseCase } from "../../DisplayObject/usecase/DisplayObjectIsMaskReflectedInDisplayUseCase";
 import { execute as displayObjectContainerGenerateClipQueueUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerGenerateClipQueueUseCase";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
@@ -109,7 +112,7 @@ export const execute = <P extends DisplayObjectContainer>(
 
             // 親の入れ物も、中の Shape のキャッシュを調べられるように一覧へ加える
             // Add the Shapes inside to the list so that the parent container can check their caches too
-            const shapes = display_object_container.$renderRecordShapes as Shape[];
+            const shapes = display_object_container.$renderRecordShapes as IRenderCacheHolder[];
             const hitShapes = $renderRecordState.hitShapes;
             for (let idx = 0; idx < shapes.length; ++idx) {
                 hitShapes.push(shapes[idx]);
@@ -837,7 +840,7 @@ export const execute = <P extends DisplayObjectContainer>(
         // 非表示の子は、各生成関数の先頭と同じく 0 だけを積む(関数を呼ばない)
         // A hidden child pushes only 0, exactly as each generator does first (without calling it)
         if (!child.visible
-            && (child.isContainerEnabled || child.isShape || child.isText || child.isVideo)
+            && (child.isContainerEnabled || child.isShape || child.isText || child.isVideo || child.isShapeBatch)
         ) {
             renderQueue.push1(0);
             child.changed = false;
@@ -931,6 +934,16 @@ export const execute = <P extends DisplayObjectContainer>(
                 videoGenerateRenderQueueUseCase(
                     child as Video,
                     image_bitmaps,
+                    tMatrix,
+                    tColorTransform,
+                    renderer_width,
+                    renderer_height
+                );
+                break;
+
+            case child.isShapeBatch: // 0x00 (入れ物と同じ形 / same layout as a container)
+                shapeBatchGenerateRenderQueueUseCase(
+                    child as ShapeBatch,
                     tMatrix,
                     tColorTransform,
                     renderer_width,

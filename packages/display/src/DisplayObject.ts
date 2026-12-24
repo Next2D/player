@@ -162,6 +162,16 @@ export class DisplayObject extends EventDispatcher
     public readonly isVideo: boolean;
 
     /**
+     * @description ShapeBatchの機能を所持しているかを返却
+     *              Returns whether the display object has ShapeBatch functionality.
+     *
+     * @type {boolean}
+     * @readonly
+     * @public
+     */
+    public readonly isShapeBatch: boolean;
+
+    /**
      * @description Textの機能を所持しているかを返却
      *              Returns whether the display object has Text functionality.
      *
@@ -494,6 +504,7 @@ export class DisplayObject extends EventDispatcher
         this.isTimelineEnabled  = false;
         this.isShape            = false;
         this.isVideo            = false;
+        this.isShapeBatch       = false;
         this.isText             = false;
         this.isInteractive      = false;
 

@@ -2,6 +2,7 @@ import type { IPlayerHitObject } from "../../interface/IPlayerHitObject";
 import type { DisplayObject } from "../../DisplayObject";
 import type { DisplayObjectContainer } from "../../DisplayObjectContainer";
 import type { Shape } from "../../Shape";
+import type { ShapeBatch } from "../../ShapeBatch";
 import type { TextField } from "@next2d/text";
 import type { Video } from "@next2d/media";
 import { execute as displayObjectGetRawBoundsUseCase } from "./DisplayObjectGetRawBoundsUseCase";
@@ -9,6 +10,7 @@ import { execute as displayObjectCalcBoundsMatrixService } from "../service/Disp
 import { execute as displayObjectGetRawMatrixUseCase } from "./DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectContainerMouseHitUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerMouseHitUseCase";
 import { execute as shapeHitTestUseCase } from "../../Shape/usecase/ShapeHitTestUseCase";
+import { execute as shapeBatchHitTestUseCase } from "../../ShapeBatch/usecase/ShapeBatchHitTestUseCase";
 import { execute as textFieldHitTestUseCase } from "../../TextField/usecase/TextFieldHitTestUseCase";
 import { execute as videoHitTestUseCase } from "../../Video/usecase/VideoHitTestUseCase";
 import {
@@ -89,6 +91,14 @@ export const execute = <D extends DisplayObject>(
             case display_object.isText:
                 return textFieldHitTestUseCase(
                     display_object as unknown as TextField,
+                    $colorContext,
+                    matrix,
+                    $hitObject
+                );
+
+            case display_object.isShapeBatch:
+                return shapeBatchHitTestUseCase(
+                    display_object as unknown as ShapeBatch,
                     $colorContext,
                     matrix,
                     $hitObject

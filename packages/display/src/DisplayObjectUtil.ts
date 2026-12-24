@@ -6,7 +6,7 @@ import type { IFilterArray } from "./interface/IFilterArray";
 import type { LoaderInfo } from "./LoaderInfo";
 import type { Graphics } from "./Graphics";
 import type { MovieClip } from "./MovieClip";
-import type { Shape } from "./Shape";
+import type { IRenderCacheHolder } from "./interface/IRenderCacheHolder";
 import { Point } from "@next2d/geom";
 import { renderQueue } from "@next2d/render-queue";
 
@@ -55,7 +55,7 @@ export const $changeFrame: { "value": number } = { "value": 0 };
  * @type {object}
  * @private
  */
-export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": Shape[] } = {
+export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": IRenderCacheHolder[] } = {
     "block": 0,
     "reused": false,
     "hitShapes": []

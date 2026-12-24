@@ -1,5 +1,5 @@
 import type { DisplayObject } from "./DisplayObject";
-import type { Shape } from "./Shape";
+import type { IRenderCacheHolder } from "./interface/IRenderCacheHolder";
 import type { IDisplayObject } from "./interface/IDisplayObject";
 import type { IParent } from "./interface/IParent";
 import { execute as displayObjectApplyChangesService } from "./DisplayObject/service/DisplayObjectApplyChangesService";
@@ -154,7 +154,7 @@ export class DisplayObjectContainer extends InteractiveObject
      * @default null
      * @private
      */
-    public $renderRecordShapes: Shape[] | null;
+    public $renderRecordShapes: IRenderCacheHolder[] | null;
 
     /**
      * @description 覚えた描画データを、次に写してよいか。

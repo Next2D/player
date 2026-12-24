@@ -2,6 +2,7 @@ import type { IPlayerHitObject } from "../../interface/IPlayerHitObject";
 import type { DisplayObjectContainer } from "../../DisplayObjectContainer";
 import type { DisplayObject } from "../../DisplayObject";
 import type { Shape } from "../../Shape";
+import type { ShapeBatch } from "../../ShapeBatch";
 import type { Sprite } from "../../Sprite";
 import type { InteractiveObject } from "../../InteractiveObject";
 import type { TextField } from "@next2d/text";
@@ -9,6 +10,7 @@ import type { Video } from "@next2d/media";
 import { Matrix } from "@next2d/geom";
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as shapeHitTestUseCase } from "../../Shape/usecase/ShapeHitTestUseCase";
+import { execute as shapeBatchHitTestUseCase } from "../../ShapeBatch/usecase/ShapeBatchHitTestUseCase";
 import { execute as textFieldHitTestUseCase } from "../../TextField/usecase/TextFieldHitTestUseCase";
 import { execute as videoHitTestUseCase } from "../../Video/usecase/VideoHitTestUseCase";
 import {
@@ -179,6 +181,13 @@ export const execute = <P extends DisplayObjectContainer, D extends DisplayObjec
                 );
                 break;
 
+            case maskDisplayObject.isShapeBatch:
+                hitTest = shapeBatchHitTestUseCase(
+                    maskDisplayObject as unknown as ShapeBatch,
+                    hit_context, tMatrix, hit_object
+                );
+                break;
+
             case maskDisplayObject.isVideo:
                 hitTest = videoHitTestUseCase(
                     maskDisplayObject as unknown as Video,
@@ -244,6 +253,13 @@ export const execute = <P extends DisplayObjectContainer, D extends DisplayObjec
                     );
                     break;
 
+                case clip.isShapeBatch:
+                    hitTest = shapeBatchHitTestUseCase(
+                        clip as unknown as ShapeBatch,
+                        hit_context, tMatrix, hit_object
+                    );
+                    break;
+
                 case clip.isVideo:
                     hitTest = videoHitTestUseCase(
                         clip as unknown as Video,
@@ -281,6 +297,13 @@ export const execute = <P extends DisplayObjectContainer, D extends DisplayObjec
             case instance.isText:
                 hitTest = textFieldHitTestUseCase(
                     instance as unknown as TextField,
+                    hit_context, tMatrix, hit_object
+                );
+                break;
+
+            case instance.isShapeBatch:
+                hitTest = shapeBatchHitTestUseCase(
+                    instance as unknown as ShapeBatch,
                     hit_context, tMatrix, hit_object
                 );
                 break;
