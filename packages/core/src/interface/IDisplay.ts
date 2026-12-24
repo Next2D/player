@@ -9,6 +9,7 @@ import type {
     Loader,
     MovieClip,
     Shape,
+    ShapeBatch,
     Sprite,
     Stage
 } from "@next2d/display";
@@ -24,6 +25,7 @@ export interface IDisplay {
     "Loader": typeof Loader;
     "MovieClip": typeof MovieClip;
     "Shape": typeof Shape;
+    "ShapeBatch": typeof ShapeBatch;
     "Sprite": typeof Sprite;
     "stage": Stage;
 }

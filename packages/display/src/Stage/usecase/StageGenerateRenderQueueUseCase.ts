@@ -1,12 +1,14 @@
 import type { DisplayObject } from "../../DisplayObject";
 import type { DisplayObjectContainer } from "../../DisplayObjectContainer";
 import type { Shape } from "../../Shape";
+import type { ShapeBatch } from "../../ShapeBatch";
 import type { Video } from "@next2d/media";
 import type { TextField } from "@next2d/text";
 import { renderQueue } from "@next2d/render-queue";
 import { stage } from "../../Stage";
 import { execute as displayObjectContainerGenerateRenderQueueUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerGenerateRenderQueueUseCase";
 import { execute as shapeGenerateRenderQueueUseCase } from "../../Shape/usecase/ShapeGenerateRenderQueueUseCase";
+import { execute as shapeBatchGenerateRenderQueueUseCase } from "../../ShapeBatch/usecase/ShapeBatchGenerateRenderQueueUseCase";
 import { execute as videoGenerateRenderQueueUseCase } from "../../Video/usecase/VideoGenerateRenderQueueUseCase";
 import { execute as textFieldGenerateRenderQueueUseCase } from "../../TextField/usecase/TextFieldGenerateRenderQueueUseCase";
 import {
@@ -80,6 +82,16 @@ export const execute = <D extends DisplayObject> (
             videoGenerateRenderQueueUseCase(
                 display_object as unknown as Video,
                 image_bitmaps,
+                matrix,
+                color_transform,
+                renderer_width,
+                renderer_height
+            );
+            break;
+
+        case display_object.isShapeBatch: // 0x00
+            shapeBatchGenerateRenderQueueUseCase(
+                display_object as unknown as ShapeBatch,
                 matrix,
                 color_transform,
                 renderer_width,

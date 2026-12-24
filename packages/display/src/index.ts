@@ -11,5 +11,6 @@ export * from "./LoopConfig";
 export * from "./LoopType";
 export * from "./MovieClip";
 export * from "./Shape";
+export * from "./ShapeBatch";
 export * from "./Sprite";
 export * from "./Stage";
