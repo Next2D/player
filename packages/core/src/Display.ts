@@ -11,6 +11,7 @@ import {
     InteractiveObject,
     Loader,
     Shape,
+    ShapeBatch,
     stage
 } from "@next2d/display";
 
@@ -26,6 +27,7 @@ const display: IDisplay = {
     InteractiveObject,
     Loader,
     Shape,
+    ShapeBatch,
     stage
 };
 

@@ -1,4 +1,5 @@
 import type { Shape } from "../../Shape";
+import type { ShapeBatch } from "../../ShapeBatch";
 import type { Video } from "@next2d/media";
 import type { TextField } from "@next2d/text";
 import type { DisplayObject } from "../../DisplayObject";
@@ -6,6 +7,7 @@ import type { DisplayObjectContainer } from "../../DisplayObjectContainer";
 import { Matrix } from "@next2d/geom";
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as shapeCalcBoundsMatrixUseCase } from "../../Shape/usecase/ShapeCalcBoundsMatrixUseCase";
+import { execute as shapeBatchCalcBoundsMatrixUseCase } from "../../ShapeBatch/usecase/ShapeBatchCalcBoundsMatrixUseCase";
 import { execute as videoCalcBoundsMatrixUseCase } from "../../Video/usecase/VideoCalcBoundsMatrixUseCase";
 import { execute as textFieldCalcBoundsMatrixUseCase } from "../../TextField/usecase/TextFieldCalcBoundsMatrixUseCase";
 import {
@@ -83,6 +85,8 @@ export const execute = <C extends DisplayObjectContainer>(
             bounds = textFieldCalcBoundsMatrixUseCase(child as TextField, tMatrix);
         } else if (child.isVideo) {
             bounds = videoCalcBoundsMatrixUseCase(child as Video, tMatrix);
+        } else if (child.isShapeBatch) {
+            bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
         } else {
             continue;
         }

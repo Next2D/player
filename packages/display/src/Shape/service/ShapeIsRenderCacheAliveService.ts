@@ -1,4 +1,4 @@
-import type { Shape } from "../../Shape";
+import type { IRenderCacheHolder } from "../../interface/IRenderCacheHolder";
 import { $cacheStore } from "@next2d/cache";
 
 /**
@@ -10,12 +10,12 @@ import { $cacheStore } from "@next2d/cache";
  *              with the same condition the generation uses for a cache hit.
  *              With a size-limited cache, the entry is marked as used so that it is not evicted as old.
  *
- * @param  {Shape} shape
+ * @param  {IRenderCacheHolder} shape
  * @return {boolean}
  * @method
  * @protected
  */
-export const execute = (shape: Shape): boolean =>
+export const execute = (shape: IRenderCacheHolder): boolean =>
 {
     const cache = shape.$cache;
     if (!cache
