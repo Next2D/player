@@ -1,4 +1,4 @@
-import type { Graphics } from "./Graphics";
+import { Graphics } from "./Graphics";
 import type { IShapeBatchSource } from "./interface/IShapeBatchSource";
 import { DisplayObject } from "./DisplayObject";
 import { $cacheIdRegistry } from "@next2d/cache";
@@ -197,6 +197,7 @@ export class ShapeBatch extends DisplayObject
     {
         this.$sources.push({
             "graphics": graphics,
+            "bitmap": null,
             "resolutionX": resolution_x,
             "resolutionY": resolution_y,
             "owner": { "instanceId": $getInstanceId() },
@@ -212,6 +213,94 @@ export class ShapeBatch extends DisplayObject
         });
         this.invalidate();
         return this.$sources.length - 1;
+    }
+
+    /**
+     * @description RGBA の画素 (幅 × 高さ × 4 バイト) を画像の元として足し、その番号を返します。
+     *              画素の座標 1 が、画像の行列で変換する前の 1 になります (Shape.setBitmapBuffer と同じ)。
+     *              同じ配列を渡した元どうしは、描画側の画像を共有します。
+     *              Adds RGBA pixels (width × height × 4 bytes) as a source and returns its index.
+     *              One pixel is one unit before the image's matrix (the same as Shape.setBitmapBuffer).
+     *              Sources given the same array share the renderer's image.
+     *
+     * @param  {number}     width
+     * @param  {number}     height
+     * @param  {Uint8Array} pixels
+     * @return {number}
+     * @method
+     * @public
+     */
+    addBitmapSource (width: number, height: number, pixels: Uint8Array): number
+    {
+        const graphics = new Graphics();
+        this.$sources.push({
+            "graphics": graphics,
+            "bitmap": null,
+            "resolutionX": 1,
+            "resolutionY": 1,
+            "owner": { "instanceId": $getInstanceId() },
+            "buffer": null,
+            "uniqueKey": "",
+            "cacheKey": 0,
+            "$cacheKeyString": "0",
+            "$cache": null,
+            "keyScaleX": NaN,
+            "keyScaleY": NaN,
+            "keyAlpha": NaN,
+            "usedTick": -1
+        });
+        const index = this.$sources.length - 1;
+        this.setSourceBitmap(index, width, height, pixels);
+        return index;
+    }
+
+    /**
+     * @description 画素の元の画素を差し替えます。前の画像のキャッシュを手放します。
+     *              Replaces the pixels of a pixel source. Releases the cache of the previous image.
+     *
+     * @param  {number}     index
+     * @param  {number}     width
+     * @param  {number}     height
+     * @param  {Uint8Array} pixels
+     * @return {void}
+     * @method
+     * @public
+     */
+    setSourceBitmap (index: number, width: number, height: number, pixels: Uint8Array): void
+    {
+        const source = this.$sources[index];
+        if (!source) {
+            return ;
+        }
+        $cacheIdRegistry.release(source.owner);
+        source.bitmap    = pixels;
+        source.uniqueKey = "";
+        source.$cache    = null;
+        const graphics = source.graphics;
+        graphics.xMin = 0;
+        graphics.yMin = 0;
+        graphics.xMax = width;
+        graphics.yMax = height;
+        this.invalidate();
+    }
+
+    /**
+     * @description 画像に使う画像の元を変えます
+     *              Changes the source an image uses
+     *
+     * @param  {number} index
+     * @param  {number} source_index
+     * @return {void}
+     * @method
+     * @public
+     */
+    setSourceIndex (index: number, source_index: number): void
+    {
+        if (index < 0 || index >= this.$count || this.$sourceIndexes[index] === source_index) {
+            return ;
+        }
+        this.$sourceIndexes[index] = source_index;
+        this.invalidate();
     }
 
     /**

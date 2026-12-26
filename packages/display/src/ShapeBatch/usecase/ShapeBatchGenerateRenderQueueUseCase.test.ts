@@ -269,4 +269,124 @@ describe("ShapeBatchGenerateRenderQueueUseCase.js test", () =>
         expect(renderQueue.offset).toBe(9);
         expect(renderQueue.buffer[8]).toBe(0);
     });
+
+    // 試験ごとに中身の違う画素にして、ほかの試験のキャッシュと混ざらないようにする
+    // Each test uses different pixels, so caches of other tests are not shared
+    const makePixels = (width: number, height: number): Uint8Array => {
+        const pixels = new Uint8Array(width * height * 4);
+        const seed = nextColor++;
+        for (let idx = 0; idx < pixels.length; ++idx) {
+            pixels[idx] = seed + idx * 7 & 0xff;
+        }
+        return pixels;
+    };
+
+    it("writes the same image record as a Shape given the same pixels with setBitmapBuffer", () =>
+    {
+        const pixels = makePixels(6, 5);
+        const parent = new Matrix();
+        parent.rotate(20 * Math.PI / 180);
+        parent.translate(120, 40);
+
+        const batch = makeBatch();
+        const source = batch.addBitmapSource(6, 5, pixels);
+        const index = batch.addInstance(source);
+        const display = new Matrix(2, 0, 0, 2, -3, -10);
+        display.concat(parent);
+        batch.setMatrix(index, display.a, display.b, display.c, display.d, display.tx, display.ty);
+        const batchQueue = generate(batch);
+        expect(Array.from(batchQueue.subarray(0, 8))).toEqual([1, 0, 11, 0, 0, 1, -1, 0]);
+
+        const shape = new Shape();
+        shapes.push(shape);
+        shape.setBitmapBuffer(6, 5, pixels);
+        shape.scaleX = 2;
+        shape.scaleY = 2;
+        shape.x = -3;
+        shape.y = -10;
+        renderQueue.offset = 0;
+        shapeGenerateRenderQueueUseCase(shape, parent.rawData, color, 800, 600);
+        const shapeQueue = renderQueue.buffer.slice(0, renderQueue.offset);
+
+        // instanceId (31) より前は同じ。同じ配列なので、キャッシュの ID も同じ
+        // Everything before instanceId (31) is the same; the same array gives the same cache ID
+        const image = batchQueue.subarray(8);
+        for (let idx = 0; idx < 31; ++idx) {
+            expect(image[idx]).toBeCloseTo(shapeQueue[idx], 3);
+        }
+        expect(image[26]).toBe(1);
+        expect(image[27]).toBe(shapeQueue[27]);
+        expect(image[28]).toBe(0);
+
+        // 先に作った ShapeBatch が画素を送り (4 バイトずつ詰める)、Shape はそのキャッシュを使う
+        // The ShapeBatch made first sends the pixels (4 bytes per element); the Shape uses that cache
+        const words = Math.ceil(pixels.length / 4);
+        expect(image[32]).toBe(0);
+        expect(image[33]).toBe(pixels.length);
+        const sent = new Uint8Array(image.buffer, image.byteOffset + 34 * 4, pixels.length);
+        expect(Array.from(sent)).toEqual(Array.from(pixels));
+        expect(Array.from(image.subarray(34 + words))).toEqual([11, 0]);
+        expect(shapeQueue[32]).toBe(1);
+    });
+
+    it("blocks the parent record on a pixel send and reuses the record on a hit", () =>
+    {
+        const batch = makeBatch();
+        const source = batch.addBitmapSource(4, 4, makePixels(4, 4));
+        batch.addInstance(source);
+
+        const blockBefore = $renderRecordState.block;
+        const miss = generate(batch);
+        expect(miss[6 + 2 + 32]).toBe(0);
+        expect($renderRecordState.block).toBe(blockBefore + 1);
+
+        batch.invalidate();
+        const hit = generate(batch);
+        expect(hit[6 + 2 + 32]).toBe(1);
+        expect(hit.length).toBe(6 + 2 + 32 + 1 + 2);
+        expect($renderRecordState.hitShapes).toEqual([batch.$sources[source]]);
+
+        // 変わっていなければ、前の回の描画データを写す
+        // When nothing changed, the previous render data is copied
+        $renderRecordState.hitShapes.length = 0;
+        expect(Array.from(generate(batch))).toEqual(Array.from(hit));
+        expect($renderRecordState.hitShapes).toEqual([batch.$sources[source]]);
+    });
+
+    it("switches the source of an image and replaces the pixels of a source", () =>
+    {
+        const first = makePixels(4, 4);
+        const second = makePixels(8, 2);
+        const batch = makeBatch();
+        const a = batch.addBitmapSource(4, 4, first);
+        const b = batch.addBitmapSource(8, 2, second);
+        const index = batch.addInstance(a);
+        generate(batch);
+        const keyA = batch.$sources[a].uniqueKey;
+
+        batch.setSourceIndex(index, b);
+        const queue = generate(batch);
+        expect(queue[8 + 22]).toBe(8);
+        expect(queue[8 + 23]).toBe(2);
+        expect(queue[8 + 27]).toBe(+batch.$sources[b].uniqueKey);
+
+        // 画素を差し替えると、前の画像の ID を手放して取り直す
+        // Replacing the pixels releases the previous image's ID and takes another one
+        const release = vi.spyOn($cacheIdRegistry, "release");
+        batch.setSourceBitmap(a, 2, 2, makePixels(2, 2));
+        expect(release).toHaveBeenCalledWith(batch.$sources[a].owner);
+        batch.setSourceIndex(index, a);
+        const replaced = generate(batch);
+        expect(replaced[8 + 22]).toBe(2);
+        expect(replaced[8 + 33]).toBe(16);
+        expect(batch.$sources[a].uniqueKey).not.toBe("");
+        expect(keyA).not.toBe("");
+    });
+
+    it("pushes only 0 for an empty pixel source", () =>
+    {
+        const batch = makeBatch();
+        batch.addInstance(batch.addBitmapSource(0, 0, new Uint8Array(0)));
+        expect(Array.from(generate(batch))).toEqual([1, 0, 11, 0, 0, 1, -1, 0, 0]);
+    });
 });
