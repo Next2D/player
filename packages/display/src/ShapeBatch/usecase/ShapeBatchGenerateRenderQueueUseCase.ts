@@ -122,6 +122,150 @@ const isCacheAlive = (sources: IShapeBatchSource[]): boolean =>
 };
 
 /**
+ * @description pushBitmap が画素を送ったか (呼んだ側が読んで戻す)
+ *              Whether pushBitmap sent pixels (the caller reads and resets it)
+ *
+ * @type {boolean}
+ * @private
+ */
+let $bitmapSent: boolean = false;
+
+/**
+ * @description 画素の元の画像 1 枚の描画データを積み、次の位置を返します。
+ *              Shape.setBitmapBuffer で画像を持たせた Shape と同じ形にする (描き方 1・キャッシュの鍵 0)。
+ *              描画側に画像が無いときだけ画素を送り、$bitmapSent を立てる。
+ *              Pushes the render data of one image of a pixel source and returns the next offset.
+ *              It has the same shape as a Shape given an image with Shape.setBitmapBuffer
+ *              (drawing mode 1, cache key 0). Pixels are sent only when the renderer has no image,
+ *              and $bitmapSent is set then.
+ *
+ * @param  {IShapeBatchSource} source
+ * @param  {Uint8Array} bitmap
+ * @param  {Float32Array} buffer
+ * @param  {number} offset
+ * @param  {number} remaining  この画像を含む、残りの画像の数 / the images left, including this one
+ * @param  {number} a
+ * @param  {number} b
+ * @param  {number} c
+ * @param  {number} d
+ * @param  {number} tx
+ * @param  {number} ty
+ * @param  {Float32Array} color_transform
+ * @param  {number} x_min
+ * @param  {number} y_min
+ * @param  {number} x_max
+ * @param  {number} y_max
+ * @param  {number} blend_number
+ * @param  {number} tick
+ * @return {number}
+ * @method
+ * @private
+ */
+const pushBitmap = (
+    source: IShapeBatchSource,
+    bitmap: Uint8Array,
+    buffer: Float32Array,
+    offset: number,
+    remaining: number,
+    a: number, b: number, c: number, d: number,
+    tx: number, ty: number,
+    color_transform: Float32Array,
+    x_min: number, y_min: number, x_max: number, y_max: number,
+    blend_number: number,
+    tick: number
+): number => {
+
+    const renderXScale = Math.sqrt(a * a + b * b);
+    const renderYScale = Math.sqrt(c * c + d * d);
+    if (!renderXScale || !renderYScale) {
+        buffer[offset++] = 0;
+        return offset;
+    }
+
+    const graphics = source.graphics;
+    if (!source.uniqueKey) {
+        source.uniqueKey = $cacheIdRegistry.acquireBitmap(
+            source.owner, bitmap, graphics.xMax, graphics.yMax
+        );
+        source.$cache = null;
+    }
+
+    buffer[offset++] = 1;
+    buffer[offset++] = $RENDERER_SHAPE_TYPE;
+    buffer[offset++] = a;
+    buffer[offset++] = b;
+    buffer[offset++] = c;
+    buffer[offset++] = d;
+    buffer[offset++] = tx;
+    buffer[offset++] = ty;
+    buffer[offset++] = color_transform[0];
+    buffer[offset++] = color_transform[1];
+    buffer[offset++] = color_transform[2];
+    buffer[offset++] = color_transform[3];
+    buffer[offset++] = color_transform[4];
+    buffer[offset++] = color_transform[5];
+    buffer[offset++] = color_transform[6];
+    buffer[offset++] = color_transform[7];
+    buffer[offset++] = x_min;
+    buffer[offset++] = y_min;
+    buffer[offset++] = x_max;
+    buffer[offset++] = y_max;
+    buffer[offset++] = graphics.xMin;
+    buffer[offset++] = graphics.yMin;
+    buffer[offset++] = graphics.xMax;
+    buffer[offset++] = graphics.yMax;
+    // 9 分割なし・描画命令なし・画像の描き方
+    // no scale9Grid, no drawing commands, drawn as an image
+    buffer[offset++] = 0;
+    buffer[offset++] = 0;
+    buffer[offset++] = 1;
+    buffer[offset++] = +source.uniqueKey;
+    buffer[offset++] = 0;
+    buffer[offset++] = renderXScale;
+    buffer[offset++] = renderYScale;
+    buffer[offset++] = source.owner.instanceId;
+
+    if (source.$cache && !source.$cache.has(source.uniqueKey)) {
+        source.$cache = null;
+    }
+    const cache = source.$cache
+        ? source.$cache.get(source.$cacheKeyString)
+        : $cacheStore.get(source.uniqueKey, source.$cacheKeyString);
+    if (cache) {
+        if (!source.$cache) {
+            source.$cache = $cacheStore.getById(source.uniqueKey);
+            source.$cache.set(source.uniqueKey, true);
+        }
+        buffer[offset++] = 1;
+        if (source.usedTick !== tick) {
+            source.usedTick = tick;
+            $renderRecordState.hitShapes.push(source);
+        }
+    } else {
+        // RenderQueue.setUint8 と同じく、1 要素 (4 バイト) に 4 バイトずつ詰める
+        // As RenderQueue.setUint8 does, pack 4 bytes into each element (4 bytes)
+        const words = Math.ceil(bitmap.length / 4);
+        buffer[offset++] = 0;
+        buffer[offset++] = bitmap.length;
+        renderQueue.offset = offset;
+        const rest = words + 2 + remaining * IMAGE_RECORD_LENGTH;
+        if (buffer.length < offset + rest) {
+            renderQueue.resize(rest);
+            buffer = renderQueue.buffer;
+        }
+        new Uint8Array(buffer.buffer, buffer.byteOffset + offset * 4, bitmap.length).set(bitmap);
+        offset += words;
+        $cacheStore.set(source.uniqueKey, source.$cacheKeyString, true);
+        source.$cache = null;
+        $bitmapSent = true;
+    }
+
+    buffer[offset++] = blend_number;
+    buffer[offset++] = 0;
+    return offset;
+};
+
+/**
  * @description renderer worker に渡す ShapeBatch の描画データを生成します。
  *              描画側から見ると、ブレンド・レイヤー・マスクの無い入れ物に、画像の数だけ Shape
  *              (cacheAsBitmap と同じ描き方) が並んだものと同じ形にするので、描画側には手を入れない。
@@ -258,7 +402,8 @@ export const execute = (
         }
 
         const graphics = source.graphics;
-        if (!graphics.isDrawable) {
+        const bitmap = source.bitmap;
+        if (bitmap ? !bitmap.length : !graphics.isDrawable) {
             buffer[offset++] = 0;
             continue;
         }
@@ -304,6 +449,20 @@ export const execute = (
             || xMin > renderer_width || yMin > renderer_height
         ) {
             buffer[offset++] = 0;
+            continue;
+        }
+
+        if (bitmap) {
+            offset = pushBitmap(
+                source, bitmap, buffer, offset, count - index,
+                a, b, c, d, tx, ty, tColorTransform,
+                xMin, yMin, xMax, yMax, blendNumber, tick
+            );
+            buffer = renderQueue.buffer;
+            if ($bitmapSent) {
+                $bitmapSent = false;
+                blocked = true;
+            }
             continue;
         }
 

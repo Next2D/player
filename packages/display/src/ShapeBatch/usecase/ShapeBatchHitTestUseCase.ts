@@ -48,7 +48,8 @@ export const execute = (
 
         const graphics = source.graphics;
         const commands = graphics.buffer;
-        if (!commands.length) {
+        const bitmap = source.bitmap;
+        if (bitmap ? !bitmap.length : !commands.length) {
             continue;
         }
 
@@ -76,6 +77,13 @@ export const execute = (
             || localY < graphics.yMin || localY > graphics.yMax
         ) {
             continue;
+        }
+
+        // 画素の元は、Shape の画像と同じく範囲 (0, 0)-(幅, 高さ) の中なら当たり
+        // A pixel source hits inside its bounds (0, 0)-(width, height), the same as a Shape image
+        if (bitmap) {
+            hit = true;
+            break;
         }
 
         hit_context.beginPath();
