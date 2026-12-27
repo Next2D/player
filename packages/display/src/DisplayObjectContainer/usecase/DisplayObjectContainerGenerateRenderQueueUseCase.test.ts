@@ -72,6 +72,8 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
     {
         const movieClip = new MovieClip();
         const childShape = new Shape();
+        // 大きさ 0 の中身は描かないので、範囲のある図形にする
+        childShape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
         movieClip.addChild(childShape);
 
         movieClip.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
@@ -223,6 +225,8 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
     {
         const movieClip = new MovieClip();
         const childShape = new Shape();
+        // 大きさ 0 の中身は描かないので、範囲のある図形にする
+        childShape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
         movieClip.addChild(childShape);
 
         movieClip.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
