@@ -40,6 +40,22 @@ describe("cached atlas node reuse", () => {
         expect(node.w).toBeGreaterThanOrEqual(1);
         expect(node.h).toBeGreaterThanOrEqual(1);
     });
+    it("never creates a zero-sized temporary texture for a container layer or atlas node", () => {
+        const context = makeContext();
+        const createAttachment = vi.fn((..._args: unknown[]) => ({ "width": 1, "height": 1 }));
+        Reflect.set(context, "frameBufferManager", { createAttachment, "setCurrentAttachment": vi.fn() });
+        Reflect.set(context, "drawArraysInstanced", vi.fn());
+        Reflect.set(context, "frameStarted", true);
+        Reflect.set(context, "renderPassEncoder", null);
+        Reflect.set(context, "$mainAttachmentObject", { "msaa": true });
+        Reflect.set(context, "$containerLayerStack", []);
+        Reflect.set(context, "containerLayerContentSizes", []);
+        Reflect.set(context, "_pendingAtlasNodes", []);
+        context.containerBeginLayer(0, 0);
+        context.containerBeginAtlasNode(0, 12);
+        expect(createAttachment).toHaveBeenNthCalledWith(1, "container_layer", 1, 1, true, true);
+        expect(createAttachment.mock.calls[1].slice(0, 3)).toEqual(["container_layer", 1, 12]);
+    });
     it("selects an owned node's page while keeping both allocations", () => {
         const context = makeContext();
         const first = context.createNode(17, 19);

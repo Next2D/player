@@ -448,6 +448,15 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
             expectSkipped(container);
         });
 
+        it("cacheAsBitmap が付いていて、子が空の入れ物だけなら描かない", () =>
+        {
+            const container = new MovieClip();
+            container.addChild(new MovieClip());
+            container.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+            stage.rendererScale = 1;
+            expectSkipped(container);
+        });
+
         it("描かなかった後でも、子が表示されれば、その大きさのレイヤーで描く", () =>
         {
             const container = new MovieClip();

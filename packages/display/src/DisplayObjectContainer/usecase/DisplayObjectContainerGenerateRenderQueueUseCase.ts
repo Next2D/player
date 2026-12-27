@@ -346,9 +346,11 @@ export const execute = <P extends DisplayObjectContainer>(
             display_object_container, cacheParentMatrix
         );
 
-        // 表示している子が 1 つも無いと、範囲は裏返ったまま返る。無限大のキャッシュを作らせない
-        // With no visible child the bounds stay inverted. Do not create a cache of infinite size
-        if (localLayerBounds[2] < localLayerBounds[0]) {
+        // 表示している子が 1 つも無いと、範囲は裏返ったまま、空の入れ物だけなら大きさ 0 で返る。
+        // 無限大や大きさ 0 のキャッシュを作らせない
+        // With no visible child the bounds stay inverted, and with only empty containers they are zero-sized.
+        // Do not create a cache of infinite or zero size
+        if ($isEmptyLayer(localLayerBounds)) {
             Matrix.release(cacheParentMatrix);
             renderQueue.offset = startOffset;
             renderQueue.push1(0);

@@ -2741,6 +2741,13 @@ export class Context
      */
     containerBeginLayer (width: number, height: number): void
     {
+        // 大きさ 0 のテクスチャは検証エラーになり、同じフレームの描画がすべて捨てられる。
+        // 捨てられるとアトラスの作業領域とページの対応もずれ、以後の描画で別のページの内容が写る
+        // A zero-sized texture fails validation and drops the whole frame, which also leaves the shared
+        // atlas scratch out of step with its page, so later passes resolve another page's content
+        width  = Math.max(1, width);
+        height = Math.max(1, height);
+
         this.drawArraysInstanced();
 
         // フレームが開始されていない場合は開始
@@ -2854,6 +2861,11 @@ export class Context
      */
     containerBeginAtlasNode (width: number, height: number): Node
     {
+        // createNode() と同じく、一時テクスチャも最小 1px で確保する
+        // Keep the temporary texture at 1px or more, the same as createNode()
+        width  = Math.max(1, width);
+        height = Math.max(1, height);
+
         this.drawArraysInstanced();
 
         // アトラスノードを確保（後でコピー先として使用）
