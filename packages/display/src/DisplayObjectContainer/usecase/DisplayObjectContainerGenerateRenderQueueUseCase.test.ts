@@ -72,6 +72,8 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
     {
         const movieClip = new MovieClip();
         const childShape = new Shape();
+        // 大きさ 0 の中身は描かないので、範囲のある図形にする
+        childShape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
         movieClip.addChild(childShape);
 
         movieClip.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
@@ -223,6 +225,8 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
     {
         const movieClip = new MovieClip();
         const childShape = new Shape();
+        // 大きさ 0 の中身は描かないので、範囲のある図形にする
+        childShape.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
         movieClip.addChild(childShape);
 
         movieClip.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
@@ -443,6 +447,15 @@ describe("DisplayObjectContainerGenerateRenderQueueUseCase.js test", () =>
         {
             const container = new MovieClip();
             container.addChild(box()).visible = false;
+            container.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+            stage.rendererScale = 1;
+            expectSkipped(container);
+        });
+
+        it("cacheAsBitmap が付いていて、子が空の入れ物だけなら描かない", () =>
+        {
+            const container = new MovieClip();
+            container.addChild(new MovieClip());
             container.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
             stage.rendererScale = 1;
             expectSkipped(container);
