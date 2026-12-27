@@ -418,26 +418,17 @@ export const execute = (
         const tx = p0 * i4 + p2 * i5 + p4;
         const ty = p1 * i4 + p3 * i5 + p5;
 
-        // 画面上の範囲 (4 隅を変換した範囲)
-        // Bounds on screen (the four transformed corners)
+        // 画面上の範囲 (4 隅を変換した範囲)。最小・最大になる隅を係数の符号で選び、その隅だけを
+        // 4 隅と同じ式で変換する (4 隅を変換して比べた結果と同じ値になる)
+        // Bounds on screen (the four transformed corners). The corner giving the minimum or maximum
+        // is chosen by the sign of each coefficient, and only that corner is transformed with the
+        // same expression (the same values as transforming and comparing all four corners)
         const graphicsXMin = graphics.xMin, graphicsYMin = graphics.yMin;
         const graphicsXMax = graphics.xMax, graphicsYMax = graphics.yMax;
-        const x0 = a * graphicsXMin + c * graphicsYMin + tx, y0 = b * graphicsXMin + d * graphicsYMin + ty;
-        const x1 = a * graphicsXMax + c * graphicsYMin + tx, y1 = b * graphicsXMax + d * graphicsYMin + ty;
-        const x2 = a * graphicsXMin + c * graphicsYMax + tx, y2 = b * graphicsXMin + d * graphicsYMax + ty;
-        const x3 = a * graphicsXMax + c * graphicsYMax + tx, y3 = b * graphicsXMax + d * graphicsYMax + ty;
-        let xMin = x0 < x1 ? x0 : x1;
-        if (x2 < xMin) { xMin = x2 }
-        if (x3 < xMin) { xMin = x3 }
-        let xMax = x0 > x1 ? x0 : x1;
-        if (x2 > xMax) { xMax = x2 }
-        if (x3 > xMax) { xMax = x3 }
-        let yMin = y0 < y1 ? y0 : y1;
-        if (y2 < yMin) { yMin = y2 }
-        if (y3 < yMin) { yMin = y3 }
-        let yMax = y0 > y1 ? y0 : y1;
-        if (y2 > yMax) { yMax = y2 }
-        if (y3 > yMax) { yMax = y3 }
+        const xMin = a * (a < 0 ? graphicsXMax : graphicsXMin) + c * (c < 0 ? graphicsYMax : graphicsYMin) + tx;
+        const xMax = a * (a < 0 ? graphicsXMin : graphicsXMax) + c * (c < 0 ? graphicsYMin : graphicsYMax) + tx;
+        const yMin = b * (b < 0 ? graphicsXMax : graphicsXMin) + d * (d < 0 ? graphicsYMax : graphicsYMin) + ty;
+        const yMax = b * (b < 0 ? graphicsXMin : graphicsXMax) + d * (d < 0 ? graphicsYMin : graphicsYMax) + ty;
 
         // 面積が無いもの・数でないもの・画面の外のものは描かない (Shape と同じ判定)
         // Skip images with no area, non-numeric bounds, or outside the viewport (same as Shape)

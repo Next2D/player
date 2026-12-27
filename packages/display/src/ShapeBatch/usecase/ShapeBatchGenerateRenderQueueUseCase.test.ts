@@ -114,6 +114,40 @@ describe("ShapeBatchGenerateRenderQueueUseCase.js test", () =>
         expect(shapeQueue[32]).toBe(1);
     });
 
+    it("writes the bounds of the four transformed corners for any sign of the matrix", () =>
+    {
+        // 原点をずらした図形を、反転・回転・傾きを含む行列で置き、4 隅を変換した範囲と比べる
+        // Place a shape off the origin with matrices including flips, rotations and skews, and
+        // compare with the bounds of the four transformed corners
+        const graphics = new Graphics();
+        graphics.beginFill(nextColor++).drawRect(-5, -7, 20, 30).endFill();
+        const batch = makeBatch();
+        const index = batch.addInstance(batch.addSource(graphics));
+        const cases: number[][] = [
+            [1, 0, 0, 1, 400, 300],
+            [-1, 0, 0, 1, 400, 300],
+            [1, 0, 0, -1, 400, 300],
+            [-1.5, 0, 0, -0.5, 400, 300],
+            [0, 1, -1, 0, 400, 300],
+            [0, -2, 1, 0, 400, 300],
+            [0.8, 0.6, -0.6, 0.8, 400, 300],
+            [-0.8, 0.6, -0.6, -0.8, 400, 300],
+            [0.8, -0.6, 0.6, 0.8, 400, 300],
+            [1, 0.3, -0.4, 1, 400, 300],
+            [-1, -0.3, 0.4, -1, 400, 300]
+        ];
+        for (const [a, b, c, d, tx, ty] of cases) {
+            batch.setMatrix(index, a, b, c, d, tx, ty);
+            const image = generate(batch).subarray(8);
+            const xs = [-5, 15, -5, 15].map((x, i) => a * x + c * (i < 2 ? -7 : 23) + tx);
+            const ys = [-5, 15, -5, 15].map((x, i) => b * x + d * (i < 2 ? -7 : 23) + ty);
+            expect(Array.from(image.subarray(16, 20))).toEqual([
+                Math.fround(Math.min(...xs)), Math.fround(Math.min(...ys)),
+                Math.fround(Math.max(...xs)), Math.fround(Math.max(...ys))
+            ]);
+        }
+    });
+
     it("pushes only 0 for hidden, outside and transparent images", () =>
     {
         const batch = makeBatch();
