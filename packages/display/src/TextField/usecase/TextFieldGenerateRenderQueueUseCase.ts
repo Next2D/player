@@ -50,9 +50,18 @@ export const execute = (
     renderer_height: number
 ): void => {
 
-    // 文字の描画データは使い回さないので、親の入れ物にも使い回させない
-    // Text records are not reused, so neither are those of its parent containers
-    $renderRecordState.block++;
+    // 見た目が変わらず、次も同じ描画データになる文字だけ、親の入れ物に使い回させる。
+    // 文字の変更・スクロール・カーソルの点滅などは、どれも changed を立てる
+    // Let the parent containers reuse the record only when the text will generate the same one next time.
+    // Changing the text, scrolling, the blinking caret and so on all set changed
+    const reusable = !text_field.changed
+        && !text_field.filters?.length
+        && !text_field.cacheAsBitmap
+        && text_field.placeObject === null
+        && text_field.placeId === -1;
+    if (!reusable) {
+        $renderRecordState.block++;
+    }
 
     if (!text_field.visible) {
         renderQueue.push1(0);
@@ -270,6 +279,10 @@ export const execute = (
         : cache !== text_field.$rasterRevision;
     if (!cache || rasterChanged) {
 
+        // 次はキャッシュを使う短い描画データになる
+        // The next record will be the short one using the cache
+        $renderRecordState.block++;
+
         // cache none
         renderQueue.push2(0, +Boolean(cache));
 
@@ -333,6 +346,16 @@ export const execute = (
             text_field.$cache.set(text_field.uniqueKey, true);
         }
         renderQueue.push1(1);
+
+        // 入れ物が写す前に、キャッシュが残っているかを調べられるようにする
+        // Lets the container check that the cache remains before copying its record
+        if (reusable) {
+            const cacheKeyString = `${cacheKey}`;
+            if (text_field.$cacheKeyString !== cacheKeyString) {
+                text_field.$cacheKeyString = cacheKeyString;
+            }
+            $renderRecordState.hitShapes.push(text_field);
+        }
     }
 
     renderQueue.push1(

@@ -6,6 +6,9 @@ import { stage } from "../../Stage";
 import { renderQueue } from "@next2d/render-queue";
 import { $cacheStore } from "@next2d/cache";
 import { TextField } from "@next2d/text";
+import { execute as textFieldBlinkingUseCase } from "../../../../text/src/TextField/usecase/TextFieldBlinkingUseCase";
+import { BlurFilter } from "@next2d/filters";
+import { Matrix } from "@next2d/geom";
 import { describe, expect, it, beforeEach, afterEach } from "vitest";
 
 const matrix = new Float32Array([1, 0, 0, 1, 0, 0]);
@@ -160,19 +163,86 @@ describe("DisplayObjectContainer render record reuse test", () =>
         expect(output).toEqual(generateWithoutReuse());
     });
 
-    it("does not store a container with text inside", () =>
+    describe("text inside", () =>
     {
-        const textField = new TextField();
-        textField.text = "0";
-        buildings[3].addChild(textField);
+        let textField: TextField;
 
-        for (let idx = 0; idx < 4; ++idx) {
-            generate();
+        beforeEach(() =>
+        {
+            textField = new TextField();
+            textField.text = "0";
+            buildings[3].addChild(textField);
+            for (let idx = 0; idx < 4; ++idx) {
+                generate();
+            }
+        });
+
+        it("stores a container with unchanged text", () =>
+        {
+            expect(buildings[3].$renderRecordValid).toBe(true);
+            expect(root.$renderRecordValid).toBe(true);
+            const output = generate();
+            expect(output).toEqual(generateWithoutReuse());
+        });
+
+        const changes: [string, (text_field: TextField) => void][] = [
+            ["text", (text_field) => { text_field.text = "changed" }],
+            ["border", (text_field) => { text_field.border = true }],
+            ["background", (text_field) => { text_field.background = true }],
+            ["width", (text_field) => { text_field.width = 321 }],
+            ["autoSize", (text_field) => { text_field.autoSize = "left" }],
+            ["stopIndex", (text_field) => { text_field.stopIndex = 0 }],
+            ["focusVisible", (text_field) => { textFieldBlinkingUseCase(text_field) }],
+            ["x", (text_field) => { text_field.x = 5 }],
+            ["scaleX", (text_field) => { text_field.scaleX = 2 }],
+            ["alpha", (text_field) => { text_field.alpha = 0.5 }],
+            ["visible", (text_field) => { text_field.visible = false }],
+            ["blendMode", (text_field) => { text_field.blendMode = "add" }]
+        ];
+        for (const [name, change] of changes) {
+            it(`does not copy an old record after changing ${name}`, () =>
+            {
+                const before = generate();
+                change(textField);
+                const output = generate();
+                expect(output).not.toEqual(before);
+
+                // 落ち着いた後の描画データも、使い回さずに作ったものと同じ
+                // Once settled, the output still equals the one generated without reuse
+                for (let idx = 0; idx < 40; ++idx) {
+                    generate();
+                }
+                expect(root.$renderRecordValid).toBe(true);
+                const settled = generate();
+                expect(settled).toEqual(generateWithoutReuse());
+            });
         }
 
-        expect(buildings[3].$renderRecordValid).toBe(false);
-        expect(root.$renderRecordValid).toBe(false);
-        expect(buildings[0].$renderRecordValid).toBe(true);
+        it("does not copy a record whose text cache was removed", () =>
+        {
+            $cacheStore.removeById(textField.uniqueKey);
+            const output = generate();
+            expect($cacheStore.has(textField.uniqueKey)).toBe(true);
+            $cacheStore.removeById(textField.uniqueKey);
+            expect(output).toEqual(generateWithoutReuse());
+        });
+
+        it("does not store a container whose text has filters or cacheAsBitmap", () =>
+        {
+            textField.filters = [new BlurFilter(4, 4)];
+            for (let idx = 0; idx < 40; ++idx) {
+                generate();
+            }
+            expect(buildings[3].$renderRecordValid).toBe(false);
+
+            textField.filters = null;
+            textField.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);
+            for (let idx = 0; idx < 40; ++idx) {
+                generate();
+            }
+            expect(buildings[3].$renderRecordValid).toBe(false);
+            expect(buildings[0].$renderRecordValid).toBe(true);
+        });
     });
 
     it("reflects a change inside a subtree after it was hidden and shown again", () =>

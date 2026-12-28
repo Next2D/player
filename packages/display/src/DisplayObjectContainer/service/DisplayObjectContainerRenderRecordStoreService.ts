@@ -11,14 +11,14 @@ import {
  * @description 中身が変わっていない入れ物の描画データを作り終えたあとに、使い回せるなら中身ごと覚えます。
  *              入力が 2 回続けて同じだったときだけ覚え、変わったときはしばらく覚え直しません。
  *              フィルター・マスク・ビットマップキャッシュ・合成・タイムライン配置の入れ物と、
- *              中に使い回せないもの（文字、動画、作り直した Shape など）がある入れ物は覚えず、
+ *              中に使い回せないもの（動画、作り直した Shape や文字など）がある入れ物は覚えず、
  *              親にも覚えさせません。
  *
  *              After generating an unchanged container, stores its whole render record when it can be reused.
  *              It is stored only when the inputs were the same twice in a row, and after a change it waits
  *              a while before trying again. A container with filters, a mask, cacheAsBitmap, a blend mode
- *              or a timeline placement, or with something that cannot be reused inside (text, video, a Shape
- *              whose cache was regenerated and so on), is not stored, and neither is its parent.
+ *              or a timeline placement, or with something that cannot be reused inside (video, a Shape or
+ *              text whose cache was regenerated and so on), is not stored, and neither is its parent.
  *
  * @param  {DisplayObjectContainer} display_object_container
  * @param  {number} record_start      描画データの始まりの位置 / start offset of the record
