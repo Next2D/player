@@ -18,6 +18,9 @@ const mockGenerateStrokeOutline = vi.fn((vertices: number[], thickness: number) 
     ]];
 });
 
+vi.mock("../../WebGPUUtil", () => ({
+    "$context": { "$matrix": new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]) }
+}));
 vi.mock("./MeshStrokeGenerateUseCase", () => ({
     "generateStrokeOutline": (vertices: number[], thickness: number) => mockGenerateStrokeOutline(vertices, thickness)
 }));

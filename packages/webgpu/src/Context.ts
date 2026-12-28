@@ -901,7 +901,16 @@ export class Context
      */
     arc (x: number, y: number, radius: number): void
     {
-        this.pathCommand.arc(x, y, radius);
+        // 円は 3 次ベジェ曲線で描くので、本数を bezierCurveTo と同じく画面上の誤差から決める
+        // Circles are drawn with cubic curves; choose the segment count from the on-screen error as bezierCurveTo does
+        const matrix = this.$matrix;
+        const scaleX = matrix[0] * matrix[0] + matrix[1] * matrix[1];
+        const scaleY = matrix[3] * matrix[3] + matrix[4] * matrix[4];
+
+        this.pathCommand.arc(
+            x, y, radius,
+            Math.sqrt(scaleX > scaleY ? scaleX : scaleY)
+        );
     }
 
     /**

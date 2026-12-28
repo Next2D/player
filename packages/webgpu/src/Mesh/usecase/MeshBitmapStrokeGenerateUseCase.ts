@@ -1,6 +1,8 @@
 import type { IPath } from "../../interface/IPath";
 import type { IMeshResult } from "../../interface/IMeshResult";
 import { generateStrokeOutline } from "./MeshStrokeGenerateUseCase";
+import { $context } from "../../WebGPUUtil";
+import { execute as meshStrokeFlattenCurveService } from "../service/MeshStrokeFlattenCurveService";
 import { execute as meshStrokeFillGenerateService } from "../service/MeshStrokeFillGenerateService";
 import {
     $nativeShape,
@@ -61,10 +63,19 @@ export const execute = (
 
     const halfThickness = thickness / 2;
 
+    // 曲線の座標 1 単位が画面上で何ピクセルになるか (generateStrokeOutline と同じ)
+    const matrix = $context.$matrix;
+    const pixelScale = Math.sqrt(Math.max(
+        matrix[0] * matrix[0] + matrix[1] * matrix[1],
+        matrix[3] * matrix[3] + matrix[4] * matrix[4]
+    ));
+
     // 各パスのアウトラインを生成
     const fillVertices: IPath[] = [];
     for (const path of vertices) {
-        const outlines = generateStrokeOutline(path, halfThickness);
+        const outlines = generateStrokeOutline(
+            meshStrokeFlattenCurveService(path, halfThickness, pixelScale), halfThickness
+        );
         for (const outline of outlines) {
             fillVertices.push(outline);
         }
