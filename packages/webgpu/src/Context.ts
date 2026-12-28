@@ -3702,7 +3702,7 @@ export class Context
     reuseNode (node: Node): boolean
     {
         const root = this._nodeRoots.get(node);
-        if (!root || root !== $rootNodes[node.index] || !node.used) {
+        if (!root || root !== $rootNodes[node.index] || !node.used || node.pending) {
             return false;
         }
         $setActiveAtlasIndex(node.index);
@@ -3723,7 +3723,7 @@ export class Context
         const rootNode = $rootNodes[index];
 
         if (rootNode) {
-            rootNode.dispose(node.x, node.y, node.w, node.h);
+            rootNode.release(node);
         }
         this._nodeRoots.delete(node);
     }
@@ -3748,7 +3748,7 @@ export class Context
             const node = value as Node;
             const rootNode = $rootNodes[node.index];
             if (rootNode) {
-                rootNode.dispose(node.x, node.y, node.w, node.h);
+                rootNode.release(node);
             }
             this._nodeRoots.delete(node);
         } else if ("color" in value || "texture" in value) {
@@ -3765,6 +3765,11 @@ export class Context
      */
     transferMainCanvas (): void
     {
+        // このフレームで返された領域を木へ戻す
+        for (let idx = 0; idx < $rootNodes.length; ++idx) {
+            $rootNodes[idx]?.flush();
+        }
+
         // メインアタッチメントの内容をスワップチェーン（キャンバス）にコピー
         if (!this.$mainAttachmentObject || !this.$mainAttachmentObject.texture) {
             this.endFrame();

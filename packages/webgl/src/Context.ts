@@ -536,7 +536,7 @@ export class Context
     reuseNode (node: Node): boolean
     {
         const root = this._nodeRoots.get(node);
-        if (!root || root !== $rootNodes[node.index] || !node.used) {
+        if (!root || root !== $rootNodes[node.index] || !node.used || node.pending) {
             return false;
         }
         flushTextUploadsForNode(node);
@@ -648,6 +648,11 @@ export class Context
         }
         flushTextUploads();
         frameBufferManagerTransferMainCanvasService();
+
+        // このフレームで返された領域を木へ戻す
+        for (let idx = 0; idx < $rootNodes.length; ++idx) {
+            $rootNodes[idx]?.flush();
+        }
     }
 
     drawPixels (node: Node, pixels: Uint8Array): void

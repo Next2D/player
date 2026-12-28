@@ -16,5 +16,5 @@ export const execute = (node: Node): void =>
     if (!rootNode) {
         return ;
     }
-    rootNode.dispose(node.x, node.y, node.w, node.h);
+    rootNode.release(node);
 };

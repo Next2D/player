@@ -92,6 +92,15 @@ export class Node
     public used: boolean;
 
     /**
+     * @description 返却されて、フレームの終わりに木へ戻るのを待っているかどうか
+     *              Whether the region was returned and waits to go back to the tree at the end of the frame
+     *
+     * @type {boolean}
+     * @public
+     */
+    public pending: boolean;
+
+    /**
      * @description この領域に最後に描いたときの通し番号 (描くたびに変わる。まだ描いていなければ 0)
      *              Serial number of the last drawing into this region (changes on every drawing, 0 until drawn)
      *
@@ -147,6 +156,7 @@ export class Node
         this.right = null;
         this.used  = false;
 
+        this.pending = false;
         this.drawId  = 0;
 
         this.freeW    = w;
@@ -210,6 +220,7 @@ export class Node
         node.right = null;
         node.used  = false;
 
+        node.pending = false;
         node.drawId  = 0;
 
         node.freeW    = w;
