@@ -59,6 +59,8 @@ export const execute = (
     stencil_load_op: GPULoadOp = "clear",
     resolve_target: GPUTextureView | null = null
 ): GPURenderPassDescriptor => {
+    // 遅らせたクリアの色 (FrameBufferManager が書き込む) を、次のパスへ持ち越さない
+    $clearValue.r = $clearValue.g = $clearValue.b = $clearValue.a = 0;
     $colorAttachment.view = color_view;
     $colorAttachment.loadOp = color_load_op;
     $colorAttachment.resolveTarget = resolve_target ?? undefined;
