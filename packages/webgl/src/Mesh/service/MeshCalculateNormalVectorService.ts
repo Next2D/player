@@ -14,6 +14,10 @@ import type { IPoint } from "../../interface/IPoint";
 export const execute = (x: number, y: number, thickness: number): IPoint =>
 {
     const magnitude = Math.sqrt(x * x + y * y);
+    if (magnitude === 0) {
+        // 同じ点が続く線には向きが無い。0 で割ると頂点が NaN になる
+        return { "x": 0, "y": 0 };
+    }
     return {
         "x": -(y / magnitude) * thickness,
         "y": x  / magnitude * thickness
