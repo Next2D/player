@@ -9,6 +9,7 @@ import {
     $getAtlasAttachmentObject,
     $getAtlasAttachmentObjectByIndex
 } from "../../AtlasManager";
+import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
 import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
 
 // プリアロケート配列
@@ -66,12 +67,9 @@ const $drawToMainAttachment = (
     pipeline_manager: PipelineManager,
     buffer_manager: BufferManager
 ): void => {
-    const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-    const pipelineName = useMsaa ? "complex_blend_output_msaa" : "complex_blend_output";
-    const pipeline = pipeline_manager.getPipeline(pipelineName);
     const bindGroupLayout = pipeline_manager.getBindGroupLayout("positioned_texture");
 
-    if (!pipeline || !bindGroupLayout) {
+    if (!bindGroupLayout) {
         return;
     }
 
@@ -95,21 +93,12 @@ const $drawToMainAttachment = (
         "entries": $entries3
     });
 
-    const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture!.view;
-    // リゾルブ遅延: 書き込みパスでは解決しない
-    const resolveTarget = null;
-    if (useMsaa) {
-        main_attachment.msaaDirty = true;
-    }
-    const renderPassDescriptor = frame_buffer_manager.createRenderPassDescriptor(
-        colorView,
-        0, 0, 0, 0,
-        "load",
-        resolveTarget
+    const passEncoder = maskBeginOutputPassService(
+        command_encoder, frame_buffer_manager, pipeline_manager, main_attachment, "complex_blend_output"
     );
-
-    const passEncoder = command_encoder.beginRenderPass(renderPassDescriptor);
-    passEncoder.setPipeline(pipeline);
+    if (!passEncoder) {
+        return;
+    }
     passEncoder.setBindGroup(0, bindGroup);
     passEncoder.draw(6, 1, 0, 0);
     passEncoder.end();
@@ -170,21 +159,25 @@ export const execute = (
             continue;
         }
 
-        const dstX = Math.max(0, Math.floor(matrix[6]));
-        const dstY = Math.max(0, Math.floor(matrix[7]));
-
-        if (dstX >= main_attachment.width || dstY >= main_attachment.height) {
-            continue;
-        }
-
         const hasScale = matrix[0] !== 1 || matrix[1] !== 0 || matrix[3] !== 0 || matrix[4] !== 1;
 
-        const blendWidth = hasScale ? width : node.w;
-        const blendHeight = hasScale ? height : node.h;
+        // 変換後の 4 隅を囲む範囲に描く。回転や反転があると、移動量は左上の位置ではない
+        // Cover the transformed corners. With rotation or flipping, the translation is not the top-left corner
+        const widthX = matrix[0] * node.w;
+        const widthY = matrix[1] * node.w;
+        const heightX = matrix[3] * node.h;
+        const heightY = matrix[4] * node.h;
+        const dstX = Math.floor(matrix[6] + Math.min(0, widthX) + Math.min(0, heightX));
+        const dstY = Math.floor(matrix[7] + Math.min(0, widthY) + Math.min(0, heightY));
 
-        const clippedWidth = Math.min(blendWidth, main_attachment.width - dstX);
-        const clippedHeight = Math.min(blendHeight, main_attachment.height - dstY);
-        if (clippedWidth <= 0 || clippedHeight <= 0) {
+        // 端数の位置でも右端・下端が切れないように 1 画素広げる
+        // One extra pixel keeps the right and bottom edges at fractional positions
+        const blendWidth = hasScale ? Math.ceil(Math.abs(widthX) + Math.abs(heightX)) + 1 : node.w;
+        const blendHeight = hasScale ? Math.ceil(Math.abs(widthY) + Math.abs(heightY)) + 1 : node.h;
+
+        if (dstX >= main_attachment.width || dstY >= main_attachment.height
+            || dstX + blendWidth <= 0 || dstY + blendHeight <= 0
+        ) {
             continue;
         }
 
@@ -198,17 +191,14 @@ export const execute = (
             const scaleBindGroupLayout = pipeline_manager.getBindGroupLayout("texture_scale");
 
             if (scalePipeline && scaleBindGroupLayout) {
-                const halfW = blendWidth / 2;
-                const halfH = blendHeight / 2;
-                const halfNodeW = node.w / 2;
-                const halfNodeH = node.h / 2;
-
+                // アトラスの中身は上下が逆で、次の合成でもう一度逆になる。ここでは上下が逆の座標のまま変換する
+                // Atlas content is upside down and the blend below flips it again, so transform it in flipped space
                 $uniform6[0] = matrix[0];
-                $uniform6[1] = matrix[1];
-                $uniform6[2] = matrix[3];
+                $uniform6[1] = -matrix[1];
+                $uniform6[2] = -matrix[3];
                 $uniform6[3] = matrix[4];
-                $uniform6[4] = -halfNodeW * matrix[0] - halfNodeH * matrix[3] + halfW;
-                $uniform6[5] = -halfNodeW * matrix[1] - halfNodeH * matrix[4] + halfH;
+                $uniform6[4] = matrix[6] - dstX + heightX;
+                $uniform6[5] = blendHeight - (matrix[7] - dstY) - heightY;
 
                 const originalAttachment = frame_buffer_manager.createTemporaryAttachment(node.w, node.h);
                 command_encoder.copyTextureToTexture(
@@ -300,14 +290,14 @@ export const execute = (
             frameBufferManagerResolveAttachmentService(command_encoder, frame_buffer_manager, main_attachment);
         }
 
-        // 3. カラートランスフォームを準備（add値は生値）
+        // 3. カラートランスフォームを準備（add値は 0〜255 で届くので 0〜1 に直す）
         $uniform8[0] = color_transform[0];
         $uniform8[1] = color_transform[1];
         $uniform8[2] = color_transform[2];
         $uniform8[3] = global_alpha;
-        $uniform8[4] = color_transform[4];
-        $uniform8[5] = color_transform[5];
-        $uniform8[6] = color_transform[6];
+        $uniform8[4] = color_transform[4] / 255;
+        $uniform8[5] = color_transform[5] / 255;
+        $uniform8[6] = color_transform[6] / 255;
         $uniform8[7] = 0;
 
         // 4. 複雑なブレンドを適用

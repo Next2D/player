@@ -424,6 +424,57 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
             expect(mockClearComplexBlendQueue).toHaveBeenCalled();
         });
 
+        it.each([
+            { "name": "左上にはみ出す", "matrix": [1, 0, 0, 0, 1, 0, -30.5, -10], "origin": [-31, -10], "transform": null },
+            // 100x40 を 90 度回すと、移動量は右上の角になる
+            { "name": "90 度の回転", "matrix": [0, 1, 0, -1, 0, 0, 200, 50], "origin": [160, 50], "transform": [0, -1, 1, 0, 0, 101] },
+            { "name": "左右反転", "matrix": [-1, 0, 0, 0, 1, 0, 200, 50], "origin": [100, 50], "transform": [-1, 0, 0, 1, 100, 1] }
+        ])("変換後の左上に、背景と同じ位置で描く: $name", ({ matrix, origin, transform }) =>
+        {
+            mockQueue.push({
+                "node": { "x": 0, "y": 0, "w": 100, "h": 40 },
+                "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 40,
+                "color_transform": [1, 1, 1, 1, 51, 0, -255, 0],
+                "matrix": matrix, "blend_mode": "multiply", "global_alpha": 0.5
+            });
+            let color: number[] = [];
+            mockBlendApplyComplexBlendUseCase.mockImplementation((...args) => {
+                color = Array.from(args[3] as Float32Array);
+                return createMockAttachment(200);
+            });
+            const bufferManager = createMockBufferManager();
+            const uniforms: number[][] = [];
+            vi.mocked(bufferManager.allocateUniformBinding).mockImplementation((data) => {
+                uniforms.push(Array.from(data));
+                return {} as GPUBufferBinding;
+            });
+            execute(createMockDevice(), createMockCommandEncoder(), createMockAttachment(),
+                createMockFrameBufferManager(), createMockTextureManager(), createMockPipelineManager(), bufferManager);
+
+            expect(mockBlendApplyComplexBlendUseCase.mock.calls[0][5]).toEqual(origin);
+            expect(uniforms.at(-1)!.slice(0, 2)).toEqual(origin);
+            if (transform) {
+                uniforms[0].slice(0, 6).forEach((value, index) => expect(value).toBeCloseTo(transform[index]));
+            }
+            // 加算値は 0〜255 で届く
+            [1, 1, 1, 0.5, 0.2, 0, -1, 0].forEach((value, index) => expect(color[index]).toBeCloseTo(value));
+        });
+
+        it("画面の左や上に完全に外れたものは描かない", () =>
+        {
+            for (const [x, y] of [[-100, 0], [0, -40]]) {
+                mockQueue.push({
+                    "node": { "x": 0, "y": 0, "w": 100, "h": 40 },
+                    "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 40,
+                    "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
+                    "matrix": [1, 0, 0, 0, 1, 0, x, y], "blend_mode": "multiply", "global_alpha": 1
+                });
+            }
+            execute(createMockDevice(), createMockCommandEncoder(), createMockAttachment(),
+                createMockFrameBufferManager(), createMockTextureManager(), createMockPipelineManager(), createMockBufferManager());
+            expect(mockBlendApplyComplexBlendUseCase).not.toHaveBeenCalled();
+        });
+
         it("should clear queue after processing", () =>
         {
             mockQueue.push({

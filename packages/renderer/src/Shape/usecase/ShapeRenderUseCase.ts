@@ -1,9 +1,11 @@
 import type { Node } from "@next2d/texture-packer";
 import { $cacheStore } from "@next2d/cache";
 import { execute as shapeCommandService } from "../service/ShapeCommandService";
+import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObject/service/DisplayObjectGetFilterMatrixService";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { $context } from "../../RendererUtil";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
  * @description Shapeの描画を実行します。
@@ -222,8 +224,12 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
         const width  = Math.ceil(Math.abs(boundsXMax - boundsXMin));
         const height = Math.ceil(Math.abs(boundsYMax - boundsYMin));
-        const matrix = render_queue.subarray(matrixIndex, matrixIndex + 6);
-        const colorTransform = render_queue.subarray(colorTransformIndex, colorTransformIndex + 8);
+        const matrix = displayObjectGetFilterMatrixService(
+            render_queue.subarray(matrixIndex, matrixIndex + 6), xMin, yMin
+        );
+        const colorTransform = displayObjectGetFilterColorTransformService(
+            render_queue.subarray(colorTransformIndex, colorTransformIndex + 8)
+        );
 
         $context.applyFilter(
             node, `${filterKeyNumber}`, updated,

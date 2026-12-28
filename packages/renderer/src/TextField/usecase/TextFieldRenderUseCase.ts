@@ -3,10 +3,12 @@ import type { ITextFieldAutoSize } from "../../interface/ITextFieldAutoSize";
 import type { ITextSetting } from "../../interface/ITextSetting";
 import { $cacheStore } from "@next2d/cache";
 import { decodeTextData } from "@next2d/render-queue";
+import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObject/service/DisplayObjectGetFilterMatrixService";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as textFieldDrawOffscreenCanvasUseCase } from "./TextFieldDrawOffscreenCanvasUseCase";
 import { $context } from "../../RendererUtil";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
  * @type {TextDecoder}
@@ -215,11 +217,14 @@ export const execute = (render_queue: Float32Array, index: number): number =>
         const width  = Math.ceil(Math.abs(bounds[2] - bounds[0]));
         const height = Math.ceil(Math.abs(bounds[3] - bounds[1]));
 
-        const colorTransform = render_queue.subarray(colorTransformIndex, colorTransformIndex + 8);
+        const colorTransform = displayObjectGetFilterColorTransformService(
+            render_queue.subarray(colorTransformIndex, colorTransformIndex + 8)
+        );
         $context.applyFilter(
             node, `${filterKeyNumber}`, Boolean(Math.max(+changed, +updated)),
             width, height, false,
-            matrix, colorTransform, displayObjectGetBlendModeService(blendMode),
+            displayObjectGetFilterMatrixService(matrix, xMin, yMin),
+            colorTransform, displayObjectGetBlendModeService(blendMode),
             filterBounds, params
         );
 

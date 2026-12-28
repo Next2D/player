@@ -82,7 +82,13 @@ import { execute as contextDrawArraysInstancedUseCase } from "./Context/usecase/
 import { execute as contextDrawIndirectUseCase } from "./Context/usecase/ContextDrawIndirectUseCase";
 import { execute as contextProcessComplexBlendQueueUseCase } from "./Context/usecase/ContextProcessComplexBlendQueueUseCase";
 import { execute as contextApplyFilterUseCase } from "./Context/usecase/ContextApplyFilterUseCase";
-import { execute as contextContainerEndLayerUseCase } from "./Context/usecase/ContextContainerEndLayerUseCase";
+import {
+    execute as contextContainerEndLayerUseCase,
+    $SIMPLE_BLEND_MODES,
+    $isIdentityColorTransform,
+    $applyColorTransform,
+    $drawFilterResultToMain
+} from "./Context/usecase/ContextContainerEndLayerUseCase";
 
 /**
  * @description スワップチェーン転送用のIdentity UV定数: scale=(1,1), offset=(0,0)
@@ -114,6 +120,12 @@ const $QUAD_VERTICES = new Float32Array([
  *              Pre-allocated CT uniform for containerDrawCachedFilter()
  */
 const $ctUniform8 = new Float32Array(8);
+
+/**
+ * @description containerDrawCachedFilter() 用、見えている範囲の uniform (scale, offset)
+ *              Uniform of the visible part (scale, offset) for containerDrawCachedFilter()
+ */
+const $clipUniform4 = new Float32Array(4);
 
 /**
  * @description copyTempToAtlasNode() 用 uniform プリアロケート (scale=1,-1, offset=0,1)
@@ -3105,6 +3117,34 @@ export class Context
             return;
         }
 
+        // multiply などは背景を読む必要があるので、開いたままのパスでは描けない。初回の描画と同じ方法で合成する
+        // Modes such as multiply read the backdrop and cannot use the open pass. Composite them the same way
+        // as the first, uncached draw
+        if (!$SIMPLE_BLEND_MODES.has(blend_mode)) {
+            this.drawCachedComplexFilter(
+                cachedAttachment, mainAttachment, blend_mode, matrix, color_transform, filter_bounds
+            );
+            return;
+        }
+
+        const devicePixelRatio = WebGPUUtil.getDevicePixelRatio();
+        const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
+        const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
+        const boundsXMin = filter_bounds[0] * (scaleX / devicePixelRatio);
+        const boundsYMin = filter_bounds[1] * (scaleY / devicePixelRatio);
+
+        // WebGL版と同じ: boundsXMin + matrix[4] で絶対位置（$offsetは使わない）
+        const drawX = Math.floor(boundsXMin + matrix[4]);
+        const drawY = Math.floor(boundsYMin + matrix[5]);
+
+        // 左や上にはみ出した分は、詰めて描かずに切り落とす
+        // Crop what is past the left or top edge instead of shifting the image into view
+        const clipX = Math.max(0, -drawX);
+        const clipY = Math.max(0, -drawY);
+        if (clipX >= cachedAttachment.width || clipY >= cachedAttachment.height) {
+            return;
+        }
+
         // Nonidentity CT can be fused only for integer, 1:1 cached output.
         // Quantization in the fused shader preserves the intermediate RGBA8 store.
         let drawAttachment = cachedAttachment;
@@ -3116,16 +3156,28 @@ export class Context
         const useMsaa = mainAttachment.msaa && mainAttachment.msaaTexture?.view;
         const blendSuffix = blend_mode === "add" || blend_mode === "screen"
             || blend_mode === "alpha" || blend_mode === "erase" ? `_${blend_mode}` : "";
+        // マスクの中では、ステンシル付きのパスと、判定を付けたパイプラインで描く。
+        // マスクが変わるときは必ずパスが閉じられるので、開いたままのパスの構成とはずれない
+        // Inside a mask, draw with a stencil pass and the masked pipelines. The pass is always closed
+        // when the mask changes, so an open pass never has the other configuration
+        const stencilView = $isMaskTestEnabled()
+            ? useMsaa && mainAttachment.msaaStencil?.view || mainAttachment.stencil?.view
+            : null;
+        const getOutputPipeline = (name: string): GPURenderPipeline | undefined => stencilView
+            ? this.pipelineManager.getMaskedPipeline(name)
+            : this.pipelineManager.getPipeline(name);
         const fusedPipeline = !isIdentityCt
             && cachedAttachment.width > 0 && cachedAttachment.height > 0
             && cachedAttachment.width === cachedAttachment.texture.width
             && cachedAttachment.height === cachedAttachment.texture.height
-            ? this.pipelineManager.getPipeline(`cached_ct${blendSuffix}${useMsaa ? "_msaa" : ""}`) : null;
+            && !clipX && !clipY
+            ? getOutputPipeline(`cached_ct${blendSuffix}${useMsaa ? "_msaa" : ""}`) : null;
         if (!isIdentityCt) {
             for (let idx = 0; idx < 7; idx++) {
                 $ctUniform8[idx] = color_transform[idx];
             }
-            // Preserve the cached path's existing alpha-offset behavior.
+            // 透明度の加算は renderer で倍率にまとめてある
+            // The renderer has already folded the alpha offset into the multiplier
             $ctUniform8[7] = 0;
         }
         if (!isIdentityCt && !fusedPipeline) {
@@ -3164,20 +3216,10 @@ export class Context
             }
         }
 
-        const devicePixelRatio = WebGPUUtil.getDevicePixelRatio();
-        const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
-        const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
-        const boundsXMin = filter_bounds[0] * (scaleX / devicePixelRatio);
-        const boundsYMin = filter_bounds[1] * (scaleY / devicePixelRatio);
-
-        // WebGL版と同じ: boundsXMin + matrix[4] で絶対位置（$offsetは使わない）
-        const drawX = Math.floor(boundsXMin + matrix[4]);
-        const drawY = Math.floor(boundsYMin + matrix[5]);
-
         // シンプルなブレンドモード判定
         const pipelineName = `filter_output${blendSuffix}${useMsaa ? "_msaa" : ""}`;
 
-        const pipeline = fusedPipeline || this.pipelineManager.getPipeline(pipelineName);
+        const pipeline = fusedPipeline || getOutputPipeline(pipelineName);
         const bindGroupLayout = this.pipelineManager.getBindGroupLayout("texture_copy");
         if (!pipeline || !bindGroupLayout) {
             if (ctAttachment) {
@@ -3194,6 +3236,19 @@ export class Context
             $entries3[1].resource = this.textureManager.createSampler("cached_ct_sampler", false);
             $entries3[2].resource = sourceView;
             bindGroup = this.device.createBindGroup({ "layout": bindGroupLayout, "entries": $entries3 });
+        } else if (clipX || clipY) {
+            // 見えている範囲だけを読む。位置で変わるので使い回さない
+            // Sample only the visible part. It depends on the position, so it is not cached
+            $clipUniform4[0] = (drawAttachment.width - clipX) / drawAttachment.width;
+            $clipUniform4[1] = (drawAttachment.height - clipY) / drawAttachment.height;
+            $clipUniform4[2] = clipX / drawAttachment.width;
+            $clipUniform4[3] = clipY / drawAttachment.height;
+            $entries3[0].resource = this.bufferManager.allocateUniformBinding($clipUniform4);
+            $entries3[1].resource = this.textureManager.createSampler("cached_filter_sampler", true);
+            $entries3[2].resource = sourceView;
+            bindGroup = this.device.createBindGroup({ "layout": bindGroupLayout, "entries": $entries3 });
+            // 共有の entries は、他の処理が buffer を書き換えられる形に戻しておく
+            $entries3[0].resource = { "buffer": null as unknown as GPUBuffer };
         } else {
             bindGroup = this.cachedFilterBindGroups.get(sourceView);
         }
@@ -3218,8 +3273,8 @@ export class Context
         }
         const vpX = Math.max(0, drawX);
         const vpY = Math.max(0, drawY);
-        const vpW = Math.max(1, drawAttachment.width);
-        const vpH = Math.max(1, drawAttachment.height);
+        const vpW = Math.max(1, drawAttachment.width - clipX);
+        const vpH = Math.max(1, drawAttachment.height - clipY);
         const mainWidth = mainAttachment.width;
         const mainHeight = mainAttachment.height;
         const scissorW = Math.max(1, Math.min(vpW, mainWidth - vpX));
@@ -3238,10 +3293,17 @@ export class Context
             if (passEncoder) {
                 passEncoder.end();
             }
-            const renderPassDescriptor = this.frameBufferManager.createRenderPassDescriptor(
-                colorView, 0, 0, 0, 0, "load", null
-            );
+            const renderPassDescriptor = stencilView
+                ? this.frameBufferManager.createStencilRenderPassDescriptor(
+                    colorView, stencilView, "load", "load", null
+                )
+                : this.frameBufferManager.createRenderPassDescriptor(
+                    colorView, 0, 0, 0, 0, "load", null
+                );
             passEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
+            if (stencilView) {
+                passEncoder.setStencilReference($getMaskStencilReference());
+            }
             this.renderPassEncoder = passEncoder;
             this.cachedFilterPass = passEncoder;
             this.cachedFilterPassColorView = colorView;
@@ -3260,6 +3322,58 @@ export class Context
         }
 
         this.bind(mainAttachment);
+    }
+
+    /**
+     * @description キャッシュされたフィルター結果を、背景を読むブレンドでメインに合成
+     *              Composite a cached filter result with a blend mode that reads the backdrop
+     *
+     * @param  {IAttachmentObject} cached_attachment - キャッシュ / Cached filter result
+     * @param  {IAttachmentObject} main_attachment   - 合成先 / Destination
+     * @param  {IBlendMode}        blend_mode        - ブレンドモード / Blend mode
+     * @param  {Float32Array}      matrix            - 変換行列 / Transform matrix
+     * @param  {Float32Array}      color_transform   - カラー変換パラメータ / Color transform parameters
+     * @param  {Float32Array}      filter_bounds     - フィルターバウンド / Filter bounds
+     * @return {void}
+     */
+    private drawCachedComplexFilter (
+        cached_attachment: IAttachmentObject,
+        main_attachment: IAttachmentObject,
+        blend_mode: IBlendMode,
+        matrix: Float32Array,
+        color_transform: Float32Array,
+        filter_bounds: Float32Array
+    ): void {
+        if (this.renderPassEncoder) {
+            this.renderPassEncoder.end();
+            this.renderPassEncoder = null;
+            this.renderPassIsInstanced = false;
+        }
+
+        this.$filterConfig.commandEncoder = this.commandEncoder!;
+        this.$filterConfig.mainAttachment = undefined;
+
+        const drawAttachment = $isIdentityColorTransform(color_transform)
+            ? cached_attachment
+            : $applyColorTransform(this.$filterConfig, cached_attachment, color_transform);
+
+        const devicePixelRatio = WebGPUUtil.getDevicePixelRatio();
+        const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
+        const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
+
+        $drawFilterResultToMain(
+            this.$filterConfig, drawAttachment, main_attachment, blend_mode,
+            filter_bounds[0] * (scaleX / devicePixelRatio) + matrix[4],
+            filter_bounds[1] * (scaleY / devicePixelRatio) + matrix[5],
+            this.bufferManager
+        );
+
+        // キャッシュ自体は次のフレームでも使うので、色変換の一時コピーだけを解放する
+        if (drawAttachment !== cached_attachment) {
+            this.frameBufferManager.releaseTemporaryAttachment(drawAttachment);
+        }
+
+        this.bind(main_attachment);
     }
 
     /**

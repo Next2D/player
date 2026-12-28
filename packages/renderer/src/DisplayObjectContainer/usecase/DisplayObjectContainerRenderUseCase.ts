@@ -7,6 +7,7 @@ import { execute as textFieldRenderUseCase } from "../../TextField/usecase/TextF
 import { execute as videoRenderUseCase } from "../../Video/usecase/VideoRenderUseCase";
 import { execute as displayObjectContainerClipRenderUseCase } from "./DisplayObjectContainerClipRenderUseCase";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
  * @description DisplayObjectContainerの描画を実行します。
@@ -124,7 +125,7 @@ export const execute = (
 
                 // キャッシュされたフィルターテクスチャを描画
                 $context.containerDrawCachedFilter(
-                    blendMode, matrix, colorTransform,
+                    blendMode, matrix, displayObjectGetFilterColorTransformService(colorTransform),
                     filterBounds, uniqueKey, filterKey
                 );
                 return index;
@@ -347,7 +348,7 @@ export const execute = (
         );
     } else if (useLayer) {
         $context.containerEndLayer(
-            blendMode, matrix!, colorTransform,
+            blendMode, matrix!, displayObjectGetFilterColorTransformService(colorTransform!),
             useFilter, filterBounds, filterParams,
             uniqueKey, filterKey,
             layerScaleX, layerScaleY

@@ -20,6 +20,8 @@ import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/G
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/FilterApplyGradientGlowFilterUseCase";
 import { execute as filterApplyDisplacementMapFilterUseCase } from "../../Filter/DisplacementMapFilter/FilterApplyDisplacementMapFilterUseCase";
 import { execute as blendApplyComplexBlendUseCase } from "../../Blend/usecase/BlendApplyComplexBlendUseCase";
+import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
+import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
 import {
     $isMaskTestEnabled,
     $getMaskStencilReference
@@ -117,7 +119,7 @@ const $applyColorTransform = (
     }
 
     // uniform: mul(vec4) + add(vec4) = 32 bytes
-    // add値は0-255スケールの生値をそのまま渡す（WebGLのフィルターCTパスと同じ）
+    // add値は renderer で 0〜1 に直されている
     $uniform8[0] = color_transform[0];
     $uniform8[1] = color_transform[1];
     $uniform8[2] = color_transform[2];
@@ -229,7 +231,9 @@ const $copyMainAttachmentRegion = (
     const dstAttachment = config.frameBufferManager.createTemporaryAttachment(width, height);
 
     // レンダーパスでコピー（フォーマット変換: bgra8unorm -> rgba8unorm）
-    const pipeline = config.pipelineManager.getPipeline("complex_blend_copy");
+    // フィルター結果と同じ上下の向きで読む。complex_blend_copy は上下が逆になり、背景が裏返る
+    // Read in the same vertical direction as the filter result; complex_blend_copy flips the backdrop
+    const pipeline = config.pipelineManager.getPipeline("texture_copy_rgba8");
     const bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
 
     if (!pipeline || !bindGroupLayout || !main_attachment.texture || !dstAttachment.texture) {
@@ -290,14 +294,9 @@ const $drawBlendResultToMain = (
     x: number,
     y: number
 ): void => {
-    // フィルター＋複雑なブレンド用のパイプライン（Y軸反転あり）を使用
-    // MSAA有効時はMSAA版パイプラインを使用してmsaaTextureに描画→texture.viewにresolve
-    const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-    const pipelineName = useMsaa ? "filter_complex_blend_output_msaa" : "filter_complex_blend_output";
-    const pipeline = config.pipelineManager.getPipeline(pipelineName);
     const bindGroupLayout = config.pipelineManager.getBindGroupLayout("positioned_texture");
 
-    if (!pipeline || !bindGroupLayout || !src_attachment.texture || !main_attachment.texture) {
+    if (!bindGroupLayout || !src_attachment.texture || !main_attachment.texture) {
         return;
     }
 
@@ -322,23 +321,14 @@ const $drawBlendResultToMain = (
         "entries": $entries3
     });
 
-    // メインアタッチメントへの描画（loadで既存内容を保持）
-    // MSAA有効時はmsaaTextureに描画してtexture.viewにresolve
-    const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture.view;
-    // リゾルブ遅延: 書き込みパスでは解決しない
-    const resolveTarget = null;
-    if (useMsaa) {
-        main_attachment.msaaDirty = true;
-    }
-    const renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
-        colorView,
-        0, 0, 0, 0,
-        "load",
-        resolveTarget
+    // フィルター＋複雑なブレンド用のパイプライン（Y軸反転あり）で、既存の内容の上に描画
+    const passEncoder = maskBeginOutputPassService(
+        config.commandEncoder, config.frameBufferManager, config.pipelineManager,
+        main_attachment, "filter_complex_blend_output"
     );
-
-    const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);
-    passEncoder.setPipeline(pipeline);
+    if (!passEncoder) {
+        return;
+    }
     passEncoder.setBindGroup(0, bindGroup);
     passEncoder.draw(6, 1, 0, 0);
     passEncoder.end();
@@ -349,7 +339,6 @@ const $drawBlendResultToMain = (
  *              Draws filter result to the main canvas
  * @param {ILocalFilterConfig} config フィルター設定 / Filter configuration
  * @param {IAttachmentObject} filter_attachment フィルターアタッチメント / Filter attachment
- * @param {Float32Array} color_transform カラートランスフォーム配列 / Color transform array
  * @param {IBlendMode} blend_mode ブレンドモード / Blend mode
  * @param {number} x X座標 / X coordinate
  * @param {number} y Y座標 / Y coordinate
@@ -360,7 +349,6 @@ const $drawBlendResultToMain = (
 const $drawFilterToMain = (
     config: ILocalFilterConfig,
     filter_attachment: IAttachmentObject,
-    color_transform: Float32Array,
     blend_mode: IBlendMode,
     x: number,
     y: number,
@@ -423,40 +411,40 @@ const $drawFilterToMain = (
 
         // ブレンドモードに応じたパイプラインを選択
         let pipelineName: string;
-        if (useStencil) {
-            // マスク有効時はステンシルテスト付きパイプラインを使用
-            pipelineName = useMsaa ? "filter_output_masked_msaa" : "filter_output_masked";
-        } else {
-            switch (blend_mode) {
-                case "add":
-                    pipelineName = useMsaa ? "filter_output_add_msaa" : "filter_output_add";
-                    break;
-                case "screen":
-                    pipelineName = useMsaa ? "filter_output_screen_msaa" : "filter_output_screen";
-                    break;
-                case "alpha":
-                    pipelineName = useMsaa ? "filter_output_alpha_msaa" : "filter_output_alpha";
-                    break;
-                case "erase":
-                    pipelineName = useMsaa ? "filter_output_erase_msaa" : "filter_output_erase";
-                    break;
-                case "copy":
-                    pipelineName = useMsaa ? "texture_copy_bgra_msaa" : "texture_copy_bgra";
-                    break;
-                default:
-                    // normal, layer
-                    pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
-                    break;
-            }
+        switch (blend_mode) {
+            case "add":
+                pipelineName = useMsaa ? "filter_output_add_msaa" : "filter_output_add";
+                break;
+            case "screen":
+                pipelineName = useMsaa ? "filter_output_screen_msaa" : "filter_output_screen";
+                break;
+            case "alpha":
+                pipelineName = useMsaa ? "filter_output_alpha_msaa" : "filter_output_alpha";
+                break;
+            case "erase":
+                pipelineName = useMsaa ? "filter_output_erase_msaa" : "filter_output_erase";
+                break;
+            case "copy":
+                pipelineName = useMsaa ? "texture_copy_bgra_msaa" : "texture_copy_bgra";
+                break;
+            default:
+                // normal, layer
+                pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
+                break;
         }
 
-        let pipeline = config.pipelineManager.getPipeline(pipelineName);
+        // マスク有効時は、同じブレンドにステンシル判定を付けたパイプラインを使用
+        let pipeline = useStencil
+            ? config.pipelineManager.getMaskedPipeline(pipelineName)
+            : config.pipelineManager.getPipeline(pipelineName);
         let bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
 
         if (!pipeline || !bindGroupLayout) {
             // フォールバック
             pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
-            pipeline = config.pipelineManager.getPipeline(pipelineName);
+            pipeline = useStencil
+                ? config.pipelineManager.getMaskedPipeline(pipelineName)
+                : config.pipelineManager.getPipeline(pipelineName);
             bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
             if (!pipeline || !bindGroupLayout) {
                 return;
@@ -539,20 +527,23 @@ const $drawFilterToMain = (
     } else {
         // 複雑なブレンドモード（multiply, overlay, darken, lighten, hardlight等）
         // 1. メインアタッチメントから描画先の矩形をコピー
+        //    リゾルブ済みテクスチャを読むため、未リゾルブ分を先に解決する
+        frameBufferManagerResolveAttachmentService(
+            config.commandEncoder, config.frameBufferManager, mainAttachment
+        );
+        //    背景はフィルター結果と同じ大きさで読む。はみ出した分を切り詰めると、結果とずれて伸び縮みする
+        //    Read the backdrop at the size of the filter result; cropping it would stretch it against the result
+        const blendX = Math.round(x);
+        const blendY = Math.round(y);
         const dstAttachment = $copyMainAttachmentRegion(
             config, mainAttachment,
-            drawX, drawY, drawWidth, drawHeight
+            blendX, blendY, filter_attachment.width, filter_attachment.height
         );
 
-        // 2. カラートランスフォームを準備（WebGL版と同じ：add値は生値）
-        $uniform8[0] = color_transform[0];  // mulR
-        $uniform8[1] = color_transform[1];  // mulG
-        $uniform8[2] = color_transform[2];  // mulB
-        $uniform8[3] = color_transform[3];  // mulA (globalAlpha)
-        $uniform8[4] = color_transform[4];  // addR
-        $uniform8[5] = color_transform[5];  // addG
-        $uniform8[6] = color_transform[6];  // addB
-        $uniform8[7] = 0;                   // addA
+        // 2. 色変換は filter_attachment に適用済みなので、ここでは何もかけない
+        //    The color transform is already applied to filter_attachment
+        $uniform8.fill(1, 0, 4);
+        $uniform8.fill(0, 4, 8);
 
         // 3. 複雑なブレンドを適用
         const blendedAttachment = blendApplyComplexBlendUseCase(
@@ -576,8 +567,8 @@ const $drawFilterToMain = (
             config,
             blendedAttachment,
             mainAttachment,
-            drawX,
-            drawY
+            blendX,
+            blendY
         );
 
         // 5. 一時テクスチャを解放
@@ -1082,7 +1073,6 @@ export const execute = (
     $drawFilterToMain(
         config,
         filterAttachment,
-        color_transform,
         blend_mode,
         drawX,
         drawY,

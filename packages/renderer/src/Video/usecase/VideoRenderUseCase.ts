@@ -2,6 +2,7 @@ import type { Node } from "@next2d/texture-packer";
 import { $cacheStore } from "@next2d/cache";
 import { $context } from "../../RendererUtil";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
  * @description Videoの描画を実行します。
@@ -122,7 +123,7 @@ export const execute = (
         $context.applyFilter(
             node, filterKey, Boolean(Math.max(+changed, +updated)),
             width, height, true,
-            matrix, colorTransform, displayObjectGetBlendModeService(blendMode),
+            matrix, displayObjectGetFilterColorTransformService(colorTransform), displayObjectGetBlendModeService(blendMode),
             filterBounds, params
         );
 

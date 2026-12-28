@@ -38,6 +38,22 @@ const $FILTER_OUTPUT_BLEND_VARIANTS: [string, GPUBlendState][] = [
     ["filter_output_erase", { "color": { "srcFactor": "zero", "dstFactor": "one-minus-src-alpha", "operation": "add" }, "alpha": { "srcFactor": "zero", "dstFactor": "one-minus-src-alpha", "operation": "add" } }]
 ];
 
+// マスクの中だけに描くためのステンシル判定。ステンシルは書き換えない
+// Stencil test that draws only inside the mask. The stencil itself is not changed.
+const $MASKED_STENCIL_FACE: GPUStencilFaceState = {
+    "compare": "equal",
+    "failOp": "keep",
+    "depthFailOp": "keep",
+    "passOp": "keep"
+};
+const $MASKED_DEPTH_STENCIL: GPUDepthStencilState = {
+    "format": "stencil8",
+    "stencilFront": $MASKED_STENCIL_FACE,
+    "stencilBack": $MASKED_STENCIL_FACE,
+    "stencilReadMask": 0xFF,
+    "stencilWriteMask": 0x00
+};
+
 /**
  * @description WebGPUレンダーパイプラインの管理クラス。パイプラインとバインドグループレイアウトの生成・キャッシュを行う
  *              Manager class for WebGPU render pipelines. Creates, caches, and manages pipelines and bind group layouts
@@ -159,6 +175,16 @@ export class PipelineManager
      */
     private lazyInitGroups: Set<string> = new Set();
     /**
+     * @description マスク判定付きを作るために覚えておく、元のパイプラインの設定
+     *              Descriptors kept to create the masked variants
+     */
+    private readonly maskableDescriptors: WeakMap<GPURenderPipeline, GPURenderPipelineDescriptor> = new WeakMap();
+    /**
+     * @description マスク判定付きのパイプライン（キー: 元のパイプライン名）
+     *              Pipelines with the mask test (key: name of the original pipeline)
+     */
+    private readonly maskedPipelines: Map<string, GPURenderPipeline> = new Map();
+    /**
      * @description パイプライン名から遅延初期化グループ名への読み取り専用マップ
      *              Read-only map from pipeline name to lazy initialization group name
      */
@@ -176,7 +202,6 @@ export class PipelineManager
         ["filter_output_erase_msaa", "texture_copy"],
         ...["", "_add", "_screen", "_alpha", "_erase"].flatMap((suffix) =>
             ["", "_msaa"].map((msaa) => [`cached_ct${suffix}${msaa}`, "cached_ct"] as [string, string])),
-        ["filter_output_masked", "texture_copy"], ["filter_output_masked_msaa", "texture_copy"],
         ["positioned_texture", "texture_copy"], ["positioned_texture_rgba", "texture_copy"],
         ["bitmap_render_msaa", "texture_copy"], ["bitmap_render", "texture_copy"],
         ["texture_scale", "texture_copy"], ["texture_scale_blend", "texture_copy"],
@@ -1372,7 +1397,7 @@ export class PipelineManager
         ];
 
         for (const [name, blend] of blendVariants) {
-            const variantPipeline = this.device.createRenderPipeline({
+            const variantPipeline = this.createMaskablePipeline({
                 "layout": pipelineLayout,
                 "vertex": {
                     "module": vertexShaderModule,
@@ -2302,34 +2327,6 @@ export class PipelineManager
             ));
         }
 
-        // マスク付きフィルター出力パイプライン（ステンシルテスト付き）
-        const filterMaskedStencil: GPUDepthStencilState = {
-            "format": "stencil8",
-            "stencilFront": {
-                "compare": "equal",
-                "failOp": "keep",
-                "depthFailOp": "keep",
-                "passOp": "keep"
-            },
-            "stencilBack": {
-                "compare": "equal",
-                "failOp": "keep",
-                "depthFailOp": "keep",
-                "passOp": "keep"
-            },
-            "stencilReadMask": 0xFF,
-            "stencilWriteMask": 0x00
-        };
-        this.pipelines.set("filter_output_masked", this.createFullscreenQuadPipeline(
-            pipelineLayout, vertexShaderModule, filterOutputShaderModule, this.format, BLEND_ALPHA, undefined, filterMaskedStencil
-        ));
-        if (this.sampleCount > 1) {
-            const normalBlendForMask: GPUBlendState = { "color": { "srcFactor": "one", "dstFactor": "one-minus-src-alpha", "operation": "add" }, "alpha": { "srcFactor": "one", "dstFactor": "one-minus-src-alpha", "operation": "add" } };
-            this.pipelines.set("filter_output_masked_msaa", this.createFullscreenQuadPipeline(
-                pipelineLayout, vertexShaderModule, filterOutputShaderModule, this.format, normalBlendForMask, this.sampleCount, filterMaskedStencil
-            ));
-        }
-
         if (this.sampleCount > 1) {
             const copyBlend: GPUBlendState = { "color": { "srcFactor": "one", "dstFactor": "zero", "operation": "add" }, "alpha": { "srcFactor": "one", "dstFactor": "zero", "operation": "add" } };
             this.pipelines.set("texture_copy_bgra_msaa", this.createFullscreenQuadPipeline(
@@ -2345,6 +2342,8 @@ export class PipelineManager
                 ));
             }
         }
+        // よく使う「マスクの中の通常の合成」だけは、使う前に作っておく
+        this.getMaskedPipeline(this.sampleCount > 1 ? "filter_output_msaa" : "filter_output");
         this.createPositionedTexturePipeline();
         this.createTextureScalePipeline();
     }
@@ -2915,9 +2914,11 @@ export class PipelineManager
 
         const pipelineLayout = this.device.createPipelineLayout({ "bindGroupLayouts": [bindGroupLayout] });
         const fragmentShaderModule = this.getOrCreateShaderModule("positionedTextureFragment", ShaderSource.getPositionedTextureFragmentShader());
+        // 合成結果は背景を含んでいるので、重ねずに置き換える。重ねると半透明の背景が二重になる
+        // The result already contains the backdrop, so replace it. Blending would apply a translucent backdrop twice
         const blend: GPUBlendState = {
-            "color": { "srcFactor": "one", "dstFactor": "one-minus-src-alpha", "operation": "add" },
-            "alpha": { "srcFactor": "one", "dstFactor": "one-minus-src-alpha", "operation": "add" }
+            "color": { "srcFactor": "one", "dstFactor": "zero", "operation": "add" },
+            "alpha": { "srcFactor": "one", "dstFactor": "zero", "operation": "add" }
         };
         const blendOutputVS = this.getOrCreateShaderModule("complexBlendOutputVertex", ShaderSource.getComplexBlendOutputVertexShader());
         this.pipelines.set("complex_blend_output", this.createFullscreenQuadPipeline(
@@ -3026,7 +3027,47 @@ export class PipelineManager
             descriptor.depthStencil = depth_stencil;
         }
 
-        return this.device.createRenderPipeline(descriptor);
+        return this.createMaskablePipeline(descriptor);
+    }
+
+    /**
+     * @description パイプラインを作り、あとでマスク判定付きを作れるように設定を覚えておく
+     *              Create a pipeline and remember its descriptor so the masked variant can be made later
+     * @param {GPURenderPipelineDescriptor} descriptor - パイプラインの設定 / Pipeline descriptor
+     * @return {GPURenderPipeline} レンダーパイプライン / The created render pipeline
+     */
+    private createMaskablePipeline(descriptor: GPURenderPipelineDescriptor): GPURenderPipeline
+    {
+        const pipeline = this.device.createRenderPipeline(descriptor);
+        this.maskableDescriptors.set(pipeline, descriptor);
+        return pipeline;
+    }
+
+    /**
+     * @description 指定した名前のパイプラインに、マスクのステンシル判定を付けたものを取得する。初めて使うときに作る
+     *              Get the pipeline of the given name with the mask stencil test added. Created on first use
+     * @param {string} name - 元のパイプライン名 / Name of the original pipeline
+     * @return {GPURenderPipeline | undefined} パイプラインまたはundefined / The pipeline or undefined
+     */
+    getMaskedPipeline(name: string): GPURenderPipeline | undefined
+    {
+        const pipeline = this.maskedPipelines.get(name);
+        if (pipeline) {
+            return pipeline;
+        }
+
+        const source = this.getPipeline(name);
+        const descriptor = source && this.maskableDescriptors.get(source);
+        if (!descriptor) {
+            return undefined;
+        }
+
+        const maskedPipeline = this.device.createRenderPipeline({
+            ...descriptor,
+            "depthStencil": $MASKED_DEPTH_STENCIL
+        });
+        this.maskedPipelines.set(name, maskedPipeline);
+        return maskedPipeline;
     }
 
     /**
