@@ -6,8 +6,7 @@ import { execute as meshGenerateCalculateRoundJoinUseCase } from "./MeshGenerate
 import { execute as meshGenerateCalculateBevelJoinUseCase } from "./MeshGenerateCalculateBevelJoinUseCase";
 import { execute as meshGenerateCalculateRoundCapService } from "../service/MeshGenerateCalculateRoundCapService";
 import { execute as meshGenerateCalculateSquareCapService } from "../service/MeshGenerateCalculateSquareCapService";
-import { execute as meshGenerateCalculateMiterJoinUseCase } from "../usecase/MeshGenerateCalculateMiterJoinUseCase";
-import { execute as meshGenerateCalculateCurveJoinService } from "../service/MeshGenerateCalculateCurveJoinService";
+import { execute as meshGenerateCalculateJoinService } from "../service/MeshGenerateCalculateJoinService";
 import { $context } from "../../WebGLUtil";
 
 /**
@@ -20,11 +19,10 @@ import { $context } from "../../WebGLUtil";
 const $startPoint: IPoint = { "x": 0, "y": 0 };
 const $controlPoint: IPoint = { "x": 0, "y": 0 };
 const $endPoint: IPoint = { "x": 0, "y": 0 };
-const $prevPoint: IPoint = { "x": 0, "y": 0 };
 
 /**
- * @description 曲線を含むつなぎ目なら、その形を外周に加えて true を返します。
- *              Adds the join to the outline and returns true when it involves curves.
+ * @description miter と、曲線どうしのつなぎ目なら、その形を外周に加えて true を返します。
+ *              Adds the join to the outline and returns true for miter joins and joins between curves.
  *
  * @param  {IPath} vertices
  * @param  {number} prev - つなぎ目へ入る線分の、最後から 2 番目の点 (曲線なら制御点) の位置
@@ -37,7 +35,7 @@ const $prevPoint: IPoint = { "x": 0, "y": 0 };
  * @method
  * @private
  */
-const $addCurveJoin = (
+const $addDirectJoin = (
     vertices: IPath,
     prev: number,
     index: number,
@@ -50,19 +48,17 @@ const $addCurveJoin = (
     const isPrevCurve = vertices[prev + 2] as boolean;
     const isNextCurve = vertices[next + 2] as boolean;
 
-    // 直線と曲線の bevel / round は、直線どうしと同じ方法で求める
-    if (!(isPrevCurve && isNextCurve)
-        && !($context.joints === 1 && (isPrevCurve || isNextCurve))
-    ) {
+    // 直線を含む bevel / round は、並ぶ矩形の頂点から求める
+    if ($context.joints !== 1 && !(isPrevCurve && isNextCurve)) {
         return false;
     }
 
     const x = vertices[index] as number;
     const y = vertices[index + 1] as number;
 
-    // 制御点が端の点と重なっていれば、向きは曲線の反対の端で決まる
+    // 同じ点が続いていれば、違う点まで戻って向きを決める (曲線の制御点が端と重なる場合も同じ)
     let from = prev;
-    if (isPrevCurve && vertices[from] === x && vertices[from + 1] === y) {
+    while (from >= 3 && vertices[from] === x && vertices[from + 1] === y) {
         from -= 3;
     }
     let to = next;
@@ -70,7 +66,7 @@ const $addCurveJoin = (
         to += 3;
     }
 
-    const join = meshGenerateCalculateCurveJoinService(
+    const join = meshGenerateCalculateJoinService(
         x, y,
         x - (vertices[from] as number), y - (vertices[from + 1] as number),
         (vertices[to] as number) - x, (vertices[to + 1] as number) - y,
@@ -107,10 +103,6 @@ export const execute = (vertices: IPath, thickness: number): IPath[] =>
     endPoint.x = 0;
     endPoint.y = 0;
 
-    const prevPoint = $prevPoint;
-    prevPoint.x = 0;
-    prevPoint.y = 0;
-
     // 曲線の座標 1 単位が画面上で何ピクセルになるか (曲線の分割数を決めるのに使う)。
     // 描画行列の x 軸 / y 軸方向の拡大率の大きい方。
     const matrix = $context.$matrix;
@@ -144,7 +136,7 @@ export const execute = (vertices: IPath, thickness: number): IPath[] =>
 
         // この線分の始点 (曲線なら、間に制御点がある)
         const start = vertices[idx - 1] as boolean ? idx - 6 : idx - 3;
-        if (rectangles.length > 1 && !$addCurveJoin(
+        if (rectangles.length > 1 && !$addDirectJoin(
             vertices, start - 3, start, start + 3, thickness, pixelScale, rectangles
         )) {
             switch ($context.joints) {
@@ -152,15 +144,6 @@ export const execute = (vertices: IPath, thickness: number): IPath[] =>
                 case 0: // bevel
                     meshGenerateCalculateBevelJoinUseCase(
                         startPoint.x, startPoint.y, thickness, rectangles
-                    );
-                    break;
-
-                case 1: // miter
-                    prevPoint.x = vertices[idx - 6] as number;
-                    prevPoint.y = vertices[idx - 5] as number;
-                    meshGenerateCalculateMiterJoinUseCase(
-                        startPoint, endPoint, prevPoint,
-                        thickness, rectangles
                     );
                     break;
 
@@ -187,11 +170,11 @@ export const execute = (vertices: IPath, thickness: number): IPath[] =>
         && Math.abs(closedStartY - closedEndY) < closedEpsilon
         && rectangles.length > 1;
 
-    if (isClosed && $addCurveJoin(
+    if (isClosed && $addDirectJoin(
         vertices, vertices.length - 6, 0, 3, thickness, pixelScale, rectangles
     )) {
 
-        // 曲線を含むつなぎ目は、加え終わっている
+        // つなぎ目は、加え終わっている
 
     } else if (isClosed) {
 
@@ -201,19 +184,6 @@ export const execute = (vertices: IPath, thickness: number): IPath[] =>
             case 0: // bevel
                 meshGenerateCalculateBevelJoinUseCase(
                     closedStartX, closedStartY, thickness, rectangles, true
-                );
-                break;
-
-            case 1: // miter
-                startPoint.x = closedStartX;
-                startPoint.y = closedStartY;
-                endPoint.x   = vertices[3] as number;
-                endPoint.y   = vertices[4] as number;
-                prevPoint.x  = vertices[vertices.length - 6] as number;
-                prevPoint.y  = vertices[vertices.length - 5] as number;
-                meshGenerateCalculateMiterJoinUseCase(
-                    startPoint, endPoint, prevPoint,
-                    thickness, rectangles, true
                 );
                 break;
 

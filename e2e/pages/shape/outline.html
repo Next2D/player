@@ -15,14 +15,14 @@
     window.addEventListener("DOMContentLoaded", async () => {
         const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
         const { Shape, BitmapData } = next2d.display;
-        const [kind, option] = new URLSearchParams(location.search).get("scene").split("-");
+        const [kind, option, limit = 10] = new URLSearchParams(location.search).get("scene").split("-");
 
         const shape = new Shape();
         const graphics = shape.graphics;
         shape.x = 100;
         shape.y = 100;
 
-        const line = (joint) => graphics.lineStyle(24, 0x000000, 1, "none", joint, 10).moveTo(0, 0);
+        const line = (joint) => graphics.lineStyle(24, 0x000000, 1, "none", joint, Number(limit)).moveTo(0, 0);
         switch (kind) {
 
             // 直角に折れる線 (右へ 60、下または上へ 60)
@@ -40,6 +40,20 @@
 
             case "curveLine":
                 line(option).curveTo(30, 0, 60, 0).lineTo(60, 60).endLine();
+                break;
+
+            case "lineLine":
+                line(option).lineTo(60, 0).lineTo(60, 60).endLine();
+                break;
+
+            // 角に同じ点が続く
+            case "samePoint":
+                line(option).lineTo(60, 0).lineTo(60, 0).lineTo(60, 60).endLine();
+                break;
+
+            // 直線だけで閉じた四角
+            case "closedLine":
+                line(option).lineTo(60, 0).lineTo(60, 60).lineTo(0, 60).lineTo(0, 0).endLine();
                 break;
 
             // 曲線だけで閉じた四角

@@ -20,7 +20,10 @@ const CORNERS: Record<string, number[]> = {
     "curveCurveUp": [160, 100, 1, 1],
     "lineCurve": [160, 100, 1, -1],
     "curveLine": [160, 100, 1, -1],
-    "closed": [100, 100, -1, -1]
+    "closed": [100, 100, -1, -1],
+    "lineLine": [160, 100, 1, -1],
+    "samePoint": [160, 100, 1, -1],
+    "closedLine": [100, 100, -1, -1]
 };
 
 test.describe("線のつなぎ目", () => {
@@ -34,6 +37,22 @@ test.describe("線のつなぎ目", () => {
                     colors.push(await readPixel(page, x + dx * distance - 0.5, y + dy * distance - 0.5));
                 }
                 expect(colors).toEqual(expected);
+            });
+        }
+    }
+
+    // 直角の miter は、線の太さの 1.41 倍まで伸びる。上限がそれより小さければ bevel になる
+    for (const scene of ["lineLine", "lineCurve", "closedLine"]) {
+        for (const [limit, joint] of [["1.4", "bevel"], ["1.42", "miter"]]) {
+            test(`miterLimit ${limit} の ${scene} は ${joint}`, async ({ page }) => {
+                const [x, y, dx, dy] = CORNERS[scene];
+                await page.goto(`/e2e/pages/shape/outline.html?scene=${scene}-miter-${limit}`);
+                await waitForRender(page);
+                const colors: number[][] = [];
+                for (const distance of [3, 7.5, 10.5]) {
+                    colors.push(await readPixel(page, x + dx * distance - 0.5, y + dy * distance - 0.5));
+                }
+                expect(colors).toEqual(JOINTS[joint]);
             });
         }
     }

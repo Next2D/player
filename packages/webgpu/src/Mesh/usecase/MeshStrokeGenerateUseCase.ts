@@ -1,6 +1,6 @@
 import type { IPoint } from "../../interface/IPoint";
 import type { IPath } from "../../interface/IPath";
-import { execute as meshGenerateCalculateCurveJoinService } from "../service/MeshGenerateCalculateCurveJoinService";
+import { execute as meshGenerateCalculateJoinService } from "../service/MeshGenerateCalculateJoinService";
 import { $context } from "../../WebGPUUtil";
 
 /**
@@ -32,12 +32,6 @@ const $controlPoint: IPoint = { "x": 0, "y": 0 };
  *              Reusable end point object to avoid GC overhead
  */
 const $endPoint: IPoint = { "x": 0, "y": 0 };
-
-/**
- * @description 再利用可能な前の点オブジェクト（GC回避）
- *              Reusable previous point object to avoid GC overhead
- */
-const $prevPoint: IPoint = { "x": 0, "y": 0 };
 
 /**
  * @description 法線ベクトルを計算（WebGL版のMeshCalculateNormalVectorServiceと同じ）
@@ -635,92 +629,6 @@ const $generateRoundJoin = (
 };
 
 /**
- * @description マイター結合を生成（WebGL版のMeshGenerateCalculateMiterJoinUseCaseと同じ）
- *              Generate miter join (same as WebGL MeshGenerateCalculateMiterJoinUseCase)
- *
- * @param  {IPoint} start_point - 結合点 / Join point
- * @param  {IPoint} end_point - 終了点 / End point
- * @param  {IPoint} prev_point - 前の点 / Previous point
- * @param  {number} r - 半径 / Radius
- * @param  {IPath[]} rectangles - 矩形パス配列 / Array of rectangle paths
- * @param  {boolean} is_last - 最後の結合かどうか / Whether this is the last join
- * @return {void}
- */
-const $generateMiterJoin = (
-    start_point: IPoint,
-    end_point: IPoint,
-    prev_point: IPoint,
-    r: number,
-    rectangles: IPath[],
-    is_last: boolean = false
-): void => {
-    const indexA = is_last ? 0 : rectangles.length - 1;
-    const indexB = is_last ? rectangles.length - 1 : rectangles.length - 2;
-    const pathsA = $findOverlappingPaths(start_point.x, start_point.y, r, rectangles[indexA]);
-    const pathsB = $findOverlappingPaths(start_point.x, start_point.y, r, rectangles[indexB]);
-
-    // パスが並行であれば終了
-    if (pathsA[0] === pathsB[0] && pathsA[1] === pathsB[1]
-        || pathsA[0] === pathsB[2] && pathsA[1] === pathsB[3]
-    ) {
-        return;
-    }
-
-    const pointA = $findPointOutsideRectangle(pathsA, rectangles[indexB]);
-    if (!pointA) {
-        return;
-    }
-
-    const pointB = $findPointOutsideRectangle(pathsB, rectangles[indexA]);
-    if (!pointB) {
-        return;
-    }
-
-    const aVx = end_point.x - start_point.x;
-    const aVy = end_point.y - start_point.y;
-    const lengthA = Math.hypot(aVx, aVy);
-    const normalizeA = {
-        "x": aVx / lengthA,
-        "y": aVy / lengthA
-    };
-
-    const bVx = prev_point.x - start_point.x;
-    const bVy = prev_point.y - start_point.y;
-    const lengthB = Math.hypot(bVx, bVy);
-    const normalizeB = {
-        "x": bVx / lengthB,
-        "y": bVy / lengthB
-    };
-
-    const d1x = normalizeA.x, d1y = normalizeA.y;
-    const d2x = normalizeB.x, d2y = normalizeB.y;
-
-    const denom = d1x * d2y - d1y * d2x;
-    if (denom === 0) {
-        rectangles.splice(-1, 0, [
-            start_point.x, start_point.y, false,
-            pointA[0], pointA[1], false,
-            pointB[0], pointB[1], false
-        ]);
-        return;
-    }
-
-    const t = ((pointB[0] - pointA[0]) * d2y - (pointB[1] - pointA[1]) * d2x) / denom;
-
-    const ix = pointA[0] + t * d1x;
-    const iy = pointA[1] + t * d1y;
-
-    rectangles.splice(-1, 0, [
-        start_point.x, start_point.y, false,
-        pointA[0], pointA[1], false,
-        ix, iy, false,
-        start_point.x, start_point.y, false,
-        pointB[0], pointB[1], false,
-        ix, iy, false
-    ]);
-};
-
-/**
  * @description ラウンドキャップを生成（WebGL版のMeshGenerateCalculateRoundCapServiceと同じ）
  *              Generate round cap (same as WebGL MeshGenerateCalculateRoundCapService)
  *
@@ -843,8 +751,8 @@ const $generateSquareCap = (
 };
 
 /**
- * @description 曲線を含むつなぎ目なら、その形を外周に加えて true を返します。
- *              Adds the join to the outline and returns true when it involves curves.
+ * @description miter と、曲線どうしのつなぎ目なら、その形を外周に加えて true を返します。
+ *              Adds the join to the outline and returns true for miter joins and joins between curves.
  *
  * @param  {IPath} vertices
  * @param  {number} prev - つなぎ目へ入る線分の、最後から 2 番目の点 (曲線なら制御点) の位置
@@ -857,7 +765,7 @@ const $generateSquareCap = (
  * @method
  * @private
  */
-const $addCurveJoin = (
+const $addDirectJoin = (
     vertices: IPath,
     prev: number,
     index: number,
@@ -870,19 +778,17 @@ const $addCurveJoin = (
     const isPrevCurve = vertices[prev + 2] as boolean;
     const isNextCurve = vertices[next + 2] as boolean;
 
-    // 直線と曲線の bevel / round は、直線どうしと同じ方法で求める
-    if (!(isPrevCurve && isNextCurve)
-        && !($context.joints === 1 && (isPrevCurve || isNextCurve))
-    ) {
+    // 直線を含む bevel / round は、並ぶ矩形の頂点から求める
+    if ($context.joints !== 1 && !(isPrevCurve && isNextCurve)) {
         return false;
     }
 
     const x = vertices[index] as number;
     const y = vertices[index + 1] as number;
 
-    // 制御点が端の点と重なっていれば、向きは曲線の反対の端で決まる
+    // 同じ点が続いていれば、違う点まで戻って向きを決める (曲線の制御点が端と重なる場合も同じ)
     let from = prev;
-    if (isPrevCurve && vertices[from] === x && vertices[from + 1] === y) {
+    while (from >= 3 && vertices[from] === x && vertices[from + 1] === y) {
         from -= 3;
     }
     let to = next;
@@ -890,7 +796,7 @@ const $addCurveJoin = (
         to += 3;
     }
 
-    const join = meshGenerateCalculateCurveJoinService(
+    const join = meshGenerateCalculateJoinService(
         x, y,
         x - (vertices[from] as number), y - (vertices[from + 1] as number),
         (vertices[to] as number) - x, (vertices[to + 1] as number) - y,
@@ -925,10 +831,6 @@ export const generateStrokeOutline = (vertices: IPath, thickness: number): IPath
     endPoint.x = 0;
     endPoint.y = 0;
 
-    const prevPoint = $prevPoint;
-    prevPoint.x = 0;
-    prevPoint.y = 0;
-
     // 曲線の座標 1 単位が画面上で何ピクセルになるか (曲線の分割数を決めるのに使う)。
     // 描画行列の x 軸 / y 軸方向の拡大率の大きい方。
     const matrix = $context.$matrix;
@@ -962,7 +864,7 @@ export const generateStrokeOutline = (vertices: IPath, thickness: number): IPath
 
         // この線分の始点 (曲線なら、間に制御点がある)
         const start = vertices[idx - 1] as boolean ? idx - 6 : idx - 3;
-        if (rectangles.length > 1 && !$addCurveJoin(
+        if (rectangles.length > 1 && !$addDirectJoin(
             vertices, start - 3, start, start + 3, thickness, pixelScale, rectangles
         )) {
             switch ($context.joints) {
@@ -970,15 +872,6 @@ export const generateStrokeOutline = (vertices: IPath, thickness: number): IPath
                 case 0: // bevel
                     $generateBevelJoin(
                         startPoint.x, startPoint.y, thickness, rectangles
-                    );
-                    break;
-
-                case 1: // miter
-                    prevPoint.x = vertices[idx - 6] as number;
-                    prevPoint.y = vertices[idx - 5] as number;
-                    $generateMiterJoin(
-                        startPoint, endPoint, prevPoint,
-                        thickness, rectangles
                     );
                     break;
 
@@ -1005,11 +898,11 @@ export const generateStrokeOutline = (vertices: IPath, thickness: number): IPath
         && Math.abs(startY - endY) < closedEpsilon
         && rectangles.length > 1;
 
-    if (isClosed && $addCurveJoin(
+    if (isClosed && $addDirectJoin(
         vertices, vertices.length - 6, 0, 3, thickness, pixelScale, rectangles
     )) {
 
-        // 曲線を含むつなぎ目は、加え終わっている
+        // つなぎ目は、加え終わっている
 
     } else if (isClosed) {
 
@@ -1019,19 +912,6 @@ export const generateStrokeOutline = (vertices: IPath, thickness: number): IPath
             case 0: // bevel
                 $generateBevelJoin(
                     startX, startY, thickness, rectangles, true
-                );
-                break;
-
-            case 1: // miter
-                startPoint.x = startX;
-                startPoint.y = startY;
-                endPoint.x = vertices[3] as number;
-                endPoint.y = vertices[4] as number;
-                prevPoint.x = vertices[vertices.length - 6] as number;
-                prevPoint.y = vertices[vertices.length - 5] as number;
-                $generateMiterJoin(
-                    startPoint, endPoint, prevPoint,
-                    thickness, rectangles, true
                 );
                 break;
 

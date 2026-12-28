@@ -44,9 +44,9 @@ const $orient = (path: IPath, cross: number): IPath =>
 };
 
 /**
- * @description 曲線を含むつなぎ目の形を、つなぎ目に入る向きと出る向きから直接求めます。向きが決まらなければ null を返します。
+ * @description つなぎ目の形を、つなぎ目に入る向きと出る向きから直接求めます。向きが決まらなければ null を返します。
  *              頂点の並ぶ向きは線の外周と揃えます (逆だと、重なった所が打ち消し合って穴になる)。
- *              Computes a join involving curves directly from the directions entering and leaving it, or null when
+ *              Computes a join directly from the directions entering and leaving it, or null when
  *              a direction is unknown. The winding matches the outline, or overlapping parts would cancel out into a hole.
  *
  * @param  {number} x - つなぎ目の座標

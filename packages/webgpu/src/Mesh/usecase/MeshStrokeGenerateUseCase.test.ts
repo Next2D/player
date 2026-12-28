@@ -4,6 +4,7 @@ import {
     generateStrokeOutline,
     generateStrokeMesh
 } from "./MeshStrokeGenerateUseCase";
+import { $context } from "../../WebGPUUtil";
 
 // Mock $context
 vi.mock("../../WebGPUUtil", () => ({
@@ -109,6 +110,36 @@ describe("MeshStrokeGenerateUseCase", () =>
             expect(result.length).toBe(1);
             // Curve path has more points than a simple rectangle
             expect(result[0].length).toBeGreaterThan(15);
+        });
+    });
+
+    describe("miter", () =>
+    {
+        // 直角の角 (100, 0) の外側の先端は (105, -5)
+        const hasTip = (vertices: IPath, limit: number): boolean =>
+        {
+            const context = $context as unknown as { joints: number; miterLimit: number };
+            context.joints = 1;
+            context.miterLimit = limit;
+            const outlines = generateStrokeOutline(vertices, 5);
+            context.joints = 0;
+            return outlines.some((path) => path.some((value, idx) => idx % 3 === 0
+                && Math.abs(value as number - 105) < 1e-6
+                && Math.abs(path[idx + 1] as number + 5) < 1e-6
+            ));
+        };
+
+        it("直線どうしの角でも、miterLimit を超えたら bevel になる", () =>
+        {
+            const corner: IPath = [0, 0, false, 100, 0, false, 100, 100, false];
+            expect(hasTip(corner, 1.42)).toBe(true);
+            expect(hasTip(corner, 1.4)).toBe(false);
+        });
+
+        it("角に同じ点が続いても、つなぎ目が付く", () =>
+        {
+            const corner: IPath = [0, 0, false, 100, 0, false, 100, 0, false, 100, 0, false, 100, 100, false];
+            expect(hasTip(corner, 3)).toBe(true);
         });
     });
 
