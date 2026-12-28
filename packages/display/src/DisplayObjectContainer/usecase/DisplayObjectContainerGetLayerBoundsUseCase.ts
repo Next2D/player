@@ -8,6 +8,7 @@ import { Matrix } from "@next2d/geom";
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as shapeCalcLayerBoundsUseCase } from "../../Shape/usecase/ShapeCalcLayerBoundsUseCase";
 import { execute as shapeBatchCalcBoundsMatrixUseCase } from "../../ShapeBatch/usecase/ShapeBatchCalcBoundsMatrixUseCase";
+import { execute as shapeBatchHasBoundsService } from "../../ShapeBatch/service/ShapeBatchHasBoundsService";
 import { execute as videoCalcLayerBoundsUseCase } from "../../Video/usecase/VideoCalcLayerBoundsUseCase";
 import { execute as textFieldCalcLayerBoundsUseCase } from "../../TextField/usecase/TextFieldCalcLayerBoundsUseCase";
 import {
@@ -77,7 +78,9 @@ export const execute = <P extends DisplayObjectContainer> (
                 break;
 
             case child.isShapeBatch:
-                bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
+                if (shapeBatchHasBoundsService(child as ShapeBatch)) {
+                    bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
+                }
                 break;
 
         }

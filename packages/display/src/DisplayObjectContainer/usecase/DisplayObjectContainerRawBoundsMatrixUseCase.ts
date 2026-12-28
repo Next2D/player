@@ -7,6 +7,7 @@ import type { TextField } from "@next2d/text";
 import { Matrix } from "@next2d/geom";
 import { execute as shapeCalcBoundsMatrixUseCase } from "../../Shape/usecase/ShapeCalcBoundsMatrixUseCase";
 import { execute as shapeBatchCalcBoundsMatrixUseCase } from "../../ShapeBatch/usecase/ShapeBatchCalcBoundsMatrixUseCase";
+import { execute as shapeBatchHasBoundsService } from "../../ShapeBatch/service/ShapeBatchHasBoundsService";
 import { execute as videoCalcBoundsMatrixUseCase } from "../../Video/usecase/VideoCalcBoundsMatrixUseCase";
 import { execute as textFieldCalcBoundsMatrixUseCase } from "../../TextField/usecase/TextFieldCalcBoundsMatrixUseCase";
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
@@ -66,6 +67,9 @@ export const execute = <C extends DisplayObjectContainer>(
         } else if (child.isVideo) {
             bounds = videoCalcBoundsMatrixUseCase(child as Video, tMatrix);
         } else if (child.isShapeBatch) {
+            if (!shapeBatchHasBoundsService(child as ShapeBatch)) {
+                continue;
+            }
             bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
         } else {
             continue;
