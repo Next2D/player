@@ -416,13 +416,18 @@ export class PathCommand
      * @param  {number} joints
      * @param  {number} caps
      * @param  {number} pixel_scale 座標 1 単位が画面上で何ピクセルになるか
+     * @param  {number} miter_limit とがった角を bevel に切り替える上限
+     * @param  {boolean} flat グラデーションや画像で描く線かどうか (曲線の所も直線の三角形で塗る)
      * @return {IPath[]}
      */
-    getStrokeSource(half_thickness: number, joints: number, caps: number, pixel_scale: number): IPath[]
-    {
-        if (this.$native && $nativeStroke) {
-            const size = ($nativeShape as { "strokeSize": (t: number, j: number, c: number, p: number) => number })
-                .strokeSize(half_thickness, joints, caps, pixel_scale);
+    getStrokeSource(
+        half_thickness: number, joints: number, caps: number, pixel_scale: number,
+        miter_limit: number, flat: boolean
+    ): IPath[] {
+        if (this.$native && $nativeStroke && $nativeShape && $nativeShape.strokeSize) {
+            const size = $nativeShape.strokeSize(
+                half_thickness, joints, caps, pixel_scale, miter_limit, flat
+            );
             if (!size) {
                 return $EMPTY_VERTICES;
             }

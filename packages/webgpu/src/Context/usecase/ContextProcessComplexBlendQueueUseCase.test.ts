@@ -97,6 +97,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
                 return att;
             }),
             "releaseTemporaryAttachment": vi.fn(),
+            "flushDeferredColorClear": vi.fn(),
             "createRenderPassDescriptor": vi.fn(() => ({
                 "colorAttachments": [{ "view": {}, "loadOp": "clear", "storeOp": "store" }]
             }))
@@ -319,6 +320,9 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
             const resolve = expect(frameBufferManager.createRenderPassDescriptor);
             (local || clean ? resolve.not : resolve).toHaveBeenCalledWith(
                 main.msaaTexture.view, 0, 0, 0, 0, "load", main.texture!.view);
+            // MSAA を直接読むときは、遅らせている背景のクリアを先に済ませる
+            expect(vi.mocked(frameBufferManager.flushDeferredColorClear).mock.calls.map(([, view]) => view))
+                .toEqual(local ? [main.msaaTexture.view] : []);
             expect(main.msaaDirty).toBe(true); // Output dirties MSAA again for the next queued blend.
             expect(vi.mocked(frameBufferManager.releaseTemporaryAttachment).mock.calls.some(([attachment]) => attachment === main)).toBe(false);
             expect(device.queue.writeBuffer).not.toHaveBeenCalled();

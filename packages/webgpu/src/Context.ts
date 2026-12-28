@@ -169,25 +169,6 @@ const $entries3: GPUBindGroupEntry[] = [
     { "binding": 2, "resource": null as unknown as GPUTextureView }
 ];
 
-// fillBackgroundColor() 用 RenderPassDescriptor プリアロケート
-const $bgClearValue: GPUColorDict = { "r": 0, "g": 0, "b": 0, "a": 0 };
-const $bgColorAttachment: GPURenderPassColorAttachment = {
-    "view": null as unknown as GPUTextureView,
-    "clearValue": $bgClearValue,
-    "loadOp": "clear" as GPULoadOp,
-    "storeOp": "store" as GPUStoreOp,
-    "resolveTarget": undefined
-};
-const $bgStencilAttachment: GPURenderPassDepthStencilAttachment = {
-    "view": null as unknown as GPUTextureView,
-    "stencilClearValue": 0,
-    "stencilLoadOp": "clear" as GPULoadOp,
-    "stencilStoreOp": "store" as GPUStoreOp
-};
-const $bgDescriptor: GPURenderPassDescriptor = {
-    "colorAttachments": [$bgColorAttachment]
-};
-
 // MSAA描画用 RenderPassDescriptor プリアロケート
 const $msaaColorAttachment: GPURenderPassColorAttachment = {
     "view": null as unknown as GPUTextureView,
@@ -544,39 +525,28 @@ export class Context
         // コマンドエンコーダーを確保
         this.ensureCommandEncoder();
 
-        // メインアタッチメントにステンシルがある場合はステンシル付きレンダーパスを使用
-        // MSAA有効時はmsaaTextureをクリアしresolveTargetで非MSAAテクスチャにも反映
-        const clearUseMsaa = this.$mainAttachmentObject.msaa && this.$mainAttachmentObject.msaaTexture?.view;
+        const mainAttachment = this.$mainAttachmentObject;
+        const msaaView = mainAttachment.msaa ? mainAttachment.msaaTexture?.view : null;
 
-        $bgColorAttachment.view = clearUseMsaa
-            ? this.$mainAttachmentObject.msaaTexture!.view
-            : this.$mainAttachmentObject.texture.view;
-        // リゾルブ遅延: クリアも書き込みパスとして扱い、読み手直前にまとめて解決する
-        $bgColorAttachment.resolveTarget = undefined;
-        if (clearUseMsaa) {
-            this.$mainAttachmentObject.msaaDirty = true;
+        // ステンシルも、次に使うパスでクリアする
+        const stencilView = msaaView && mainAttachment.msaaStencil?.view || mainAttachment.stencil?.view;
+        if (stencilView) {
+            this.frameBufferManager.deferStencilClear(stencilView);
         }
-        $bgClearValue.r = this.$clearColorR;
-        $bgClearValue.g = this.$clearColorG;
-        $bgClearValue.b = this.$clearColorB;
-        $bgClearValue.a = this.$clearColorA;
 
-        // ステンシルバッファもクリア
-        const clearStencilView = clearUseMsaa && this.$mainAttachmentObject.msaaStencil?.view
-            ? this.$mainAttachmentObject.msaaStencil.view
-            : this.$mainAttachmentObject.stencil?.view;
-        if (clearStencilView) {
-            $bgStencilAttachment.view = clearStencilView;
-            $bgDescriptor.depthStencilAttachment = $bgStencilAttachment;
+        // クリアだけのパスは開かず、最初に描くパスでクリアする。
+        // 何も描かれなければ、リゾルブするパス (msaaDirty で必ず通る) がクリアを引き受ける
+        const colorView = msaaView || mainAttachment.texture!.view;
+        this.frameBufferManager.deferColorClear(
+            colorView,
+            this.$clearColorR, this.$clearColorG, this.$clearColorB, this.$clearColorA
+        );
+        if (msaaView) {
+            mainAttachment.msaaDirty = true;
         } else {
-            $bgDescriptor.depthStencilAttachment = undefined;
+            // MSAA が無ければ描画結果をそのまま読むので、ここで済ませる
+            this.frameBufferManager.flushDeferredColorClear(this.commandEncoder!, colorView);
         }
-
-        // 背景クリア用のレンダーパスを開始して即座に終了
-        this.renderPassEncoder = this.commandEncoder!.beginRenderPass($bgDescriptor);
-        this.renderPassIsInstanced = false;
-        this.renderPassEncoder.end();
-        this.renderPassEncoder = null;
     }
 
     /**
@@ -1350,13 +1320,15 @@ export class Context
      *              outline computation, both the outline and the mesh are built on the runtime side
      *              ($NATIVE_FILL_PATH is returned).
      *
+     * @param  {boolean} flat - グラデーションや画像で描く線かどうか / Whether it is a gradient or bitmap stroke
      * @return {IPath[]}
      */
-    private getStrokeSource (): IPath[]
+    private getStrokeSource (flat: boolean): IPath[]
     {
         return this.pathCommand.getStrokeSource(
             this.thickness / 2, this.joints, this.caps,
-            strokeOutlinePixelScaleService(this.$matrix)
+            strokeOutlinePixelScaleService(this.$matrix),
+            this.miterLimit, flat
         );
     }
 
@@ -1370,7 +1342,7 @@ export class Context
     stroke (): void
     {
         // WebGL版と同じ: IPath[]形式で頂点を取得
-        const vertices = this.getStrokeSource();
+        const vertices = this.getStrokeSource(false);
         if (vertices.length === 0) { return }
 
         this.ensureFillRenderPass();
@@ -1573,7 +1545,7 @@ export class Context
         focal: number
     ): void {
         // WebGL版と同じ: IPath[]形式で頂点を取得
-        const vertices = this.getStrokeSource();
+        const vertices = this.getStrokeSource(true);
         if (vertices.length === 0) { return }
 
         this.ensureFillRenderPass();
@@ -1639,7 +1611,7 @@ export class Context
         smooth: boolean
     ): void {
         // WebGL版と同じ: IPath[]形式で頂点を取得
-        const vertices = this.getStrokeSource();
+        const vertices = this.getStrokeSource(true);
         if (vertices.length === 0) { return }
 
         this.ensureFillRenderPass();
@@ -3785,6 +3757,26 @@ export class Context
         // メインテクスチャビューを確保
         this.ensureMainTexture();
 
+        // 未リゾルブの描画が残っていれば、中間のテクスチャを通さず、キャンバスへ直接リゾルブする。
+        // 中間のテクスチャは古いままなので msaaDirty は残す (後から読むときに、そこでリゾルブされる)
+        const mainAttachment = this.$mainAttachmentObject;
+        const msaaTexture = mainAttachment.msaa ? mainAttachment.msaaTexture : null;
+        if (mainAttachment.msaaDirty
+            && msaaTexture?.view
+            && msaaTexture.resource.sampleCount > 1
+            && msaaTexture.resource.format === this.preferredFormat
+            && this.mainTexture!.width === mainAttachment.width
+            && this.mainTexture!.height === mainAttachment.height
+        ) {
+            this.commandEncoder!.beginRenderPass(
+                this.frameBufferManager.createRenderPassDescriptor(
+                    msaaTexture.view, 0, 0, 0, 0, "load", this.mainTextureView
+                )
+            ).end();
+            this.endFrame();
+            return;
+        }
+
         // スワップチェーンはCopyDstをサポートしないため、レンダーパスでブリット
         const pipeline = this.pipelineManager.getPipeline("texture_copy_bgra");
         const bindGroupLayout = this.pipelineManager.getBindGroupLayout("texture_copy");
@@ -4121,22 +4113,8 @@ export class Context
         if (wasLastMask && leaveStencilView) {
             // 単体マスク（最後のマスク）の場合、ステンシルバッファをクリア
             // WebGL: gl.clear(STENCIL_BUFFER_BIT)
-            // resolveTargetは設定しない（ステンシルクリアのみが目的で、カラーの上書きを防ぐ）
-            const clearPassDescriptor: GPURenderPassDescriptor = {
-                "colorAttachments": [{
-                    "view": leaveColorView!,
-                    "loadOp": "load" as GPULoadOp,
-                    "storeOp": "store" as GPUStoreOp
-                }],
-                "depthStencilAttachment": {
-                    "view": leaveStencilView,
-                    "stencilLoadOp": "clear", // ステンシルをクリア
-                    "stencilStoreOp": "store",
-                    "stencilClearValue": 0
-                }
-            };
-            const clearPass = this.commandEncoder!.beginRenderPass(clearPassDescriptor);
-            clearPass.end();
+            // クリアだけのパスは開かず、次にステンシルを使うパスでクリアする
+            this.frameBufferManager.deferStencilClear(leaveStencilView);
         } else if (currentClipLevel > 1 && leaveStencilView) {
             // ネストされたマスクの場合、上位レベルのステンシルビットをクリア
             // WebGL: stencilMask(1 << clipLevel), stencilOp(REPLACE, REPLACE, REPLACE)

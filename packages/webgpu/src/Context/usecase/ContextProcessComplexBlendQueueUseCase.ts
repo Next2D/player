@@ -286,7 +286,10 @@ export const execute = (
             && resource?.sampleCount === 4
             && (resource.usage & GPUTextureUsage.TEXTURE_BINDING) !== 0
             && (resource.format === "rgba8unorm" || resource.format === "bgra8unorm");
-        if (!useMsaaBackdrop) {
+        if (useMsaaBackdrop) {
+            // MSAAテクスチャを直接読むので、遅らせているクリアがあれば先に済ませる
+            frame_buffer_manager.flushDeferredColorClear(command_encoder, msaa!.view);
+        } else {
             frameBufferManagerResolveAttachmentService(command_encoder, frame_buffer_manager, main_attachment);
         }
 

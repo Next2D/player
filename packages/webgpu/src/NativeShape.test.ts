@@ -141,7 +141,7 @@ describe("NativeShape.js test (the runtime provides __next2dShape.webgpu)", () =
 
         // 線の外周の計算を持たない実行環境では、線の元になる経路もこの方法で取り出す
         expect($nativeStroke).toBe(false);
-        expect(path.getStrokeSource(1, 0, 0, 1)).toEqual([
+        expect(path.getStrokeSource(1, 0, 0, 1, 3, false)).toEqual([
             [1, 2, false, 3, 4, true, 5, 6, false],
             [7, 8, false, 9, 10, false]
         ]);

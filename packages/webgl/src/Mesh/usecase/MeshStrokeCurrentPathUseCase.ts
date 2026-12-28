@@ -41,7 +41,7 @@ export const execute = (): number =>
         const matrix = $context.$matrix;
         const size = $nativeShape.strokeSize(
             $context.thickness / 2, $context.joints, $context.caps,
-            strokeOutlinePixelScaleService(matrix)
+            strokeOutlinePixelScaleService(matrix), $context.miterLimit
         );
         if (!size) {
             $nativeShape.reset();
