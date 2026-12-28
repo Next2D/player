@@ -45,25 +45,22 @@ describe("GraphicsToNumberArrayService.js test", () =>
 
     it("execute test case - BITMAP_STROKE with invalid lineCap/lineJoin", () =>
     {
-        // BitmapDataをモックするため、bufferがnullのケースをテスト
-        const mockBitmapData = {
-            width: 10,
-            height: 10,
-            buffer: null
+        const bitmapData = {
+            "width": 1,
+            "height": 1,
+            "buffer": new Uint8Array([1, 2, 3, 4])
         };
-        const recodes = [
+        const array = execute([
             Graphics.BITMAP_STROKE,
             8, "invalid_cap", "invalid_join", 3,
-            mockBitmapData, null, true, true
-        ];
-        const array = execute(recodes);
+            bitmapData, null, true, true
+        ]);
 
         expect(array[0]).toBe(Graphics.BITMAP_STROKE);
         expect(array[1]).toBe(8);  // thickness
         expect(array[2]).toBe(0);  // default lineCap = "none" = 0
         expect(array[3]).toBe(2);  // default lineJoin = "round" = 2
         expect(array[4]).toBe(3);  // miterLimit
-        // buffer is null, so processing stops after miterLimit
     });
 
     it("execute test case1", () =>

@@ -294,10 +294,12 @@ export const write = (recodes: any[], array: number[]): void =>
 
             case $BITMAP_FILL:
                 {
+                    const start = array.length - 1;
                     const bitmapData: BitmapData = recodes[idx++];
                     const buffer = bitmapData.buffer;
 
                     if (!buffer) {
+                        array.length = start;
                         idx += 3;
                         break;
                     }
@@ -329,6 +331,7 @@ export const write = (recodes: any[], array: number[]): void =>
 
             case $BITMAP_STROKE:
                 {
+                    const start = array.length - 1;
                     array.push(recodes[idx++]);
 
                     const lineCap: ICapsStyle = recodes[idx++];
@@ -381,6 +384,7 @@ export const write = (recodes: any[], array: number[]): void =>
                     const bitmapData: BitmapData = recodes[idx++];
                     const buffer = bitmapData.buffer;
                     if (!buffer) {
+                        array.length = start;
                         idx += 3;
                         break;
                     }
