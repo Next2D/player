@@ -1,4 +1,4 @@
-import { execute } from "./MeshGenerateCalculateCurveJoinService";
+import { execute } from "./MeshGenerateCalculateJoinService";
 import { describe, expect, it } from "vitest";
 
 const area = (path: (number | boolean)[]): number =>
@@ -11,7 +11,7 @@ const area = (path: (number | boolean)[]): number =>
     return total / 2;
 };
 
-describe("MeshGenerateCalculateCurveJoinService.js method test", () =>
+describe("MeshGenerateCalculateJoinService.js method test", () =>
 {
     // (0, 0) で、右向きから下向きへ直角に折れる。外側は右上
     const corner = (joints: number, limit: number = 3) => execute(0, 0, 1, 0, 0, 1, 10, 1, joints, limit);
