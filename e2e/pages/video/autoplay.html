@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <title>Next2D E2E - Video autoPlay</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 自動再生の動画だけを置く。ほかに動くものが無いので、絵が変わるのは動画が更新されたときだけ
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(400, 300, 60);
+        const video = new next2d.media.Video();
+        video.src = "/e2e/fixtures/videos/movie.mp4";
+        root.addChild(video);
+        window.video = video;
+    });
+</script>
+</body>
+</html>

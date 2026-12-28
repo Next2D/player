@@ -54,4 +54,28 @@ describe("VideoEndedEventService.js test", () =>
         expect(pauseState).toBe("pause");
         expect(mockVideo.currentTime).toBe(100);
     });
+
+    it.each([
+        ["再生中なら、動画を先頭に戻して再生を続ける", false, 1, 0],
+        ["ENDED の処理で pause されていれば、止めたままにする", true, 0, 100]
+    ])("loop のとき、%s", (_name, paused, plays, time) =>
+    {
+        const element = { "currentTime": 100, "play": vi.fn(() => Promise.reject(new Error("AbortError"))) };
+        const video = {
+            "willTrigger": () => true,
+            "dispatchEvent": () => { video.paused = paused },
+            "loop": true,
+            "paused": false,
+            "pause": vi.fn(),
+            "currentTime": 100,
+            "$videoElement": element
+        };
+
+        execute(video as unknown as Video);
+
+        expect(element.play).toHaveBeenCalledTimes(plays);
+        expect(element.currentTime).toBe(time);
+        expect(video.currentTime).toBe(0);
+        expect(video.pause).not.toHaveBeenCalled();
+    });
 });

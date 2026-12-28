@@ -55,4 +55,19 @@ describe("VideoCanplaythroughEventService.js test", () =>
         expect(eventState).toBe(Event.COMPLETE);
         expect(mockVideo.changed).toBe(true);
     });
+
+    it("自動再生は、読み込み済みの印を付けてから始める", async () =>
+    {
+        let loaded = false;
+        const video = {
+            "autoPlay": true,
+            "loaded": false,
+            "play": async () => { loaded = video.loaded },
+            "willTrigger": () => false
+        };
+
+        await execute(video as unknown as Video);
+
+        expect(loaded).toBe(true);
+    });
 });
