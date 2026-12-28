@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Text Record Reuse</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 入れ物の描画データを使い回している間に文字を変え、最初から変えた後の状態で描いた絵と比べる。
+    // ?mode=direct 最初から変えた後の状態で描く / ?mode=reuse 使い回しが始まってから変える
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite } = next2d.display;
+        const { TextField } = next2d.text;
+        const { BlurFilter } = next2d.filters;
+        const reuse = new URLSearchParams(location.search).get("mode") === "reuse";
+
+        const wait = (frames) => new Promise((resolve) => {
+            const tick = () => frames-- > 0 ? requestAnimationFrame(tick) : resolve();
+            tick();
+        });
+
+        // 変え方ごとに、入れ物 (図形と文字) を 1 つ作る
+        const changes = [
+            () => {},
+            (text) => { text.text = "changed" },
+            (text) => { text.background = true; text.backgroundColor = 0xffdd00 },
+            (text) => { text.x += 20 },
+            (text) => { text.scaleX = text.scaleY = 1.5 },
+            (text) => { text.alpha = 0.4 },
+            (text) => { text.visible = false },
+            (text) => { text.scrollY = 40 },
+            (text) => { text.stopIndex = 1 },
+            (text) => { text.filters = [new BlurFilter(4, 4)] },
+            (text) => { text.parent.x += 10 },
+            (text) => { text.parent.getChildAt(0).visible = false }
+        ];
+        const texts = changes.map((_change, idx) => {
+            const sprite = new Sprite();
+            sprite.x = 10 + idx % 3 * 155;
+            sprite.y = 10 + Math.floor(idx / 3) * 75;
+            const shape = new Shape();
+            shape.graphics.beginFill(0x3080ff).drawRect(0, 0, 140, 10).endFill();
+            sprite.addChild(shape);
+            const text = new TextField();
+            text.multiline = true;
+            text.width  = 90;
+            text.height = 36;
+            text.y = 14;
+            text.text = "before\nsecond\nthird\nfourth";
+            sprite.addChild(text);
+            root.addChild(sprite);
+            return text;
+        });
+
+        // 画面の描画を続けさせるための、動き続ける図形
+        const mover = new Shape();
+        mover.graphics.beginFill(0xff0000).drawRect(0, 0, 4, 4).endFill();
+        root.addChild(mover);
+        const move = async (frames) => {
+            while (frames-- > 0) {
+                mover.x = frames;
+                await wait(1);
+            }
+        };
+
+        if (reuse) {
+            await move(20);
+        }
+        texts.forEach((text, idx) => changes[idx](text));
+        await move(50);
+        await wait(5);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

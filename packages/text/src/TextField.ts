@@ -95,6 +95,18 @@ export class TextField extends InteractiveObject
     public $characterRevision: number = -1;
 
     /**
+     * @description 描画キャッシュを引くキーの文字列。入れ物の描画データを使い回すときに、
+     *              キャッシュが残っているかを調べるのに使う
+     *              The key string of the render cache, used to check that the cache remains
+     *              when a container's render record is reused
+     *
+     * @type {string}
+     * @default ""
+     * @protected
+     */
+    public $cacheKeyString: string = "";
+
+    /**
      * @description テキストが HTML であるかどうかを示します。
      *              Indicates whether the text is HTML.
      *

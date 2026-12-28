@@ -39,19 +39,19 @@ export const $changeFrame: { "value": number } = { "value": 0 };
 
 /**
  * @description 描画データの使い回しの状態。
- *              block: 使い回せないもの（文字、動画、作り直した Shape、フィルターつきの入れ物など）を作るたびに増える。
+ *              block: 使い回せないもの（動画、作り直した Shape や文字、フィルターつきの入れ物など）を作るたびに増える。
  *                     入れ物は、自分の中を作るあいだにこれが増えなければ、中身ごと描画データを覚えてよい。
  *              reused: 直前に作った入れ物が、覚えた描画データを写したか。
- *              hitShapes: 作った描画データに含まれる、描画キャッシュを使う Shape の一覧。
+ *              hitShapes: 作った描画データに含まれる、描画キャッシュを使う Shape と文字の一覧。
  *                         入れ物が写すときに、キャッシュが残っているかを調べるために覚える。
  *              assigned: Matrix か ColorTransform を外から渡されたものの一覧。写す前に値を比べるために覚える。
  *
  *              The state of render record reuse.
- *              block: incremented whenever something that cannot be reused (text, video, a regenerated Shape,
+ *              block: incremented whenever something that cannot be reused (video, a regenerated Shape or text,
  *                     a container with filters and so on) is generated. A container may store the record of its
  *                     whole subtree only when this did not grow while its children were generated.
  *              reused: whether the container just generated copied its stored record.
- *              hitShapes: the Shapes using a render cache in the generated records, kept so that a container
+ *              hitShapes: the Shapes and texts using a render cache in the generated records, kept so that a container
  *                         can check their caches remain before copying.
  *              assigned: the objects given a Matrix or ColorTransform from outside, whose values are compared
  *                        before copying.
