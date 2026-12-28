@@ -397,20 +397,28 @@ export const $getFilterUpdated = (): boolean => $filterUpdated;
  *              適用可能なフィルターのバウンディングボックスと合計パラメータ数を算出。
  *              Refresh each filter's serialized $buffer (invalidated by $updated),
  *              collect bounds of applicable filters and return the total parameter count.
+ *              更新の有無は、その表示物が前回送った $buffer と比べて決める。フィルターは複数の表示物で
+ *              共有でき、$updated は最初に処理した表示物が下ろすので、それだけでは残りに伝わらない。
+ *              Whether anything changed is decided against the $buffers the display object sent last time.
+ *              A filter can be shared, and $updated is cleared by the first object that handles it.
  *
  * @param  {array} filters
  * @param  {Float32Array} bounds
+ * @param  {DisplayObject} owner
  * @return {number}
  * @method
  * @protected
  */
 export const $prepareFilterBuffers = (
     filters: IFilterArray,
-    bounds: Float32Array
+    bounds: Float32Array,
+    owner: DisplayObject
 ): number => {
 
-    $filterUpdated = false;
+    const sent = owner.$sentFilterBuffers;
+    $filterUpdated = !sent;
 
+    let count  = 0;
     let length = 0;
     for (let idx = 0; idx < filters.length; idx++) {
 
@@ -421,7 +429,6 @@ export const $prepareFilterBuffers = (
 
         // フィルターが更新されたかをチェック
         if (filter.$updated) {
-            $filterUpdated = true;
             filter.$buffer = null;
         }
         filter.$updated = false;
@@ -432,7 +439,16 @@ export const $prepareFilterBuffers = (
             filter.$buffer = filter.toNumberArray();
         }
 
+        if (sent && sent[count] !== filter.$buffer) {
+            $filterUpdated = true;
+        }
+        ++count;
+
         length += filter.$buffer.length;
+    }
+
+    if (sent && sent.length !== count) {
+        $filterUpdated = true;
     }
 
     return length;
@@ -443,12 +459,19 @@ export const $prepareFilterBuffers = (
  *              Write each filter's $buffer (refreshed by $prepareFilterBuffers) to the renderQueue.
  *
  * @param  {array} filters
+ * @param  {DisplayObject} [owner] 渡すと、送った内容を次回の更新の判定のために覚える
  * @return {void}
  * @method
  * @protected
  */
-export const $pushFilterBuffers = (filters: IFilterArray): void =>
+export const $pushFilterBuffers = (filters: IFilterArray, owner?: DisplayObject): void =>
 {
+    let sent: Float32Array[] | null = null;
+    if (owner) {
+        sent = owner.$sentFilterBuffers || (owner.$sentFilterBuffers = []);
+        sent.length = 0;
+    }
+
     for (let idx = 0; idx < filters.length; idx++) {
 
         const filter = filters[idx];
@@ -457,6 +480,9 @@ export const $pushFilterBuffers = (filters: IFilterArray): void =>
         }
 
         renderQueue.set(filter.$buffer);
+        if (sent) {
+            sent.push(filter.$buffer);
+        }
     }
 };
 

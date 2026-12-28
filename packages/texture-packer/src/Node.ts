@@ -92,6 +92,15 @@ export class Node
     public used: boolean;
 
     /**
+     * @description この領域に最後に描いたときの通し番号 (描くたびに変わる。まだ描いていなければ 0)
+     *              Serial number of the last drawing into this region (changes on every drawing, 0 until drawn)
+     *
+     * @type {number}
+     * @public
+     */
+    public drawId: number;
+
+    /**
      * @description このノード以下にある空き領域の、幅の最大値 (空きが無ければ 0)
      *              Largest width among the free regions at or below this node (0 when none)
      *
@@ -137,6 +146,8 @@ export class Node
         this.left  = null;
         this.right = null;
         this.used  = false;
+
+        this.drawId  = 0;
 
         this.freeW    = w;
         this.freeH    = h;
@@ -198,6 +209,8 @@ export class Node
         node.left  = null;
         node.right = null;
         node.used  = false;
+
+        node.drawId  = 0;
 
         node.freeW    = w;
         node.freeH    = h;

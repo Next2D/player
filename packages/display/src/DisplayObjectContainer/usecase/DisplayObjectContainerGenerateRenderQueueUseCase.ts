@@ -469,7 +469,7 @@ export const execute = <P extends DisplayObjectContainer>(
             const filterCache = cachedFilterKey === filterKey;
 
             const bounds = $getBoundsArray(0, 0, 0, 0);
-            const paramsLength = $prepareFilterBuffers(filters, bounds);
+            const paramsLength = $prepareFilterBuffers(filters, bounds, display_object_container);
             let updated = $getFilterUpdated();
 
             const useFilfer = paramsLength > 0;
@@ -563,7 +563,7 @@ export const execute = <P extends DisplayObjectContainer>(
                     tColorTransform[4], tColorTransform[5], tColorTransform[6], tColorTransform[7],
                     paramsLength
                 );
-                $pushFilterBuffers(filters);
+                $pushFilterBuffers(filters, display_object_container);
 
                 // 子に渡すtMatrixは layerScale 倍で scale して、layer 内の
                 // 拡張座標系で描画させる。layer自体は compose時に 1/layerScaleで

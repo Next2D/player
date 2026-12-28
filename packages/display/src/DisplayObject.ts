@@ -342,6 +342,16 @@ export class DisplayObject extends EventDispatcher
     public $filters: IFilterArray | null;
 
     /**
+     * @description 直前に送ったフィルターの値。フィルターが変わったかどうかの判定に使う
+     *              Filter values sent last time, used to tell whether the filters have changed
+     *
+     * @type {Float32Array[] | null}
+     * @default null
+     * @protected
+     */
+    public $sentFilterBuffers: Float32Array[] | null;
+
+    /**
      * @description 使用するブレンドモードを指定する BlendMode クラスの値です。
      *              A value from the BlendMode class that specifies which blend mode to use.
      *
@@ -542,6 +552,7 @@ export class DisplayObject extends EventDispatcher
         this.$matrix         = null;
         this.$colorTransform = null;
         this.$filters        = null;
+        this.$sentFilterBuffers = null;
         this.$blendMode      = null;
 
         this._$visible    = true;
