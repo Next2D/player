@@ -25,6 +25,7 @@ import {
 import { addDisplayObjectToInstanceArray, getInstancedShaderManager, getComplexBlendQueue } from "./Blend/BlendInstancedManager";
 import { execute as maskBeginMaskService } from "./Mask/service/MaskBeginMaskService";
 import { execute as maskFillStencilService } from "./Mask/service/MaskFillStencilService";
+import { execute as maskUnionMaskService } from "./Mask/service/MaskUnionMaskService";
 import { execute as maskSetMaskBoundsService } from "./Mask/service/MaskSetMaskBoundsService";
 import { execute as maskEndMaskService } from "./Mask/service/MaskEndMaskService";
 import { execute as maskLeaveMaskUseCase } from "./Mask/usecase/MaskLeaveMaskUseCase";
@@ -32,7 +33,10 @@ import {
     $isMaskTestEnabled,
     $isMaskDrawing,
     $getMaskStencilReference,
-    $resetMaskState
+    $resetMaskState,
+    $pushMaskState,
+    $popMaskState,
+    $clipLevels
 } from "./Mask";
 import { execute as meshFillGenerateUseCase } from "./Mesh/usecase/MeshFillGenerateUseCase";
 import { generateStrokeMesh } from "./Mesh/usecase/MeshStrokeGenerateUseCase";
@@ -1098,6 +1102,15 @@ export class Context
      */
     fill (): void
     {
+        // マスクでは、塗りごとに別のビットへ書く。経路は次の塗りの始めに消えるので、ここで書かないと最後の塗りしか残らない
+        // In a mask, write every fill to its own bit. The path is cleared when the next fill begins,
+        // so only the last fill would remain unless it is written here
+        if (this.inMaskMode) {
+            this.clipPath();
+            this.beginPath();
+            return;
+        }
+
         const pathVertices = this.pathCommand.$getVertices;
         if (pathVertices.length === 0) { return }
 
@@ -1662,6 +1675,23 @@ export class Context
      * @return {void}
      */
     clip (): void
+    {
+        // マスクの塗りは fill() で書き終えている。残っているのは線の経路なので使わない (WebGL と同じ)
+        // Fills of a mask are already written by fill(). What is left is the path of a line, unused as in WebGL
+        if (this.inMaskMode) {
+            this.beginPath();
+            return;
+        }
+        this.clipPath();
+    }
+
+    /**
+     * @description いまの経路を、マスクとしてステンシルに書く
+     *              Write the current path to the stencil as a mask
+     *
+     * @return {void}
+     */
+    private clipPath (): void
     {
         // メインアタッチメントまたはアトラスのいずれかを使用
         // currentAttachmentがない場合はメインアタッチメントを使用（メインキャンバスでのマスク処理用）
@@ -2763,6 +2793,7 @@ export class Context
 
         const mainAttachment = this.$mainAttachmentObject as IAttachmentObject;
         this.$containerLayerStack.push(mainAttachment);
+        $pushMaskState();
 
         // コンテナのコンテンツサイズを保存（containerEndLayerでの抽出範囲計算に使用）
         this.containerLayerContentSizes.push({ width, height });
@@ -2822,6 +2853,7 @@ export class Context
 
         // mainを復元
         this.$mainAttachmentObject = this.$containerLayerStack.pop() as IAttachmentObject;
+        $popMaskState();
 
         this.$filterConfig.commandEncoder = this.commandEncoder!;
         this.$filterConfig.mainAttachment = undefined;
@@ -2875,6 +2907,7 @@ export class Context
         // mainをスタックに保存
         const mainAttachment = this.$mainAttachmentObject as IAttachmentObject;
         this.$containerLayerStack.push(mainAttachment);
+        $pushMaskState();
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
@@ -2917,6 +2950,7 @@ export class Context
 
         // mainを復元
         this.$mainAttachmentObject = this.$containerLayerStack.pop() as IAttachmentObject;
+        $popMaskState();
 
         // リゾルブ遅延: temp FBO(メインのMSAA設定を継承)の未リゾルブ分を解決してからコピー
         frameBufferManagerResolveAttachmentService(
@@ -3827,6 +3861,20 @@ export class Context
      */
     endMask(): void
     {
+        // 図形ごとに別のビットへ書いているので、2 つ以上あれば、判定に使う自分の段のビットにまとめる
+        // Each shape is written to its own bit, so merge two or more into the bit of this level used by the test
+        const maskAttachment = this.$mainAttachmentObject;
+        if (this.renderPassEncoder && maskAttachment) {
+            const clipLevel = maskAttachment.clipLevel;
+            if (($clipLevels.get(clipLevel) ?? 0) > clipLevel + 1) {
+                maskUnionMaskService(
+                    this.device, this.renderPassEncoder,
+                    this.bufferManager, this.pipelineManager, maskAttachment
+                );
+                $clipLevels.set(clipLevel, clipLevel + 1);
+            }
+        }
+
         // マスク描画用のレンダーパスを終了
         if (this.renderPassEncoder) {
             this.renderPassEncoder.end();

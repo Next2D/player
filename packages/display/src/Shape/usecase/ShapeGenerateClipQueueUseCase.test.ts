@@ -2,6 +2,7 @@ import { execute } from "./ShapeGenerateClipQueueUseCase";
 import { Shape } from "../../Shape";
 import { describe, expect, it } from "vitest";
 import { renderQueue } from "@next2d/render-queue";
+import { Rectangle } from "@next2d/geom";
 import { $RENDERER_SHAPE_TYPE } from "../../DisplayObjectUtil";
 
 describe("ShapeGenerateClipQueueUseCase.js test", () =>
@@ -46,5 +47,23 @@ describe("ShapeGenerateClipQueueUseCase.js test", () =>
 
         renderQueue.offset = 0;
         renderQueue.buffer.fill(0);
+    });
+
+    it("scale9Grid の印を立てるときは、受け手が読む 24 語も積む", () =>
+    {
+        const shape = new Shape();
+        shape.graphics.beginFill(0).drawRect(0, 0, 50, 50).endFill();
+        shape.scale9Grid = new Rectangle(10, 10, 30, 30);
+        shape.scaleX = 2;
+
+        renderQueue.offset = 0;
+        execute(shape, new Float32Array([1, 0, 0, 1, 0, 0]));
+        const useGrid = renderQueue.buffer[7];
+        const length  = renderQueue.offset;
+        renderQueue.offset = 0;
+        renderQueue.buffer.fill(0);
+
+        // 種別 1 + 行列 6 + 印 1 + 長さ 1 + 命令
+        expect(length).toBe(9 + shape.graphics.buffer.length + (useGrid ? 24 : 0));
     });
 });

@@ -1,5 +1,6 @@
 import { execute } from "./MaskUnionMaskService";
 import { describe, expect, it, vi } from "vitest";
+import { $gl } from "../../WebGLUtil.ts";
 import type { IAttachmentObject } from "../../interface/IAttachmentObject.ts";
 import {
     $setCurrentAttachment,
@@ -39,6 +40,9 @@ vi.mock("../../WebGLUtil.ts", async (importOriginal) =>
             "drawArrays": vi.fn(() => { return "drawArrays" }),
             "blendFunc": vi.fn(() => { return "blendFunc" }),
             "getProgramParameter": vi.fn(() => { return 0 }),
+            "enable": vi.fn((cap) => {
+                expect(cap).toBe("SAMPLE_ALPHA_TO_COVERAGE");
+            }),
             "disable": vi.fn((cap) => {
                 switch (cap) {
                     case "SCISSOR_TEST":
@@ -63,6 +67,7 @@ vi.mock("../../WebGLUtil.ts", async (importOriginal) =>
                 switch (ref) {
                     case 0:
                     case 1:
+                    case 4:
                         break;
 
                     default:
@@ -114,9 +119,8 @@ vi.mock("../../WebGLUtil.ts", async (importOriginal) =>
             "stencilMask": vi.fn((mask) =>
             {
                 switch (mask) {
-                    case -3:
-                    case 2:
-                    case 255:
+                    case 0xfc:
+                    case 0xff:
                         break;
 
                     default:
@@ -175,5 +179,21 @@ describe("MaskUnionMaskService.js method test", () =>
 
         $setCurrentAttachment(attachmentObject);
         execute();
+        expect($gl.stencilMask).toHaveBeenNthCalledWith(1, 0xff);
+        expect($gl.stencilFunc).toHaveBeenNthCalledWith(1, "LEQUAL", 1, 0xff);
+        expect($gl.drawArrays).toHaveBeenCalledTimes(1);
+
+        // 3 段目では、親のマスク (下位 2 ビット) を書き換えない
+        vi.mocked($gl.stencilMask).mockClear();
+        vi.mocked($gl.stencilFunc).mockClear();
+        attachmentObject.clipLevel = 3;
+        execute();
+        expect($gl.stencilMask).toHaveBeenNthCalledWith(1, 0xfc);
+        expect($gl.stencilFunc).toHaveBeenNthCalledWith(1, "LEQUAL", 4, 0xff);
+
+        // 続けて図形を書ける設定に戻っている
+        expect($gl.stencilMask).toHaveBeenLastCalledWith(0xff);
+        expect($gl.stencilFunc).toHaveBeenLastCalledWith("ALWAYS", 0, 0xff);
+        expect($gl.stencilOp).toHaveBeenLastCalledWith("ZERO", "INVERT", "INVERT");
     });
 });

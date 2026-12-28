@@ -8,6 +8,8 @@ import {
     $getMaskStencilReference,
     $clipBounds,
     $clipLevels,
+    $pushMaskState,
+    $popMaskState,
     $resetMaskState
 } from "./Mask";
 
@@ -114,6 +116,42 @@ describe("Mask", () =>
             expect($isMaskTestEnabled()).toBe(false);
             expect($getMaskStencilReference()).toBe(0);
             expect($clipBounds.size).toBe(0);
+            expect($clipLevels.size).toBe(0);
+        });
+    });
+
+    describe("$pushMaskState / $popMaskState", () =>
+    {
+        it("レイヤーの中は無マスクで始まり、出ると外側の状態が戻る", () =>
+        {
+            $resetMaskState();
+            const bounds = new Float32Array([1, 2, 3, 4]);
+            $setMaskTestEnabled(true);
+            $setMaskStencilReference(3);
+            $clipBounds.set(2, bounds);
+            $clipLevels.set(2, 4);
+
+            $pushMaskState();
+            expect($isMaskTestEnabled()).toBe(false);
+            expect($getMaskStencilReference()).toBe(0);
+            expect($clipBounds.size).toBe(0);
+            $setMaskStencilReference(1);
+            $clipLevels.set(2, 9);
+            $popMaskState();
+
+            expect($isMaskTestEnabled()).toBe(true);
+            expect($getMaskStencilReference()).toBe(3);
+            expect($clipBounds.get(2)).toBe(bounds);
+            expect($clipLevels.get(2)).toBe(4);
+        });
+
+        it("$resetMaskState は預けた状態も消す", () =>
+        {
+            $setMaskTestEnabled(true);
+            $pushMaskState();
+            $resetMaskState();
+            $popMaskState();
+            expect($isMaskTestEnabled()).toBe(false);
             expect($clipLevels.size).toBe(0);
         });
     });

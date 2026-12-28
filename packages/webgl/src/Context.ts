@@ -53,6 +53,7 @@ import { execute as blendBootUseCase } from "./Blend/usecase/BlendBootUseCase";
 import { execute as maskBeginMaskService } from "./Mask/service/MaskBeginMaskService";
 import { execute as maskSetMaskBoundsService } from "./Mask/service/MaskSetMaskBoundsService";
 import { execute as maskEndMaskService } from "./Mask/service/MaskEndMaskService";
+import { execute as maskMergeShapesUseCase } from "./Mask/usecase/MaskMergeShapesUseCase";
 import { execute as maskLeaveMaskUseCase } from "./Mask/usecase/MaskLeaveMaskUseCase";
 import { execute as contextDrawPixelsUseCase } from "./Context/usecase/ContextDrawPixelsUseCase";
 import { execute as contextDrawElementUseCase } from "./Context/usecase/ContextDrawElementUseCase";
@@ -690,6 +691,7 @@ export class Context
             contextSyncAttachmentUseCase(this);
         }
         flushTextUploads();
+        maskMergeShapesUseCase();
         maskEndMaskService();
     }
 

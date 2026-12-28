@@ -221,7 +221,10 @@ export const execute = (
             canRenderMask = true;
         }
 
+        // 画面外のマスクで隠れた子も、描かない印の 0 を 1 つ持つ。読まないと後ろのデータがずれる
+        // A child hidden by an off-screen mask still carries one 0; skipping it would shift the following data
         if (!canRenderMask) {
+            index++;
             continue;
         }
 
@@ -304,7 +307,13 @@ export const execute = (
     }
 
     // end mask
-    if (endClipDepth || useMaskDisplayObject) {
+    // タイムラインのマスクは、始めたときだけ終える。入れ物のマスクと重なっていれば、両方を終える
+    // Leave the timeline mask only if it was started, and both of them when a container mask is active too
+    if (endClipDepth && canRenderMask) {
+        $context.restore();
+        $context.leaveMask();
+    }
+    if (useMaskDisplayObject) {
         $context.restore();
         $context.leaveMask();
     }

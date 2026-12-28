@@ -1,5 +1,6 @@
 import { execute } from "./MaskBeginMaskService";
 import { describe, expect, it, vi } from "vitest";
+import { $gl } from "../../WebGLUtil.ts";
 import type { IAttachmentObject } from "../../interface/IAttachmentObject.ts";
 import {
     $setCurrentAttachment,
@@ -115,5 +116,15 @@ describe("MaskBeginMaskService.js method test", () =>
         expect($isMaskDrawing()).toBe(true);
         expect(attachmentObject.mask).toBe(true);
         expect(attachmentObject.clipLevel).toBe(1);
+
+        // 入れ子: 外側のマスクの判定用の設定から、毎回書く設定へ切り替える
+        vi.mocked($gl.stencilFunc).mockClear();
+        vi.mocked($gl.stencilOp).mockClear();
+        vi.mocked($gl.colorMask).mockClear();
+        execute();
+        expect(attachmentObject.clipLevel).toBe(2);
+        expect($gl.stencilFunc).toHaveBeenCalledTimes(1);
+        expect($gl.stencilOp).toHaveBeenCalledTimes(1);
+        expect($gl.colorMask).toHaveBeenCalledTimes(1);
     });
 });

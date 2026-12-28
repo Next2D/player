@@ -710,8 +710,12 @@ export const execute = <P extends DisplayObjectContainer>(
     // マスクが画面内に無いときは、描ける範囲が無いので子を 1 つも描かない。
     // マスク無し(0)として送るだけだと、マスクが効かずに子が全部描かれてしまう
     let maskOutsideViewport = false;
+    // TextField と Video はマスクの形を持たないので、マスク無しとして描く。範囲だけを送ると、
+    // 受け手が次の値を種別として読み、後ろの描画データがすべてずれる
+    // TextField and Video have no mask shape, so draw without a mask. Sending only their bounds makes the
+    // receiver read the next value as a type and shifts all of the following data
     const maskDisplayObject = display_object_container.mask;
-    if (maskDisplayObject) {
+    if (maskDisplayObject && !maskDisplayObject.isText && !maskDisplayObject.isVideo) {
 
         const bounds = displayObjectIsMaskReflectedInDisplayUseCase(
             maskDisplayObject,
@@ -768,7 +772,14 @@ export const execute = <P extends DisplayObjectContainer>(
 
         const child = children[idx] as DisplayObject;
 
-        renderQueue.push2(child.placeId, child.clipDepth);
+        // 他のマスクになっているものと、マスクの形を持たない TextField / Video は、
+        // タイムラインのマスクとしては送らない
+        // Objects masking something else, and TextField / Video that have no mask shape,
+        // are not sent as timeline masks
+        const childClipDepth = child.isMask || child.isText || child.isVideo
+            ? 0
+            : child.clipDepth;
+        renderQueue.push2(child.placeId, childClipDepth);
 
         // コンテナのマスクが画面外: 子もタイムラインのマスクも描かない（どちらも先頭の 0 で読み飛ばされる）
         if (maskOutsideViewport) {
@@ -791,12 +802,17 @@ export const execute = <P extends DisplayObjectContainer>(
 
         if (!canRenderMask) {
             renderQueue.push1(0);
+            continue;
+        }
+
+        if (child.clipDepth && !childClipDepth) {
+            renderQueue.push1(0);
             child.changed = false;
             continue;
         }
 
-        if (child.clipDepth) {
-            clipDepth = child.clipDepth;
+        if (childClipDepth) {
+            clipDepth = childClipDepth;
 
             // マスクの描画開始判定
             const bounds = displayObjectIsMaskReflectedInDisplayUseCase(
