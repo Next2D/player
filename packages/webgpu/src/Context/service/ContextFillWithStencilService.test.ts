@@ -57,7 +57,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(pipelineManager.getPipeline).toHaveBeenCalledWith("stencil_write_atlas");
         });
@@ -69,7 +69,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             const setPipelineCalls = (renderPassEncoder.setPipeline as ReturnType<typeof vi.fn>).mock.calls;
             expect(setPipelineCalls[0][0]).toHaveProperty("label", "stencil_write_atlas");
@@ -82,7 +82,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.setStencilReference).toHaveBeenCalledWith(0);
         });
@@ -94,7 +94,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.setVertexBuffer).toHaveBeenCalledWith(0, vertexBuffer);
         });
@@ -106,7 +106,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 512);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 512, "atlas");
 
             expect(renderPassEncoder.setBindGroup).toHaveBeenCalledWith(0, bindGroup, [512]);
         });
@@ -118,7 +118,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 24, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 24, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.draw).toHaveBeenCalledWith(24, 1, 0, 0);
         });
@@ -130,7 +130,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             // setPipeline should only be called once (for fill pass)
             expect(renderPassEncoder.setPipeline).toHaveBeenCalledTimes(1);
@@ -146,7 +146,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(pipelineManager.getPipeline).toHaveBeenCalledWith("stencil_fill_atlas");
         });
@@ -158,7 +158,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             const setPipelineCalls = (renderPassEncoder.setPipeline as ReturnType<typeof vi.fn>).mock.calls;
             expect(setPipelineCalls[1][0]).toHaveProperty("label", "stencil_fill_atlas");
@@ -171,7 +171,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.setStencilReference).toHaveBeenCalledWith(0);
             expect(renderPassEncoder.setStencilReference).toHaveBeenCalledTimes(2);
@@ -184,7 +184,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.setPipeline).toHaveBeenCalledTimes(1);
         });
@@ -199,7 +199,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(pipelineManager.getPipeline).toHaveBeenCalledTimes(2);
             expect(renderPassEncoder.setPipeline).toHaveBeenCalledTimes(2);
@@ -214,7 +214,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 36, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 36, bindGroup, 0, "atlas");
 
             const drawCalls = (renderPassEncoder.draw as ReturnType<typeof vi.fn>).mock.calls;
             expect(drawCalls[0][0]).toBe(36);
@@ -231,7 +231,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 0, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 0, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.draw).toHaveBeenCalledWith(0, 1, 0, 0);
         });
@@ -243,7 +243,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.draw).toHaveBeenCalledTimes(1);
         });
@@ -255,7 +255,7 @@ describe("ContextFillWithStencilService", () =>
             const vertexBuffer = createMockVertexBuffer();
             const bindGroup = createMockBindGroup();
 
-            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+            execute(renderPassEncoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "atlas");
 
             expect(renderPassEncoder.draw).not.toHaveBeenCalled();
         });

@@ -41,6 +41,7 @@ packages/render-queue/
 ├── src/
 │   ├── RenderQueue.ts          # レンダーキュー管理クラス / Render queue management class
 │   ├── RenderQueueUtil.ts      # ユーティリティ関数 / Utility functions
+│   ├── StrokeOutline/          # 線の外周の計算 (WebGL / WebGPU 共通) / Stroke outlines shared by WebGL and WebGPU
 │   └── index.ts                # エクスポート定義 / Export definitions
 ├── README.md
 └── package.json

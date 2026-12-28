@@ -1,7 +1,7 @@
 import type { IPath } from "../../interface/IPath";
 import type { BufferManager } from "../../BufferManager";
 import type { PipelineManager } from "../../Shader/PipelineManager";
-import { execute as meshGradientStrokeGenerateUseCase } from "../../Mesh/usecase/MeshGradientStrokeGenerateUseCase";
+import { execute as meshPatternStrokeGenerateUseCase } from "../../Mesh/usecase/MeshPatternStrokeGenerateUseCase";
 import { generateGradientLUT, getAdaptiveResolution } from "../../Gradient/GradientLUTGenerator";
 import { execute as contextComputeGradientMatrixService } from "../service/ContextComputeGradientMatrixService";
 import { $getLUTFromCache, $putLUTToCache } from "../../Gradient/GradientLUTCache";
@@ -73,7 +73,7 @@ export const execute = (
     use_stencil_pipeline: boolean
 ): GPUTexture | null => {
     // グラデーションストローク用メッシュを生成（4 floats/vertex: position + bezier）
-    const mesh = meshGradientStrokeGenerateUseCase(vertices, thickness);
+    const mesh = meshPatternStrokeGenerateUseCase(vertices, thickness);
 
     if (mesh.indexCount === 0) {
         return null;

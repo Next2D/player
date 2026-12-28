@@ -39,7 +39,8 @@ import {
     $clipLevels
 } from "./Mask";
 import { execute as meshFillGenerateUseCase } from "./Mesh/usecase/MeshFillGenerateUseCase";
-import { generateStrokeMesh } from "./Mesh/usecase/MeshStrokeGenerateUseCase";
+import { strokeOutlinePixelScaleService } from "@next2d/render-queue";
+import { execute as meshStrokeGenerateUseCase } from "./Mesh/usecase/MeshStrokeGenerateUseCase";
 import { $NATIVE_FILL_PATH } from "./NativeShape";
 import {
     $gridDataMap,
@@ -69,7 +70,6 @@ import {
 // Context services
 import { execute as contextFillWithStencilService } from "./Context/service/ContextFillWithStencilService";
 import { execute as frameBufferManagerResolveAttachmentService } from "./FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
-import { execute as contextFillWithStencilMainService } from "./Context/service/ContextFillWithStencilMainService";
 import { execute as contextFillSimpleService } from "./Context/service/ContextFillSimpleService";
 
 // Context usecases
@@ -1276,7 +1276,8 @@ export class Context
             vertex_buffer,
             vertex_count,
             bind_group,
-            uniform_offset
+            uniform_offset,
+            "atlas"
         );
     }
 
@@ -1297,13 +1298,14 @@ export class Context
         uniform_offset: number
     ): void
     {
-        contextFillWithStencilMainService(
+        contextFillWithStencilService(
             this.renderPassEncoder!,
             this.pipelineManager,
             vertex_buffer,
             vertex_count,
             bind_group,
-            uniform_offset
+            uniform_offset,
+            "main"
         );
     }
 
@@ -1352,14 +1354,9 @@ export class Context
      */
     private getStrokeSource (): IPath[]
     {
-        // 曲線の座標 1 単位が画面上で何ピクセルになるか (generateStrokeOutline と同じ)
-        const matrix = this.$matrix;
-        const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
-        const scaleY = Math.sqrt(matrix[3] * matrix[3] + matrix[4] * matrix[4]);
-
         return this.pathCommand.getStrokeSource(
             this.thickness / 2, this.joints, this.caps,
-            scaleX > scaleY ? scaleX : scaleY
+            strokeOutlinePixelScaleService(this.$matrix)
         );
     }
 
@@ -1384,7 +1381,7 @@ export class Context
         // 経路が実行環境の側にあれば、線の外周はすでにそちらで計算済み
         const strokeOutlines = vertices === $NATIVE_FILL_PATH
             ? vertices
-            : generateStrokeMesh(vertices, this.thickness);
+            : meshStrokeGenerateUseCase(vertices, this.thickness);
         if (strokeOutlines.length === 0) { return }
 
         // ストロークもmeshFillGenerateUseCaseを使用（4 floats/vertex）
