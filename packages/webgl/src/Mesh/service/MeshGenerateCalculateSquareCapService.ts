@@ -51,22 +51,21 @@ export const execute = (
         const ux = dx / length;
         const uy = dy / length;
 
-        // 矩形キャップの中心点
-        //     → アンカー(ax, ay) から 逆方向ベクトルに r 分進めた場所
-        const cxn = sx + r * ux;
-        const cyn = sy + r * uy;
+        // 線の太さの半分 (r) だけ外へ伸ばした先
+        const ox = sx + r * ux;
+        const oy = sy + r * uy;
 
         // 垂直ベクトル
         const vx = -uy;
         const vy =  ux;
 
         const points: IPath = [
-            cxn + r * ux + r * vx, cyn + r * uy + r * vy, false, // 1
-            cxn + r * ux - r * vx, cyn + r * uy - r * vy, false, // 2
-            cxn - r * ux - r * vx, cyn - r * uy - r * vy, false, // 3
-            cxn + r * ux + r * vx, cyn + r * uy + r * vy, false, // 1
-            cxn - r * ux - r * vx, cyn - r * uy - r * vy, false, // 3
-            cxn - r * ux + r * vx, cyn - r * uy + r * vy, false  // 4
+            ox + r * vx, oy + r * vy, false, // 1
+            ox - r * vx, oy - r * vy, false, // 2
+            sx - r * vx, sy - r * vy, false, // 3
+            ox + r * vx, oy + r * vy, false, // 1
+            sx - r * vx, sy - r * vy, false, // 3
+            sx + r * vx, sy + r * vy, false  // 4
         ];
 
         if (idx === 0) {

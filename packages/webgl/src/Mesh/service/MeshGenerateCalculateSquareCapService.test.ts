@@ -21,10 +21,10 @@ describe("MeshGenerateCalculateSquareCapService.js method test", () =>
 
         expect(rectangles.length).toBe(2);
         expect(rectangles[0]).toEqual([
-            10, -20, false,
-            -10, -20, false,
+            10, -10, false,
+            -10, -10, false,
             -10, 0, false,
-            10, -20, false,
+            10, -10, false,
             -10, 0, false,
             10, 0, false,
         ]);

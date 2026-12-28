@@ -7,6 +7,7 @@ import { execute as meshGenerateCalculateBevelJoinUseCase } from "./MeshGenerate
 import { execute as meshGenerateCalculateRoundCapService } from "../service/MeshGenerateCalculateRoundCapService";
 import { execute as meshGenerateCalculateSquareCapService } from "../service/MeshGenerateCalculateSquareCapService";
 import { execute as meshGenerateCalculateMiterJoinUseCase } from "../usecase/MeshGenerateCalculateMiterJoinUseCase";
+import { execute as meshGenerateCalculateCurveJoinService } from "../service/MeshGenerateCalculateCurveJoinService";
 import { $context } from "../../WebGLUtil";
 
 /**
@@ -20,6 +21,66 @@ const $startPoint: IPoint = { "x": 0, "y": 0 };
 const $controlPoint: IPoint = { "x": 0, "y": 0 };
 const $endPoint: IPoint = { "x": 0, "y": 0 };
 const $prevPoint: IPoint = { "x": 0, "y": 0 };
+
+/**
+ * @description 曲線を含むつなぎ目なら、その形を外周に加えて true を返します。
+ *              Adds the join to the outline and returns true when it involves curves.
+ *
+ * @param  {IPath} vertices
+ * @param  {number} prev - つなぎ目へ入る線分の、最後から 2 番目の点 (曲線なら制御点) の位置
+ * @param  {number} index - つなぎ目の点の位置
+ * @param  {number} next - つなぎ目から出る線分の、2 番目の点 (曲線なら制御点) の位置
+ * @param  {number} r
+ * @param  {number} pixel_scale
+ * @param  {IPath[]} rectangles
+ * @return {boolean}
+ * @method
+ * @private
+ */
+const $addCurveJoin = (
+    vertices: IPath,
+    prev: number,
+    index: number,
+    next: number,
+    r: number,
+    pixel_scale: number,
+    rectangles: IPath[]
+): boolean => {
+
+    const isPrevCurve = vertices[prev + 2] as boolean;
+    const isNextCurve = vertices[next + 2] as boolean;
+
+    // 直線と曲線の bevel / round は、直線どうしと同じ方法で求める
+    if (!(isPrevCurve && isNextCurve)
+        && !($context.joints === 1 && (isPrevCurve || isNextCurve))
+    ) {
+        return false;
+    }
+
+    const x = vertices[index] as number;
+    const y = vertices[index + 1] as number;
+
+    // 制御点が端の点と重なっていれば、向きは曲線の反対の端で決まる
+    let from = prev;
+    if (isPrevCurve && vertices[from] === x && vertices[from + 1] === y) {
+        from -= 3;
+    }
+    let to = next;
+    if (isNextCurve && vertices[to] === x && vertices[to + 1] === y) {
+        to += 3;
+    }
+
+    const join = meshGenerateCalculateCurveJoinService(
+        x, y,
+        x - (vertices[from] as number), y - (vertices[from + 1] as number),
+        (vertices[to] as number) - x, (vertices[to + 1] as number) - y,
+        r, pixel_scale, $context.joints, $context.miterLimit
+    );
+    if (join) {
+        rectangles.splice(-1, 0, join);
+    }
+    return true;
+};
 
 /**
  * @description 線の外周を算出して塗りのフォーマットで返却
@@ -81,7 +142,11 @@ export const execute = (vertices: IPath, thickness: number): IPath[] =>
             );
         }
 
-        if (rectangles.length > 1) {
+        // この線分の始点 (曲線なら、間に制御点がある)
+        const start = vertices[idx - 1] as boolean ? idx - 6 : idx - 3;
+        if (rectangles.length > 1 && !$addCurveJoin(
+            vertices, start - 3, start, start + 3, thickness, pixelScale, rectangles
+        )) {
             switch ($context.joints) {
 
                 case 0: // bevel
@@ -122,7 +187,13 @@ export const execute = (vertices: IPath, thickness: number): IPath[] =>
         && Math.abs(closedStartY - closedEndY) < closedEpsilon
         && rectangles.length > 1;
 
-    if (isClosed) {
+    if (isClosed && $addCurveJoin(
+        vertices, vertices.length - 6, 0, 3, thickness, pixelScale, rectangles
+    )) {
+
+        // 曲線を含むつなぎ目は、加え終わっている
+
+    } else if (isClosed) {
 
         // 始点と終点が繋がっている時はjointsの設定を適用
         switch ($context.joints) {
