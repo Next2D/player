@@ -1,5 +1,7 @@
 import { execute } from "./BlnedDrawArraysInstancedUseCase";
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { $setFuncCode, $funcCode, $setCurrentBlendMode } from "../../Blend";
+import * as blendOperationUseCase from "../../Blend/usecase/BlendOperationUseCase";
 import * as variantsBlendInstanceShaderService from "../../Shader/Variants/Blend/service/VariantsBlendInstanceShaderService";
 
 vi.mock("../../Shader/Variants/Blend/service/VariantsBlendInstanceShaderService");
@@ -11,6 +13,7 @@ vi.mock("../../WebGLUtil.ts", async (importOriginal) => {
     const mod = await importOriginal<typeof import("../../WebGLUtil.ts")>();
     return {
         ...mod,
+        $gl: { ONE: 1, ONE_MINUS_SRC_ALPHA: 771, blendFunc: vi.fn() },
         $context: {
             globalCompositeOperation: "normal"
         }
@@ -120,5 +123,20 @@ describe("BlnedDrawArraysInstancedUseCase method test", () => {
         execute();
 
         expect(mockShaderInstancedManager.clear).not.toHaveBeenCalled();
+    });
+
+    it("消去で描いた後は、通常の合成設定に戻す", async () => {
+        const { $gl } = await import("../../WebGLUtil");
+        mockShaderInstancedManager.count = 1;
+        vi.mocked(blendOperationUseCase.execute).mockImplementationOnce(() => { $setFuncCode(603) });
+        vi.mocked($gl.blendFunc).mockClear();
+        $setCurrentBlendMode("erase");
+
+        execute();
+        $setCurrentBlendMode("normal");
+
+        expect(blendOperationUseCase.execute).toHaveBeenLastCalledWith("erase");
+        expect($funcCode).toBe(613);
+        expect($gl.blendFunc).toHaveBeenCalledWith($gl.ONE, $gl.ONE_MINUS_SRC_ALPHA);
     });
 });
