@@ -15,6 +15,7 @@ vi.mock("../../RendererUtil", () => ({
         "containerBeginAtlasNode": vi.fn(() => ({ "x": 0, "y": 0, "w": 100, "h": 80, "index": 0 })),
         "containerEndAtlasNode": vi.fn(),
         "containerDrawCachedFilter": vi.fn(),
+        "renderMaxSize": 4096,
         "removeNode": vi.fn(),
         "setTransform": vi.fn(),
         "drawDisplayObject": vi.fn(),
@@ -263,5 +264,109 @@ describe("DisplayObjectContainerRenderUseCase.js test", () => {
         // matrix/renderScale = 1/1 → setTransform(1, 0, 0, 1, 30, 40)
         expect($context.setTransform).toHaveBeenCalledWith(1, 0, 0, 1, 30, 40);
         expect(result).toBe(data.length);
+    });
+
+    // 画面外のタイムラインマスク。送り側は、隠れた子にも [placeId, clipDepth, 0] の 3 語を積む
+
+    it.each([1, 0])("cacheAsBitmap は、変換後のキャッシュが収まる大きさを渡して描く (cacheHit=%i)", async (cache_hit) =>
+    {
+        const { $context } = await import("../../RendererUtil");
+        const { $cacheStore } = await import("@next2d/cache");
+        vi.mocked($context.drawDisplayObject).mockClear();
+
+        const node = { "x": 0, "y": 0, "w": 100, "h": 80, "index": 0 };
+        if (cache_hit) {
+            vi.mocked($cacheStore.get).mockReturnValueOnce(node as any);
+        } else {
+            vi.mocked($context.containerBeginAtlasNode).mockReturnValueOnce(node as any);
+        }
+
+        // 90 度回転して 2 倍。フィルターの余白は 0
+        const data = [
+            0, 1, 100, 80, 2, cache_hit, 10, 500,
+            0, 0, 0, 0,
+            0.5, 0.5,
+            0, 1, -1, 0, 30, 40,
+            1, 1, 1, 1, 0, 0, 0, 0
+        ];
+        if (!cache_hit) {
+            data.push(0, 0, 0);
+        }
+
+        expect(execute(new Float32Array(data), 0, null)).toBe(data.length);
+        expect(vi.mocked($context.drawDisplayObject).mock.calls[0].slice(0, 5)).toEqual([node, 0, 0, 160, 200]);
+    });
+
+    it("画面外のタイムラインマスクで隠れた子の語も、残さず読む", () =>
+    {
+        const queue = new Float32Array([
+            0, 0, 0,    // blendMode, useLayer, useMask
+            3,          // 子の数
+            1, 2, 0,    // 画面外のマスク (clipDepth=2)
+            2, 0, 0,    // マスクで隠れた子
+            3, 0, 0     // マスクの範囲外の、描かない子
+        ]);
+
+        expect(execute(queue, 0, null)).toBe(queue.length);
+    });
+
+    it("始めていないマスクは、終了しない", async () =>
+    {
+        const { $context } = await import("../../RendererUtil");
+        vi.mocked($context.beginMask).mockClear();
+        vi.mocked($context.leaveMask).mockClear();
+
+        execute(new Float32Array([
+            0, 0, 0,    // blendMode, useLayer, useMask
+            1,          // 子の数
+            1, 2, 0     // 画面外のマスク (最後の子まで続く)
+        ]), 0, null);
+
+        expect($context.beginMask).not.toHaveBeenCalled();
+        expect($context.leaveMask).not.toHaveBeenCalled();
+    });
+
+    it("入れ物のマスクとタイムラインのマスクが最後まで重なっていれば、両方を終える", async () =>
+    {
+        const { $context } = await import("../../RendererUtil");
+        vi.mocked($context.beginMask).mockClear();
+        vi.mocked($context.leaveMask).mockClear();
+
+        const queue = new Float32Array([
+            0, 0,                   // blendMode, useLayer
+            1, 0, 0, 10, 10, 1,     // 入れ物のマスク (範囲, 種別 shape)
+            1,                      // 子の数
+            1, 2, 1, 0, 0, 10, 10, 1 // タイムラインのマスク (最後の子まで続く)
+        ]);
+        expect(execute(queue, 0, null)).toBe(queue.length);
+        expect($context.beginMask).toHaveBeenCalledTimes(2);
+        expect($context.leaveMask).toHaveBeenCalledTimes(2);
+    });
+
+    it("cacheAsBitmap の領域を確保できなくても、中身を最後まで読み、捨てる描画先で描いて続ける", async () =>
+    {
+        const { $context } = await import("../../RendererUtil");
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        vi.mocked($context.containerBeginAtlasNode).mockImplementationOnce(() => { throw new RangeError("too large") });
+        vi.mocked($context.containerBeginLayer).mockClear();
+        vi.mocked($context.containerEndLayer).mockClear();
+        vi.mocked($context.containerEndAtlasNode).mockClear();
+        vi.mocked($context.drawDisplayObject).mockClear();
+
+        const queue = new Float32Array([
+            0, 1, 9000, 100, 2,             // blendMode, useLayer, 大きさ, cacheAsBitmap
+            0, 5, 6,                        // cacheHit, uniqueKey, filterKey
+            0, 0, 9000, 100, 1, 1,          // 範囲, renderScale
+            1, 0, 0, 1, 0, 0,               // matrix
+            1, 1, 1, 1, 0, 0, 0, 0,         // colorTransform
+            0,                              // フィルターの長さ
+            0, 1, 1, 0, 0                   // マスク無し, 子 1 つ (描かない)
+        ]);
+        expect(execute(queue, 0, null)).toBe(queue.length);
+        expect($context.containerBeginLayer).toHaveBeenCalledTimes(1);
+        expect($context.containerEndLayer).toHaveBeenCalledTimes(1);
+        expect($context.containerEndAtlasNode).not.toHaveBeenCalled();
+        expect($context.drawDisplayObject).not.toHaveBeenCalled();
+        error.mockRestore();
     });
 });

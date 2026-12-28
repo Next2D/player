@@ -3552,6 +3552,78 @@ export class Context
     }
 
     /**
+     * @description 描画の途中で例外が出たあと、次のフレームを正しく描けるように状態を戻す。
+     *              途中のレイヤーとマスクを捨て、それまでの命令は送信する（描き終えたキャッシュを失わないため）。
+     *              Puts the state back after an error in the middle of drawing, so that the next frame draws correctly.
+     *              Layers and masks left halfway are dropped, and the commands so far are submitted so that
+     *              caches already drawn are not lost.
+     *
+     * @param  {boolean} present 途中まで描いた画面を出すか / whether to show what was drawn so far
+     * @return {void}
+     */
+    recoverFrame (present: boolean): void
+    {
+        // 溜めていた描画とパス
+        this.clearArraysInstanced();
+        getComplexBlendQueue().length = 0;
+        $terminateGrid();
+        this.beginPath();
+        this.$stack.length = 0;
+        this.currentRenderTarget = null;
+        this.currentNodeScissor  = null;
+        this.inMaskMode          = false;
+
+        // 確保したまま使われなかったノードを返す
+        while (this._pendingAtlasNodes.length) {
+            this.removeNode(this._pendingAtlasNodes.pop() as Node);
+        }
+
+        try {
+
+            if (this.renderPassEncoder) {
+                this.renderPassEncoder.end();
+                this.renderPassEncoder = null;
+            }
+            this.renderPassIsInstanced = false;
+
+            // 途中のレイヤーを解放して、メインに戻す
+            while (this.$containerLayerStack.length) {
+                this.frameBufferManager.releaseTemporaryAttachment(this.$mainAttachmentObject as IAttachmentObject);
+                this.$mainAttachmentObject = this.$containerLayerStack.pop() as IAttachmentObject;
+            }
+            this.containerLayerContentSizes.length = 0;
+
+            // マスク
+            $resetMaskState();
+            if (this.$mainAttachmentObject) {
+                this.$mainAttachmentObject.mask      = false;
+                this.$mainAttachmentObject.clipLevel = 0;
+                this.$mainAttachmentObject.needsStencilClear = false;
+                this.$mainAttachmentObject.pendingStencilClearLevel = undefined;
+                this.bind(this.$mainAttachmentObject);
+            }
+
+            if (present) {
+                this.transferMainCanvas();
+            } else {
+                this.endFrame();
+            }
+
+        } finally {
+            // 送信まで進めなかったときも、次のフレームは新しく始める
+            // Start the next frame anew even when submitting was not reached
+            this.frameStarted             = false;
+            this.commandEncoder           = null;
+            this.renderPassEncoder        = null;
+            this.cachedFilterPass         = null;
+            this.cachedFilterPassColorView = null;
+            this.nodeRenderPassAtlasIndex = -1;
+            this.mainTexture              = null;
+            this.mainTextureView          = null;
+        }
+    }
+
+    /**
      * @description コマンドを送信（後方互換性のため残す）
      *              Submit commands (kept for backward compatibility)
      *

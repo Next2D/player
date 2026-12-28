@@ -7,7 +7,20 @@ import { execute as textFieldRenderUseCase } from "../../TextField/usecase/TextF
 import { execute as videoRenderUseCase } from "../../Video/usecase/VideoRenderUseCase";
 import { execute as displayObjectContainerClipRenderUseCase } from "./DisplayObjectContainerClipRenderUseCase";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
+import { execute as displayObjectReportErrorService } from "../../DisplayObject/service/DisplayObjectReportErrorService";
 import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
+
+/**
+ * @type {Float32Array}
+ * @const
+ */
+const $IDENTITY_MATRIX: Float32Array = new Float32Array([1, 0, 0, 1, 0, 0]);
+
+/**
+ * @type {Float32Array}
+ * @const
+ */
+const $TRANSPARENT_COLOR: Float32Array = new Float32Array([1, 1, 1, 0, 0, 0, 0, 0]);
 
 /**
  * @description cacheAsBitmapのキャッシュを、Shapeと同様にmatrix/renderScaleで描画します。
@@ -194,7 +207,19 @@ export const execute = (
     let cacheNode: Node | null = null;
     if (useCacheAsBitmap) {
         // cacheAsBitmap: temp FBO作成→子要素描画→アトラスノードへコピー
-        cacheNode = $context.containerBeginAtlasNode(layerWidth, layerHeight);
+        try {
+            cacheNode = $context.containerBeginAtlasNode(layerWidth, layerHeight);
+        } catch (error) {
+            // アトラスに入らない大きさなど。中身を捨てる描画先で子を描き、後ろの描画を続ける
+            // Too large for the atlas, for example. Draw the children into a target that is thrown away
+            // and keep drawing what follows
+            displayObjectReportErrorService(error);
+            const maxSize = $context.renderMaxSize;
+            $context.containerBeginLayer(
+                Math.max(1, Math.min(layerWidth  || 1, maxSize)),
+                Math.max(1, Math.min(layerHeight || 1, maxSize))
+            );
+        }
     } else if (useLayer) {
         $context.containerBeginLayer(layerWidth, layerHeight);
     }
@@ -369,6 +394,13 @@ export const execute = (
         $drawCacheNode(
             cacheNode, blendMode, matrix!, colorTransform!,
             cacheRenderScaleX, cacheRenderScaleY
+        );
+    } else if (useCacheAsBitmap) {
+        // アトラスに確保できなかったもの: 透明にして捨てる
+        // Nothing was allocated in the atlas: throw the result away by drawing it transparent
+        $context.containerEndLayer(
+            "normal", $IDENTITY_MATRIX, $TRANSPARENT_COLOR,
+            false, null, null, uniqueKey, filterKey
         );
     } else if (useLayer) {
         $context.containerEndLayer(

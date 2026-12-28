@@ -48,48 +48,50 @@ export const execute = async (
         (bg_color & 0xff) / 255,
         bg_alpha
     );
-    $context.fillBackgroundColor();
+    try {
 
-    while (render_queue.length > index) {
+        $context.fillBackgroundColor();
 
-        // hidden
-        if (!render_queue[index++]) {
-            continue;
+        while (render_queue.length > index) {
+
+            // hidden
+            if (!render_queue[index++]) {
+                continue;
+            }
+
+            // display object type
+            const type = render_queue[index++];
+            switch (type) {
+
+                case 0x00: // container
+                    index = displayObjectContainerRenderUseCase(render_queue, index, image_bitmaps);
+                    break;
+
+                case 0x01: // shape
+                    index = shapeRenderUseCase(render_queue, index);
+                    break;
+
+                case 0x02: // text
+                    index = textFieldRenderUseCase(render_queue, index);
+                    break;
+
+                case 0x03: // video
+                    index = videoRenderUseCase(render_queue, index, image_bitmaps);
+                    break;
+
+                default:
+                    console.error("unknown type", type);
+                    break;
+
+            }
         }
 
-        // display object type
-        const type = render_queue[index++];
-        switch (type) {
+        $context.drawArraysInstanced();
 
-            case 0x00: // container
-                index = displayObjectContainerRenderUseCase(render_queue, index, image_bitmaps);
-                break;
+        return await $context.createImageBitmap(width, height);
 
-            case 0x01: // shape
-                index = shapeRenderUseCase(render_queue, index);
-                break;
-
-            case 0x02: // text
-                index = textFieldRenderUseCase(render_queue, index);
-                break;
-
-            case 0x03: // video
-                index = videoRenderUseCase(render_queue, index, image_bitmaps);
-                break;
-
-            default:
-                console.error("unknown type", type);
-                break;
-
-        }
+    } finally {
+        // reset background color (失敗しても、画面の背景色は元に戻す)
+        $context.updateBackgroundColor(red, green, blue, alpha);
     }
-
-    $context.drawArraysInstanced();
-
-    const imageBitmap = await $context.createImageBitmap(width, height);
-
-    // reset background color
-    $context.updateBackgroundColor(red, green, blue, alpha);
-
-    return imageBitmap;
 };

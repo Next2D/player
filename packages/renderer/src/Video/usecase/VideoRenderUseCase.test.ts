@@ -179,6 +179,8 @@ describe("VideoRenderUseCase.js test", () => {
         data.push(99);
         // hasCache = 1
         data.push(1);
+        // blendMode, useFilter (描かなくても読み進める)
+        data.push(0, 0);
 
         const renderQueue = new Float32Array(data);
         const result = execute(renderQueue, 0, null);

@@ -7,6 +7,8 @@ import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObj
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as textFieldDrawOffscreenCanvasUseCase } from "./TextFieldDrawOffscreenCanvasUseCase";
+import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
 import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
@@ -70,7 +72,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     // 文字列化はフィルター使用時のみ行う
     const filterKeyNumber = render_queue[index++];
 
-    let node: Node;
+    let node: Node | null;
     const hasCache = render_queue[index++];
     if (!hasCache) {
 
@@ -79,8 +81,11 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
         const hasNode = Boolean(render_queue[index++]);
 
-        if (hasNode) {
-            node = $cacheStore.get(uniqueKey, cacheKey) as Node;
+        // 前に確保できなかったなど、Worker にノードが無いこともあるので、有無は実物で決める
+        // The worker may have no node (an earlier allocation failed), so check the node itself
+        const cachedNode = hasNode ? $cacheStore.get(uniqueKey, cacheKey) as Node | null : null;
+        if (cachedNode) {
+            node = cachedNode;
             // 描き直す前に、ノードがあるページを選ぶ。別のページが選ばれたままだと、
             // そのページの同じ座標に描いてしまう
             // Select the page of the node before redrawing into it; otherwise the text
@@ -98,7 +103,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
                 if (oldNode) {
                     $context.removeNode(oldNode);
                 }
-                node = $context.createNode(width, height);
+                node = displayObjectCreateNodeService(width, height);
             }
             $cacheStore.set(uniqueKey, cacheKey, node);
         }
@@ -160,6 +165,10 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             "defaultSize": render_queue[index++]
         };
 
+        if (!node) {
+            return displayObjectSkipBlendAndFilterService(render_queue, index);
+        }
+
         const canvas = textFieldDrawOffscreenCanvasUseCase(
             decodeTextData($textDecoder.decode(buffer)),
             textSetting,
@@ -198,7 +207,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     } else {
         node = $cacheStore.get(uniqueKey, cacheKey) as Node;
         if (!node) {
-            return index;
+            return displayObjectSkipBlendAndFilterService(render_queue, index);
         }
     }
 

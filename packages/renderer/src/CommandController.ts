@@ -7,6 +7,7 @@ import { execute as commandCaptureUseCase } from "./Command/usecase/CommandCaptu
 import { $cacheStore } from "@next2d/cache";
 import { $context } from "./RendererUtil";
 import { RenderFrameLimiter } from "./RenderFrameLimiter";
+import { execute as displayObjectReportErrorService } from "./DisplayObject/service/DisplayObjectReportErrorService";
 
 /**
  * @class
@@ -36,6 +37,16 @@ export class CommandController
     public queue: IMessage[];
 
     /**
+     * @description 直前の描画に失敗し、送り直しを頼んだあとか
+     *              Whether the last rendering failed and a resend has been requested
+     *
+     * @type {boolean}
+     * @default false
+     * @private
+     */
+    private renderFailed: boolean;
+
+    /**
      * @constructor
      * @public
      */
@@ -43,6 +54,7 @@ export class CommandController
     {
         this.state = "deactivate";
         this.queue = [];
+        this.renderFailed = false;
     }
 
     /**
@@ -66,16 +78,28 @@ export class CommandController
             switch (object.command) {
 
                 case "render":
-                    commandRenderUseCase(
-                        object.buffer.subarray(0, object.length),
-                        object.imageBitmaps as ImageBitmap[] | null
-                    );
+                    try {
+                        commandRenderUseCase(
+                            object.buffer.subarray(0, object.length),
+                            object.imageBitmaps as ImageBitmap[] | null
+                        );
+                        this.renderFailed = false;
+                    } catch (error) {
+                        this.recover(error, true);
+                        this.requestResend();
+                    }
 
                     // 描画完了したらメインスレッドにbufferを返却する
                     if ("getRenderCompletion" in $context) {
-                        const capacity = this.frameLimiter.track($context.getRenderCompletion());
-                        if (capacity) {
-                            await capacity;
+                        try {
+                            const capacity = this.frameLimiter.track($context.getRenderCompletion());
+                            if (capacity) {
+                                await capacity;
+                            }
+                        } catch (error) {
+                            // 完了を待てなくても、バッファは必ず返す (返さないとメインが送るのをやめる)
+                            // Always return the buffer even if waiting fails, or the main thread stops sending
+                            displayObjectReportErrorService(error);
                         }
                     }
                     globalThis.postMessage({
@@ -86,11 +110,15 @@ export class CommandController
                     break;
 
                 case "resize":
-                    commandResizeService(
-                        object.buffer[0] as number,
-                        object.buffer[1] as number,
-                        Boolean(object.buffer[2])
-                    );
+                    try {
+                        commandResizeService(
+                            object.buffer[0] as number,
+                            object.buffer[1] as number,
+                            Boolean(object.buffer[2])
+                        );
+                    } catch (error) {
+                        this.recover(error, false);
+                    }
                     break;
 
                 case "initialize":
@@ -121,7 +149,11 @@ export class CommandController
                     break;
 
                 case "removeCache":
-                    commandRemoveCacheService(object.buffer);
+                    try {
+                        commandRemoveCacheService(object.buffer);
+                    } catch (error) {
+                        this.recover(error, false);
+                    }
                     break;
 
                 case "cacheClear":
@@ -130,14 +162,22 @@ export class CommandController
 
                 case "capture":
                     {
-                        const imageBitmap = await commandCaptureUseCase(
-                            object.buffer.subarray(0, object.length),
-                            object.width as number,
-                            object.height as number,
-                            object.bgColor as number,
-                            object.bgAlpha as number,
-                            object.imageBitmaps as ImageBitmap[] | null
-                        );
+                        let imageBitmap: ImageBitmap | null = null;
+                        try {
+                            imageBitmap = await commandCaptureUseCase(
+                                object.buffer.subarray(0, object.length),
+                                object.width as number,
+                                object.height as number,
+                                object.bgColor as number,
+                                object.bgAlpha as number,
+                                object.imageBitmaps as ImageBitmap[] | null
+                            );
+                        } catch (error) {
+                            // 画像は作れなかった。待っているメインスレッドには null で返す
+                            // No image was made; answer the waiting main thread with null
+                            this.recover(error, false);
+                            this.requestResend();
+                        }
 
                         // 描画完了したらメインスレッドにbufferを返却する
                         globalThis.postMessage({
@@ -145,7 +185,7 @@ export class CommandController
                             "buffer": object.buffer,
                             "imageBitmap": imageBitmap
                         // @ts-ignore
-                        }, [object.buffer.buffer, imageBitmap]);
+                        }, imageBitmap ? [object.buffer.buffer, imageBitmap] : [object.buffer.buffer]);
                     }
                     break;
 
@@ -156,5 +196,49 @@ export class CommandController
         }
 
         this.state = "deactivate";
+    }
+
+    /**
+     * @description 失敗した描画に含まれていた画像などは受け取れていないので、メインに送り直しを頼む。
+     *              失敗が続く間は頼まない（毎フレームすべてを送り直すことになるため）。
+     *              Images in the failed command were not received, so ask the main thread to send them again.
+     *              Not asked again while failures continue, since everything would be resent on every frame.
+     *
+     * @return {void}
+     * @method
+     * @private
+     */
+    private requestResend (): void
+    {
+        if (this.renderFailed) {
+            return ;
+        }
+        this.renderFailed = true;
+        globalThis.postMessage({
+            "message": "rendererFailure",
+            "reason": "render"
+        });
+    }
+
+    /**
+     * @description 描画の途中で例外が出たあと、次の命令から正しく描けるように描画の状態を戻す。
+     *              ここで止まると、命令を受け付けなくなり、画面が二度と更新されなくなる。
+     *              Puts the drawing state back after an error in the middle of drawing, so that the next command
+     *              draws correctly. Stopping here would leave commands unanswered and the screen frozen for good.
+     *
+     * @param  {unknown} error
+     * @param  {boolean} present 途中まで描いた画面を出すか / whether to show what was drawn so far
+     * @return {void}
+     * @method
+     * @private
+     */
+    private recover (error: unknown, present: boolean): void
+    {
+        displayObjectReportErrorService(error);
+        try {
+            $context.recoverFrame(present);
+        } catch (recover_error) {
+            displayObjectReportErrorService(recover_error);
+        }
     }
 }

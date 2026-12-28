@@ -156,11 +156,12 @@ describe("TextFieldRenderUseCase.js test", () => {
         data.push(99);
         // hasCache = 1
         data.push(1);
+        // blendMode, useFilter (描かなくても読み進める。残すと後ろのデータがずれる)
+        data.push(0, 0);
 
         const renderQueue = new Float32Array(data);
         const result = execute(renderQueue, 0);
 
-        // Should return early at hasCache position + 1
         expect(result).toBe(data.length);
     });
 });
