@@ -601,7 +601,7 @@ export const execute = <P extends DisplayObjectContainer>(
                     // ブレンドモードのみのLayerモード
                     const layerBounds = displayObjectContainerCalcBoundsMatrixUseCase(
                         display_object_container,
-                        matrix
+                        matrix, true
                     );
 
                     if ($isEmptyLayer(layerBounds)) {
@@ -658,7 +658,7 @@ export const execute = <P extends DisplayObjectContainer>(
             } else {
                 const layerBounds = displayObjectContainerCalcBoundsMatrixUseCase(
                     display_object_container,
-                    matrix
+                    matrix, true
                 );
 
                 if ($isEmptyLayer(layerBounds)) {

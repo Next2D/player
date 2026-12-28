@@ -17,7 +17,7 @@ import {
  */
 export const execute = (shape: Shape, matrix: Float32Array | null = null): Float32Array =>
 {
-    const bounds = shapeCalcBoundsMatrixUseCase(shape, matrix);
+    const bounds = shapeCalcBoundsMatrixUseCase(shape, matrix, true);
 
     const filters = shape.filters;
     if (filters) {

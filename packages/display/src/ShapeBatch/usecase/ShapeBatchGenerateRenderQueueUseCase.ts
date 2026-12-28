@@ -477,8 +477,13 @@ export const execute = (
         // Bounds on screen (the four transformed corners). The corner giving the minimum or maximum
         // is chosen by the sign of each coefficient, and only that corner is transformed with the
         // same expression (the same values as transforming and comparing all four corners)
-        const graphicsXMin = graphics.xMin, graphicsYMin = graphics.yMin;
-        const graphicsXMax = graphics.xMax, graphicsYMax = graphics.yMax;
+        // 線が図形の範囲からはみ出すときは、広げた範囲で描く
+        // Use the expanded bounds when strokes extend outside the shape's own bounds
+        const renderBounds = graphics.$hasStroke && !bitmap ? graphics.$renderBounds : null;
+        const graphicsXMin = renderBounds ? renderBounds[0] : graphics.xMin;
+        const graphicsYMin = renderBounds ? renderBounds[1] : graphics.yMin;
+        const graphicsXMax = renderBounds ? renderBounds[2] : graphics.xMax;
+        const graphicsYMax = renderBounds ? renderBounds[3] : graphics.yMax;
         const xMin = a * (a < 0 ? graphicsXMax : graphicsXMin) + c * (c < 0 ? graphicsYMax : graphicsYMin) + tx;
         const xMax = a * (a < 0 ? graphicsXMin : graphicsXMax) + c * (c < 0 ? graphicsYMin : graphicsYMax) + tx;
         const yMin = b * (b < 0 ? graphicsXMax : graphicsXMin) + d * (d < 0 ? graphicsYMax : graphicsYMin) + ty;

@@ -83,7 +83,7 @@ export const execute = <P extends DisplayObjectContainer> (
 
             case child.isShapeBatch:
                 if (shapeBatchHasBoundsService(child as ShapeBatch)) {
-                    bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
+                    bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix, true, true);
                 }
                 break;
 
