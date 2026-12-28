@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Stroke Render Bounds</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // ?type=  線の形 / ?place=  置き方
+    // ?wide=1 透明な四角で範囲を十分に広げる (切り落とされない、正しい絵)
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite, ShapeBatch } = next2d.display;
+        const { Matrix } = next2d.geom;
+        const { BlurFilter } = next2d.filters;
+        const params = new URLSearchParams(location.search);
+        const type   = params.get("type");
+        const place  = params.get("place") || "plain";
+
+        const shape = new Shape();
+        const graphics = shape.graphics;
+        if (params.get("wide")) {
+            graphics.beginFill(0xffffff, 0).drawRect(0, 0, 480, 320).endFill();
+        }
+
+        const width = 40;
+        switch (type) {
+
+            case "miter":
+                graphics.lineStyle(width, 0x000000, 1, "none", "miter", 10);
+                graphics.moveTo(160, 240).lineTo(240, 120).lineTo(320, 240);
+                break;
+
+            case "round":
+                graphics.lineStyle(width, 0x000000, 1, "none", "round");
+                graphics.moveTo(160, 240).lineTo(240, 120).lineTo(320, 240);
+                break;
+
+            case "closed":
+                graphics.lineStyle(width, 0x000000, 1, "none", "miter", 10);
+                graphics.moveTo(240, 110).lineTo(320, 230).lineTo(160, 230).lineTo(240, 110);
+                break;
+
+            case "curve":
+                graphics.lineStyle(width, 0x000000, 1, "none", "round");
+                graphics.moveTo(160, 100).curveTo(300, 100, 300, 240);
+                break;
+
+            case "curve-cap":
+                graphics.lineStyle(width, 0x000000, 1, "round", "round");
+                graphics.moveTo(160, 100).curveTo(300, 100, 300, 240);
+                break;
+
+            case "cubic":
+                graphics.lineStyle(width, 0x000000, 1, "square", "round");
+                graphics.moveTo(160, 100).cubicCurveTo(260, 100, 300, 140, 300, 240);
+                break;
+
+            case "gradient":
+                graphics.lineStyle(width, 0x000000, 1, "none", "miter", 10);
+                graphics.lineGradientStyle("linear", [0x000000, 0x000000], [1, 1], [0, 255]);
+                graphics.moveTo(160, 240).lineTo(240, 120).lineTo(320, 240);
+                break;
+
+        }
+        graphics.endLine();
+
+        switch (place) {
+
+            case "plain":
+                root.addChild(shape);
+                break;
+
+            case "scale":
+                shape.scaleX = shape.scaleY = 1.25;
+                shape.x = -60;
+                shape.y = -50;
+                root.addChild(shape);
+                break;
+
+            case "rotate":
+                shape.rotation = 30;
+                shape.x = 112;
+                shape.y = -96;
+                root.addChild(shape);
+                break;
+
+            case "cache":
+                shape.cacheAsBitmap = new Matrix();
+                root.addChild(shape);
+                break;
+
+            case "filter":
+                shape.filters = [new BlurFilter(4, 4, 1)];
+                root.addChild(shape);
+                break;
+
+            case "layer-filter":
+            case "layer-blend":
+            case "layer-cache":
+                {
+                    const sprite = root.addChild(new Sprite());
+                    sprite.addChild(shape);
+                    if (place === "layer-filter") {
+                        sprite.filters = [new BlurFilter(4, 4, 1)];
+                    } else if (place === "layer-blend") {
+                        sprite.blendMode = "multiply";
+                    } else {
+                        sprite.cacheAsBitmap = new Matrix();
+                    }
+                }
+                break;
+
+            case "batch":
+            case "batch-layer":
+                {
+                    const batch  = new ShapeBatch();
+                    const source = batch.addSource(graphics);
+                    batch.addInstance(source);
+                    if (place === "batch") {
+                        root.addChild(batch);
+                    } else {
+                        const sprite = root.addChild(new Sprite());
+                        sprite.addChild(batch);
+                        sprite.filters = [new BlurFilter(4, 4, 1)];
+                    }
+                }
+                break;
+
+        }
+
+        window.__SHAPE_SIZE__ = [shape.width, shape.height];
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

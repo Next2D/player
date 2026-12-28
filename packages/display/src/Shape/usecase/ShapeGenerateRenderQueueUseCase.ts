@@ -7,6 +7,8 @@ import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
 import { stage } from "../../Stage";
+import { execute as shapeGetRenderBoundsService } from "../service/ShapeGetRenderBoundsService";
+import { execute as shapeIsGridEnabledService } from "../service/ShapeIsGridEnabledService";
 import { execute as shapeRenderRecordIsSameInputService } from "../service/ShapeRenderRecordIsSameInputService";
 import { execute as shapeRenderRecordStoreInputService } from "../service/ShapeRenderRecordStoreInputService";
 import { execute as shapeRenderRecordStoreService } from "../service/ShapeRenderRecordStoreService";
@@ -152,9 +154,21 @@ export const execute = (
         }
     }
 
+    const isGridEnabled = shapeIsGridEnabledService(shape, rawMatrix);
+
+    // 線が図形の範囲からはみ出すときは、広げた範囲で描く (width などの値は変えない)
+    // Use the expanded bounds when strokes extend outside the shape's own bounds (width and so on stay the same)
+    const renderBounds = graphics.$hasStroke
+        ? shapeGetRenderBoundsService(shape, isGridEnabled)
+        : null;
+    const graphicsXMin = renderBounds ? renderBounds[0] : graphics.xMin;
+    const graphicsYMin = renderBounds ? renderBounds[1] : graphics.yMin;
+    const graphicsXMax = renderBounds ? renderBounds[2] : graphics.xMax;
+    const graphicsYMax = renderBounds ? renderBounds[3] : graphics.yMax;
+
     const bounds = displayObjectCalcBoundsMatrixService(
-        graphics.xMin, graphics.yMin,
-        graphics.xMax, graphics.yMax,
+        graphicsXMin, graphicsYMin,
+        graphicsXMax, graphicsYMax,
         boundsMatrix, $shapeBounds
     );
     if (boundsMatrix !== tMatrix) {
@@ -204,10 +218,6 @@ export const execute = (
         renderQueue.push1(0);
         return;
     }
-
-    const isGridEnabled: boolean = rawMatrix && shape.scale9Grid
-        ? Math.abs(rawMatrix[1]) < 0.001 && Math.abs(rawMatrix[2]) < 0.0001
-        : false;
 
     // キャッシュの ID は表から受け取る。ハッシュをそのまま使うと、中身の違う画像や図形が
     // 同じ値になったときに、別のもののキャッシュで描かれてしまう
@@ -303,10 +313,6 @@ export const execute = (
     const greenOffset = tColorTransform[5];
     const blueOffset = tColorTransform[6];
     const alphaOffset = tColorTransform[7];
-    const graphicsXMin = graphics.xMin;
-    const graphicsYMin = graphics.yMin;
-    const graphicsXMax = graphics.xMax;
-    const graphicsYMax = graphics.yMax;
     const bitmapMode = shape.isBitmap ? 1 : cacheMatrix ? 2 : 0;
     const uniqueKey = +shape.uniqueKey;
     const instanceId = shape.instanceId;

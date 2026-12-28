@@ -22,6 +22,8 @@ import { execute as graphicsInvalidateOwnerCacheUseCase } from "./GraphicsInvali
  */
 export const execute = (graphics: Graphics): void =>
 {
+    graphics.$strokeChanged = true;
+
     if (graphics.isConfirmed) {
         graphics.isConfirmed    = false;
         graphics.$notifiedFrame = $changeFrame.value;

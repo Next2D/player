@@ -29,8 +29,6 @@
             graphics.lineTo(340, 160);
             graphics.lineTo(240, 160);
         } else {
-            // 図形の描画範囲は、つなぎ目のはみ出しを含まない。切り落とされないように、下地で範囲を広げる
-            graphics.beginFill(0xffffff).drawRect(0, 0, 480, 320).endFill();
             graphics.lineStyle(100, 0x000000, 1, "none", "round");
             graphics.moveTo(100, 158);
             graphics.lineTo(340, 160);

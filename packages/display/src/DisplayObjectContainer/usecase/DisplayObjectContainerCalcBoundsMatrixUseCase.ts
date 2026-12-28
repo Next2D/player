@@ -23,13 +23,17 @@ import {
  *              Calculate the bounding box of the DisplayObjectContainer
  *
  * @param  {DisplayObjectContainer} display_object_container
+ * @param  {Float32Array | null} [matrix=null]
+ * @param  {boolean} [is_render=false] true なら、線のはみ出しを含む描画用の範囲を使う
+ *                                     / true uses the render bounds, including what strokes add outside
  * @return {Float32Array}
  * @method
  * @protected
  */
 export const execute = <C extends DisplayObjectContainer>(
     display_object_container: C,
-    matrix: Float32Array | null = null
+    matrix: Float32Array | null = null,
+    is_render: boolean = false
 ): Float32Array => {
 
     const children = display_object_container.children;
@@ -79,9 +83,9 @@ export const execute = <C extends DisplayObjectContainer>(
 
         let bounds: Float32Array;
         if (child.isShape) {
-            bounds = shapeCalcBoundsMatrixUseCase(child as Shape, tMatrix);
+            bounds = shapeCalcBoundsMatrixUseCase(child as Shape, tMatrix, is_render);
         } else if (child.isContainerEnabled) {
-            bounds = execute(child as DisplayObjectContainer, tMatrix);
+            bounds = execute(child as DisplayObjectContainer, tMatrix, is_render);
         } else if (child.isText) {
             bounds = textFieldCalcBoundsMatrixUseCase(child as TextField, tMatrix);
         } else if (child.isVideo) {
@@ -90,7 +94,7 @@ export const execute = <C extends DisplayObjectContainer>(
             if (!shapeBatchHasBoundsService(child as ShapeBatch)) {
                 continue;
             }
-            bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
+            bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix, true, is_render);
         } else {
             continue;
         }
