@@ -265,6 +265,36 @@ export class Graphics
     private _$lines: any[] | null;
 
     /**
+     * @description 塗りのパスに最後に積んだ MOVE_TO の位置。無ければ -1
+     *              Index of the last MOVE_TO pushed to the fill path, or -1
+     *
+     * @type {number}
+     * @default -1
+     * @private
+     */
+    private _$fillMoveIndex: number;
+
+    /**
+     * @description 線のパスに最後に積んだ MOVE_TO の位置。無ければ -1
+     *              Index of the last MOVE_TO pushed to the line path, or -1
+     *
+     * @type {number}
+     * @default -1
+     * @private
+     */
+    private _$lineMoveIndex: number;
+
+    /**
+     * @description 最初の描画の途中で、持ち主に変更を最後に伝えた回
+     *              The pass in which the owner was last told of a change while not confirmed yet
+     *
+     * @type {number}
+     * @default -1
+     * @protected
+     */
+    public $notifiedFrame: number;
+
+    /**
      * @constructor
      * @public
      */
@@ -283,9 +313,11 @@ export class Graphics
         this._$positionY   = 0;
         this._$maxAlpha    = 0;
         this._$isBeginning = false;
+        this.$notifiedFrame = -1;
 
         // fill
         this._$fills          = null;
+        this._$fillMoveIndex  = -1;
         this._$hasFillEnabled = false;
         this._$fillType       = 0;
         this._$fillGradient   = null;
@@ -296,6 +328,7 @@ export class Graphics
         this._$caps           = "none";
         this._$lineWidth      = 1;
         this._$lines          = null;
+        this._$lineMoveIndex  = -1;
         this._$hasLineEnabled = false;
         this._$lineType       = 0;
         this._$lineGradient   = null;
@@ -739,6 +772,8 @@ export class Graphics
         this.$recodes = null;
         this._$fills   = null;
         this._$lines   = null;
+        this._$fillMoveIndex = -1;
+        this._$lineMoveIndex = -1;
 
         this.isConfirmed = false;
 
@@ -819,9 +854,11 @@ export class Graphics
         // path params
         if (graphics._$fills) {
             this._$fills = graphics._$fills.slice(0);
+            this._$fillMoveIndex = graphics._$fillMoveIndex;
         }
         if (graphics._$lines) {
             this._$lines = graphics._$lines.slice(0);
+            this._$lineMoveIndex = graphics._$lineMoveIndex;
         }
         if (graphics.$recodes) {
             this.$recodes = graphics.$recodes.slice(0);
@@ -1045,6 +1082,7 @@ export class Graphics
         );
 
         // marge path
+        graphicsMarkChangedUseCase(this);
         graphicsMargePathService(
             this,
             this._$hasFillEnabled, this._$hasLineEnabled,
@@ -1149,6 +1187,7 @@ export class Graphics
 
         $poolArray(this._$fills);
         this._$fills = null;
+        this._$fillMoveIndex = -1;
 
         // fill
         switch (this._$fillType) {
@@ -1291,6 +1330,7 @@ export class Graphics
             this._$positionX,
             this._$positionY
         );
+        this._$lineMoveIndex = this._$lines.length - 3;
     }
 
     /**
@@ -1311,6 +1351,7 @@ export class Graphics
         if (!this._$hasLineSegment()) {
             $poolArray(this._$lines);
             this._$lines = null;
+            this._$lineMoveIndex = -1;
             return ;
         }
 
@@ -1323,6 +1364,7 @@ export class Graphics
         // clear
         $poolArray(this._$lines);
         this._$lines = null;
+        this._$lineMoveIndex = -1;
 
         // fill
         switch (this._$lineType) {
@@ -1512,6 +1554,7 @@ export class Graphics
                 this._$positionX,
                 this._$positionY
             );
+            this._$lineMoveIndex = this._$lines.length - 3;
         } else {
             this._$lines.push(Graphics.BEGIN_PATH);
         }
@@ -1648,33 +1691,32 @@ export class Graphics
             }
         }
 
-        let duplication = false;
-        if (this._$hasFillEnabled && this._$fills) {
-            const isMove = this._$fills[this._$fills.length - 3] === Graphics.MOVE_TO;
-            if (isMove) {
-                duplication = true;
-                this._$fills[this._$fills.length - 2] = x;
-                this._$fills[this._$fills.length - 1] = y;
+        // 移動が続いたときは、最後の移動だけを残す。塗りと線は別々のパスなので、別々に判定する
+        // (まとめて判定すると、片方だけが移動で終わっているときに、もう片方の始点が欠ける)
+        // Keep only the last of consecutive moves. The fill and the line are separate paths, so each is
+        // checked on its own; a shared check drops the start point of one when only the other ends in a move
+        graphicsMarkChangedUseCase(this);
+        const fills = this._$fills;
+        if (this._$hasFillEnabled && fills) {
+            const index = fills.length - 3;
+            if (index > 0 && this._$fillMoveIndex === index) {
+                fills[index + 1] = x;
+                fills[index + 2] = y;
+            } else {
+                this._$fillMoveIndex = fills.length;
+                fills.push($MOVE_TO, x, y);
             }
         }
 
-        if (this._$hasLineEnabled && this._$lines) {
-            const isMove = this._$lines[this._$lines.length - 3] === Graphics.MOVE_TO;
-            if (isMove) {
-                duplication = true;
-                this._$lines[this._$lines.length - 2] = x;
-                this._$lines[this._$lines.length - 1] = y;
-            }
-        }
-
-        // marge path
-        if (!duplication) {
-            graphicsMarkChangedUseCase(this);
-            if (this._$hasFillEnabled && this._$fills) {
-                this._$fills.push($MOVE_TO, x, y);
-            }
-            if (this._$hasLineEnabled && this._$lines) {
-                this._$lines.push($MOVE_TO, x, y);
+        const lines = this._$lines;
+        if (this._$hasLineEnabled && lines) {
+            const index = lines.length - 3;
+            if (index > 0 && this._$lineMoveIndex === index) {
+                lines[index + 1] = x;
+                lines[index + 2] = y;
+            } else {
+                this._$lineMoveIndex = lines.length;
+                lines.push($MOVE_TO, x, y);
             }
         }
 

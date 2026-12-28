@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Video Playback</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 約 1 秒の動画だけを置く。?loop=1 で繰り返す
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(400, 300, 60);
+        const { VideoEvent } = next2d.events;
+        const video = new next2d.media.Video();
+        video.loop = new URLSearchParams(location.search).get("loop") === "1";
+        window.counts = { "play": 0, "ended": 0 };
+        video.addEventListener(VideoEvent.PLAY, () => { ++window.counts.play });
+        video.addEventListener(VideoEvent.ENDED, () => { ++window.counts.ended });
+        video.src = "/e2e/fixtures/videos/movie.mp4";
+        root.addChild(video);
+        window.video = video;
+    });
+</script>
+</body>
+</html>

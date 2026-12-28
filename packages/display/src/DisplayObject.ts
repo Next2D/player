@@ -273,6 +273,16 @@ export class DisplayObject extends EventDispatcher
     public $changedFrame: number;
 
     /**
+     * @description Matrix か ColorTransform を外から渡されたか。渡した側が値を直接書き換えることがある。
+     *              Whether a Matrix or ColorTransform was given from outside. The giver may write to it directly.
+     *
+     * @type {boolean}
+     * @default false
+     * @protected
+     */
+    public $transformAssigned: boolean;
+
+    /**
      * @description DisplayObjectの追加イベントが発火したかを示します。
      *              Indicates whether the DisplayObject addition event has been fired.
      *
@@ -524,6 +534,7 @@ export class DisplayObject extends EventDispatcher
         this.isMask        = false;
         this.changed       = true;
         this.$changedFrame = -1;
+        this.$transformAssigned = false;
         this.$added        = false;
         this.$addedToStage = false;
 
@@ -678,6 +689,7 @@ export class DisplayObject extends EventDispatcher
     set colorTransform (color_transform: ColorTransform)
     {
         this.$colorTransform = color_transform;
+        this.$transformAssigned = true;
         // 描画命令の使い回しが、変わったことに気づけるように印を付ける
         // Mark the change so that reused render records notice it
         displayObjectApplyChangesService(this);
@@ -697,6 +709,7 @@ export class DisplayObject extends EventDispatcher
     set matrix (matrix: Matrix)
     {
         this.$matrix = matrix;
+        this.$transformAssigned = true;
         // 描画命令の使い回しが、変わったことに気づけるように印を付ける
         // Mark the change so that reused render records notice it
         displayObjectApplyChangesService(this);

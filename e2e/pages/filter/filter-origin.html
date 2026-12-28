@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Filter Origin</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 原点から離れた位置に描いた図形に、フィルターを付けても位置が変わらないこと。
+    // 各マス 120x120 の中央に、60x40（回転後は 40x60）の赤が出る。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 120, 60);
+        const { Shape } = next2d.display;
+        const { BlurFilter } = next2d.filters;
+
+        const add = (index, x, y, set) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(0xC83C28).drawRect(x, y, 60, 40).endFill();
+            shape.filters = [new BlurFilter(2, 2, 1)];
+            shape.x = index * 120;
+            set(shape);
+            root.addChild(shape);
+        };
+        const background = new Shape();
+        background.graphics.beginFill(0xFFFFFF).drawRect(0, 0, 480, 120).endFill();
+        root.addChild(background);
+
+        add(0, 30, 40, () => {});
+        add(1, -30, -20, (shape) => { shape.x += 60; shape.y = 60 });
+        add(2, 15, 10, (shape) => { shape.scaleX = shape.scaleY = 2; shape.graphics.clear().beginFill(0xC83C28).drawRect(15, 20, 30, 20).endFill() });
+        add(3, 30, -20, (shape) => { shape.rotation = 90; shape.x += 60 });
+
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

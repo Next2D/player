@@ -103,6 +103,59 @@ const storeInput = (
 };
 
 /**
+ * @description 自身の Matrix / ColorTransform の値が、前の回と同じか。
+ *              外から渡されたものは、直接書き換えられても変更の通知が無い
+ *              Whether the values of its own Matrix / ColorTransform are the same as in the previous pass.
+ *              Those given from outside can be written to directly without any notice
+ *
+ * @param  {Float32Array} input
+ * @param  {ShapeBatch} shape_batch
+ * @return {boolean}
+ * @method
+ * @private
+ */
+const isSameOwnTransform = (input: Float32Array, shape_batch: ShapeBatch): boolean =>
+{
+    if (shape_batch.$matrix) {
+        const rawData = shape_batch.$matrix.rawData;
+        for (let idx = 0; idx < 6; ++idx) {
+            if (input[17 + idx] !== Math.fround(rawData[idx])) {
+                return false;
+            }
+        }
+    }
+    if (shape_batch.$colorTransform) {
+        const rawData = shape_batch.$colorTransform.rawData;
+        for (let idx = 0; idx < 8; ++idx) {
+            if (input[23 + idx] !== Math.fround(rawData[idx])) {
+                return false;
+            }
+        }
+    }
+    return true;
+};
+
+/**
+ * @description 自身の Matrix / ColorTransform の値を覚えます
+ *              Stores the values of its own Matrix / ColorTransform
+ *
+ * @param  {Float32Array} input
+ * @param  {ShapeBatch} shape_batch
+ * @return {void}
+ * @method
+ * @private
+ */
+const storeOwnTransform = (input: Float32Array, shape_batch: ShapeBatch): void =>
+{
+    if (shape_batch.$matrix) {
+        input.set(shape_batch.$matrix.rawData, 17);
+    }
+    if (shape_batch.$colorTransform) {
+        input.set(shape_batch.$colorTransform.rawData, 23);
+    }
+};
+
+/**
  * @description 画像の元のキャッシュが、すべて残っているか
  *              Whether the caches of all sources remain
  *
@@ -304,6 +357,7 @@ export const execute = (
     const changed = shape_batch.changed;
     if (!changed && shape_batch.$renderRecordValid
         && isSameInput(input, matrix, color_transform, renderer_width, renderer_height, rendererScale)
+        && isSameOwnTransform(input, shape_batch)
         && isCacheAlive(shape_batch.$renderRecordSources)
     ) {
         const record = shape_batch.$renderRecord as Float32Array;
@@ -587,6 +641,7 @@ export const execute = (
         record.set(renderQueue.buffer.subarray(recordStart, offset));
         shape_batch.$renderRecordLength = length;
         storeInput(input, matrix, color_transform, renderer_width, renderer_height, rendererScale);
+        storeOwnTransform(input, shape_batch);
         const recordSources = shape_batch.$renderRecordSources;
         recordSources.length = 0;
         for (let idx = hitShapesStart; idx < hitShapes.length; ++idx) {

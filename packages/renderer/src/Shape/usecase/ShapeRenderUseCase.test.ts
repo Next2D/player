@@ -276,7 +276,7 @@ describe("ShapeRenderUseCase.js test", () => {
         expect($context.drawDisplayObject).toHaveBeenCalledTimes(1);
     });
 
-    it("keeps independent filter matrix and color views over the original queue", () =>
+    it("places the filter at the top-left of the shape and converts color offsets to 0-1", () =>
     {
         const first = createQueue([2, 0.5, -0.25, 3, 50, 60], 1, true);
         const second = createQueue([1, 0, 0, 1, -5, -6], 0, true);
@@ -286,15 +286,16 @@ describe("ShapeRenderUseCase.js test", () => {
         const calls = vi.mocked($context.applyFilter).mock.calls;
         expect(calls[0]).toEqual([
             mockNode, "56", true, 111, 91, true,
-            new Float32Array([2, 0.5, -0.25, 3, 50, 60]),
-            new Float32Array([0.5, 0.75, 1, 0.5, 10, 20, 30, 64]),
+            // baseBounds の左上 (-7, -11) の画面上の位置
+            new Float32Array([2, 0.5, -0.25, 3, 38.75, 23.5]),
+            new Float32Array([0.5, 0.75, 1, 0.5 + 64 / 255, 10 / 255, 20 / 255, 30 / 255, 0]),
             "normal", new Float32Array([-25, -15, 100, 90]), new Float32Array([1, 2, 1])
         ]);
-        expect(calls[0][6].buffer).toBe(first.buffer);
-        expect(calls[0][6].byteOffset).toBe(first.byteOffset + 3 * 4);
-        expect(calls[0][7].buffer).toBe(first.buffer);
+        expect(Array.from(calls[1][6])).toEqual([1, 0, 0, 1, -12, -17]);
+        expect(Array.from(first.subarray(3, 9))).toEqual([2, 0.5, -0.25, 3, 50, 60]);
+        expect(Array.from(first.subarray(9, 17))).toEqual([0.5, 0.75, 1, 0.5, 10, 20, 30, 64]);
         expect(calls[0][6]).not.toBe(calls[1][6]);
-        expect(subarray).toHaveBeenCalledTimes(4);
+        expect(subarray).toHaveBeenCalledTimes(6);
         expect($context.drawDisplayObject).not.toHaveBeenCalled();
     });
 

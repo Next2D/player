@@ -3,6 +3,10 @@ import { Context } from "./Context";
 import { Node } from "@next2d/texture-packer";
 import { getComplexBlendQueue, getInstancedShaderManager } from "./Blend/BlendInstancedManager";
 import { $cacheStore } from "@next2d/cache";
+import {
+    $isMaskTestEnabled, $getMaskStencilReference,
+    $resetMaskState, $setMaskStencilReference, $setMaskTestEnabled
+} from "./Mask";
 import type { IAttachmentObject } from "./interface/IAttachmentObject";
 import type { IBlendMode } from "./interface/IBlendMode";
 import type { FrameBufferManager } from "./FrameBufferManager";
@@ -128,6 +132,7 @@ describe("Context", () =>
     beforeEach(() =>
     {
         vi.clearAllMocks();
+        $resetMaskState();
         context = new Context(
             mockDevice as unknown as GPUDevice,
             mockCanvasContext as unknown as GPUCanvasContext,
@@ -162,6 +167,88 @@ describe("Context", () =>
         expect(mockRenderPassEncoder.draw).toHaveBeenCalledTimes(1);
         expect(mockRenderPassEncoder.setBindGroup.mock.invocationCallOrder[0])
             .toBeLessThan(mockRenderPassEncoder.draw.mock.invocationCallOrder[0]);
+    });
+
+    it("マスクの塗りは 1 つずつ別のビットに書き、終わりに自分の段のビットへまとめる", () => {
+        const view = {} as GPUTextureView;
+        const attachment = {
+            "width": 100, "height": 100, "clipLevel": 0, "mask": false, "msaa": false,
+            "texture": { view }, "stencil": { view }
+        } as unknown as IAttachmentObject;
+        context["$mainAttachmentObject"] = attachment;
+        const spies = [
+            vi.spyOn(context["frameBufferManager"], "getCurrentAttachment").mockReturnValue(attachment),
+            vi.spyOn(context, "bind").mockImplementation(() => undefined)
+        ];
+        const names: string[] = [];
+        spies.push(vi.spyOn(context["pipelineManager"], "getPipeline").mockImplementation((name) => {
+            names.push(name);
+            return {} as GPURenderPipeline;
+        }) as never);
+        const path = (x: number): void => {
+            context.beginPath(); context.moveTo(x, 0); context.lineTo(x + 10, 0);
+            context.lineTo(x + 10, 10); context.closePath();
+        };
+        const mask = (count: number): string[] => {
+            names.length = 0;
+            attachment.clipLevel = 0;
+            context.beginMask();
+            for (let idx = 0; idx < count; ++idx) {
+                path(idx * 20);
+                context.fill();
+            }
+            // 塗りの無い経路 (線) は、マスクに使わない
+            path(80);
+            context.clip();
+            context.endMask();
+            return names.slice();
+        };
+        expect(mask(2)).toEqual(["clip_write_main_1", "clip_write_main_2", "mask_union_merge_1"]);
+        expect(mask(1)).toEqual(["clip_write_main_1"]);
+        for (const spy of spies) {
+            spy.mockRestore();
+        }
+    });
+
+    it.each(["layer", "atlas"])("%s に入る間は外側のマスクを外し、出たら合成の前に戻す", (kind) => {
+        const view = {} as GPUTextureView;
+        const create = (): IAttachmentObject => ({
+            "width": 100, "height": 100, "clipLevel": 0, "mask": true, "msaa": false,
+            "texture": { view }, "stencil": { view }
+        } as unknown as IAttachmentObject);
+        context["$mainAttachmentObject"] = create();
+        const spies = [
+            vi.spyOn(context["frameBufferManager"], "createAttachment").mockImplementation(create),
+            vi.spyOn(context, "createNode").mockReturnValue({ "index": 0, "x": 0, "y": 0, "w": 100, "h": 100 } as Node),
+            vi.spyOn(context, "drawArraysInstanced").mockImplementation(() => undefined),
+            // 共有のアトラスに偽の描画先を残さない
+            vi.spyOn(context as unknown as { copyTempToAtlasNode(): void }, "copyTempToAtlasNode")
+                .mockImplementation(() => undefined)
+        ];
+        $setMaskTestEnabled(true);
+        $setMaskStencilReference(1);
+
+        const seen: boolean[] = [];
+        if (kind === "layer") {
+            context.containerBeginLayer(100, 100);
+            seen.push($isMaskTestEnabled());
+            const getMasked = vi.spyOn(context["pipelineManager"], "getMaskedPipeline");
+            context.containerEndLayer(
+                "normal", new Float32Array([1, 0, 0, 1, 0, 0]), null, false, null, null, "", ""
+            );
+            expect(getMasked).toHaveBeenCalledWith("filter_output");
+        } else {
+            context.containerBeginAtlasNode(100, 100);
+            seen.push($isMaskTestEnabled());
+            context.containerEndAtlasNode();
+        }
+
+        expect(seen).toEqual([false]);
+        expect($isMaskTestEnabled()).toBe(true);
+        expect($getMaskStencilReference()).toBe(1);
+        for (const spy of spies) {
+            spy.mockRestore();
+        }
     });
 
     it("flushes staged images before submitting frame draws", () => {
@@ -268,6 +355,29 @@ describe("Context", () =>
             cached.texture!.view = {} as GPUTextureView;
             draw();
             expect(mockDevice.createBindGroup).toHaveBeenCalledTimes(2);
+        });
+
+        it("左にはみ出したら、はみ出した分を切り落として読み、完全に外れたら描かない", () =>
+        {
+            const { internals, passes } = setup();
+            const uniforms: number[][] = [];
+            vi.spyOn(internals.bufferManager, "allocateUniformBinding").mockImplementation((data) => {
+                uniforms.push(Array.from(data));
+                return { "buffer": {} as GPUBuffer, "offset": 0, "size": 16 };
+            });
+            mockRenderPassEncoder.setViewport.mockClear();
+            draw("normal", 1, -4);
+            expect(uniforms).toEqual([[0.75, 1, 0.25, 0]]);
+            expect(mockRenderPassEncoder.setViewport).toHaveBeenLastCalledWith(0, 4, 12, 12, 0, 1);
+
+            // 色変換があるときは、まとめ描きの専用パイプラインを使わない
+            draw("normal", 0.5, -4);
+            expect(internals.pipelineManager.getPipeline).not.toHaveBeenCalledWith("cached_ct_msaa");
+
+            const count = passes.length;
+            draw("normal", 1, -16);
+            expect(passes).toHaveLength(count);
+            expect(uniforms).toHaveLength(2);
         });
 
         it("keeps CT uniforms independent and does not reuse identity bindings for CT", () =>
@@ -385,6 +495,40 @@ describe("Context", () =>
             draw();
             expect(passes).toHaveLength(2);
             expect(passes[0].end).toHaveBeenCalledOnce();
+        });
+
+        it("マスクの中では、判定付きのパイプラインとステンシル付きのパスで描く", () =>
+        {
+            const { internals, passes } = setup();
+            const masked = {} as GPURenderPipeline;
+            const getMasked = vi.spyOn(internals.pipelineManager, "getMaskedPipeline").mockReturnValue(masked);
+            const createStencil = vi.spyOn(internals.frameBufferManager, "createStencilRenderPassDescriptor");
+            mockRenderPassEncoder.setPipeline.mockClear();
+            mockRenderPassEncoder.setStencilReference.mockClear();
+            $setMaskTestEnabled(true);
+            $setMaskStencilReference(3);
+            draw("add"); draw("normal", 0.5);
+
+            expect(getMasked.mock.calls.map(([name]) => name)).toEqual([
+                "filter_output_add_msaa", "cached_ct_msaa"
+            ]);
+            expect(createStencil).toHaveBeenCalledWith(
+                context.$mainAttachmentObject!.msaaTexture!.view,
+                context.$mainAttachmentObject!.msaaStencil!.view, "load", "load", null
+            );
+            expect(passes).toHaveLength(1);
+            expect(mockRenderPassEncoder.setPipeline).toHaveBeenLastCalledWith(masked);
+            expect(mockRenderPassEncoder.setStencilReference).toHaveBeenCalledWith(3);
+        });
+
+        it("multiply は通常の合成に落とさず、背景を読むブレンドで描く", () =>
+        {
+            const { internals, cached } = setup();
+            draw("multiply");
+            const names = vi.mocked(internals.pipelineManager.getPipeline).mock.calls.map(([name]) => name);
+            expect(names).toContain("filter_complex_blend_output_msaa");
+            expect(names).not.toContain("filter_output_msaa");
+            expect(cached).toBe($cacheStore.get("cached-pass-test", "fTexture"));
         });
 
         it("ends cached output before beginning a mask", () =>

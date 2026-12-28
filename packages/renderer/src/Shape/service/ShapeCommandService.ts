@@ -282,8 +282,12 @@ export const execute = (
             case GRADIENT_STROKE:
                 {
                     if (is_clip) {
-                        index += 20;
-                        $context.fill();
+                        // 線はマスクの形に含めない (END_STROKE と同じ)。長さは色の数で変わる
+                        // Lines are not part of a mask, the same as END_STROKE. The length depends on the stops
+                        index += 5; // thickness, caps, joints, miterLimit, type
+                        const length = commands[index++];
+                        index += length * 5;
+                        index += 9; // matrix, spread, interpolation, focal
                         break;
                     }
 
@@ -323,11 +327,12 @@ export const execute = (
             case BITMAP_STROKE:
                 {
                     if (is_clip) {
+                        // 線はマスクの形に含めない (END_STROKE と同じ)
+                        // Lines are not part of a mask, the same as END_STROKE
                         index += 6;
                         const length = commands[index++];
                         index += length;
                         index += 8;
-                        $context.fill();
                         break;
                     }
 

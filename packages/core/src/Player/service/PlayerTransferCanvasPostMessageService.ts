@@ -104,7 +104,11 @@ export const execute = async <D extends DisplayObject> (
             }
 
             const context = transferred_canvas.getContext("2d") as CanvasRenderingContext2D;
-            context.drawImage(event.data.imageBitmap, 0, 0);
+            // 描画に失敗したときは画像が無い。待ち続けないように、何も描かずに返す
+            // There is no image when drawing failed; resolve without drawing instead of waiting forever
+            if (event.data.imageBitmap) {
+                context.drawImage(event.data.imageBitmap, 0, 0);
+            }
 
             $rendererWorker.removeEventListener("message", drawCanvas);
             return resolve(transferred_canvas);

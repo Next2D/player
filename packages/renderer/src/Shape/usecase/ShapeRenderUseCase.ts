@@ -1,9 +1,13 @@
 import type { Node } from "@next2d/texture-packer";
 import { $cacheStore } from "@next2d/cache";
 import { execute as shapeCommandService } from "../service/ShapeCommandService";
+import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObject/service/DisplayObjectGetFilterMatrixService";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
+import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
  * @description Shapeの描画を実行します。
@@ -69,7 +73,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     // 文字列化はフィルター使用時のみ行う
     const filterKeyNumber = render_queue[index++];
 
-    let node: Node;
+    let node: Node | null;
     const hasCache = render_queue[index++];
     if (!hasCache) {
 
@@ -93,6 +97,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
         const commands = isPackedPixels
             ? null
             : render_queue.subarray(index, index + length);
+        const payloadLength = isPackedPixels ? Math.ceil(length / 4) : length;
 
         if (isBitmap && !isGridEnabled) {
 
@@ -106,8 +111,12 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             if (oldBitmapNode) {
                 $context.removeNode(oldBitmapNode);
             }
-            node = $context.createNode(width, height);
+            node = displayObjectCreateNodeService(width, height);
             $cacheStore.set(uniqueKey, cacheKey, node);
+            if (!node) {
+                $context.useGrid(null);
+                return displayObjectSkipBlendAndFilterService(render_queue, index + payloadLength);
+            }
 
             // fixed logic
             const currentAttachment = $context.currentAttachmentObject;
@@ -156,8 +165,12 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             if (oldNode) {
                 $context.removeNode(oldNode);
             }
-            node = $context.createNode(width, height);
+            node = displayObjectCreateNodeService(width, height);
             $cacheStore.set(uniqueKey, cacheKey, node);
+            if (!node) {
+                $context.useGrid(null);
+                return displayObjectSkipBlendAndFilterService(render_queue, index + payloadLength);
+            }
 
             // fixed logic
             const currentAttachment = $context.currentAttachmentObject;
@@ -199,12 +212,12 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             }
         }
 
-        index += isPackedPixels ? Math.ceil(length / 4) : length;
+        index += payloadLength;
 
     } else {
         node = $cacheStore.get(uniqueKey, cacheKey) as Node;
         if (!node) {
-            return index;
+            return displayObjectSkipBlendAndFilterService(render_queue, index);
         }
     }
 
@@ -222,8 +235,12 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
         const width  = Math.ceil(Math.abs(boundsXMax - boundsXMin));
         const height = Math.ceil(Math.abs(boundsYMax - boundsYMin));
-        const matrix = render_queue.subarray(matrixIndex, matrixIndex + 6);
-        const colorTransform = render_queue.subarray(colorTransformIndex, colorTransformIndex + 8);
+        const matrix = displayObjectGetFilterMatrixService(
+            render_queue.subarray(matrixIndex, matrixIndex + 6), xMin, yMin
+        );
+        const colorTransform = displayObjectGetFilterColorTransformService(
+            render_queue.subarray(colorTransformIndex, colorTransformIndex + 8)
+        );
 
         $context.applyFilter(
             node, `${filterKeyNumber}`, updated,

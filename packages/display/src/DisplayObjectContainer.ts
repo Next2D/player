@@ -157,6 +157,28 @@ export class DisplayObjectContainer extends InteractiveObject
     public $renderRecordShapes: IRenderCacheHolder[] | null;
 
     /**
+     * @description 中身のうち、Matrix か ColorTransform を外から渡されたもの。
+     *              渡した側が値を直接書き換えても通知が無いので、使い回す前に値を比べる。
+     *              Objects inside that were given a Matrix or ColorTransform from outside. Writing to those
+     *              directly sends no notice, so their values are compared before the record is reused.
+     *
+     * @type {DisplayObject[]}
+     * @default null
+     * @protected
+     */
+    public $renderRecordAssigned: DisplayObject[] | null;
+
+    /**
+     * @description $renderRecordAssigned の値の控え（1 つにつき 14 要素）
+     *              Copies of the values of $renderRecordAssigned (14 elements each)
+     *
+     * @type {number[]}
+     * @default null
+     * @protected
+     */
+    public $renderRecordAssignedInput: number[] | null;
+
+    /**
      * @description 覚えた描画データを、次に写してよいか。
      *              Whether the stored render record may be copied next time.
      *
@@ -220,6 +242,8 @@ export class DisplayObjectContainer extends InteractiveObject
         this.$renderRecord        = null;
         this.$renderRecordLength  = 0;
         this.$renderRecordInput   = null;
+        this.$renderRecordAssigned = null;
+        this.$renderRecordAssignedInput = null;
         this.$renderRecordRefs    = null;
         this.$renderRecordShapes  = null;
         this.$renderRecordValid   = false;
@@ -273,12 +297,18 @@ export class DisplayObjectContainer extends InteractiveObject
 
         // 初期化
         if (this._$mask) {
+            // マスクだった図形は、元の親の中でまた描かれるので、その親にも変更を伝える
+            // The former mask is drawn again inside its own parent, so tell that parent too
             this._$mask.isMask = false;
+            displayObjectApplyChangesService(this._$mask);
             this._$mask = null;
         }
 
         if (mask) {
+            // マスクになった図形は、元の親の中では描かれなくなる
+            // The new mask is no longer drawn inside its own parent
             mask.isMask = true;
+            displayObjectApplyChangesService(mask);
             this._$mask = mask;
         }
 

@@ -99,7 +99,13 @@ export const execute = (
     const useStencil = isMasked && maskedPipeline
         && (main_attachment.msaaStencil?.view || main_attachment.stencil?.view);
 
-    const pipeline = useStencil ? maskedPipeline : normalPipeline;
+    // 加算などのブレンドは、マスクの中でも同じブレンドのまま判定だけを付ける
+    // Blends such as add keep their own blend state inside a mask; only the test is added
+    const pipeline = useStencil
+        ? pipelineName === "instanced"
+            ? maskedPipeline
+            : pipeline_manager.getMaskedPipeline(pipelineName) || maskedPipeline
+        : normalPipeline;
 
     if (!pipeline) {
         console.error("[WebGPU] Instanced pipeline not found");

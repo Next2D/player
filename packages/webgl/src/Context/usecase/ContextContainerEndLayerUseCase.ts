@@ -1,6 +1,7 @@
 import type { IBlendMode } from "../../interface/IBlendMode";
 import type { IAttachmentObject } from "../../interface/IAttachmentObject";
 import type { ITextureObject } from "../../interface/ITextureObject";
+import { $popMaskState } from "../../Mask";
 import { $containerLayerStack } from "./ContextContainerBeginLayerUseCase";
 import { execute as frameBufferManagerGetTextureFromBoundsUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromBoundsUseCase";
 import { execute as frameBufferManagerReleaseAttachmentObjectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerReleaseAttachmentObjectUseCase";
@@ -82,6 +83,7 @@ export const execute = (
 
         // mainを復元
         $context.$mainAttachmentObject = $containerLayerStack.pop() as IAttachmentObject;
+        $popMaskState();
 
         // 一時アタッチメントを解放
         frameBufferManagerReleaseAttachmentObjectUseCase(layerAttachment);
@@ -273,6 +275,7 @@ export const execute = (
 
         // mainを復元
         $context.$mainAttachmentObject = $containerLayerStack.pop() as IAttachmentObject;
+        $popMaskState();
 
         // 一時アタッチメントを解放
         frameBufferManagerReleaseAttachmentObjectUseCase(layerAttachment);

@@ -1,9 +1,6 @@
 import { $player } from "../../Player";
 import { stage } from "@next2d/display";
-import {
-    $getMainElement,
-    $devicePixelRatio
-} from "../../CoreUtil";
+import { $devicePixelRatio } from "../../CoreUtil";
 
 /**
  * @description 現在のマウスの位置を取得します。
@@ -19,13 +16,8 @@ export const execute = (event: PointerEvent): void =>
     let x = window.scrollX;
     let y = window.scrollY;
 
-    const div: HTMLDivElement = $getMainElement();
-    if (div) {
-        const rect = div.getBoundingClientRect();
-        x += rect.left;
-        y += rect.top;
-    }
-
+    // canvas の位置は画面の左上からの距離なので、親要素の位置を足すと二重になる
+    // The canvas rect is already relative to the viewport; adding the parent offset would count it twice
     const canvas = event.target as HTMLCanvasElement;
     if (canvas) {
         const rect = canvas.getBoundingClientRect();

@@ -1,4 +1,6 @@
 import { Graphics } from "../../Graphics";
+import { Shape } from "../../Shape";
+import { BitmapData } from "../../BitmapData";
 import { execute } from "./GraphicsHitTestService";
 import { describe, expect, it, beforeEach } from "vitest";
 
@@ -156,7 +158,7 @@ describe("GraphicsHitTestService.js test", () =>
         expect(typeof result).toBe("boolean");
     });
 
-    it("execute test case9 - gradient fill checks hit and skips 6 values", () =>
+    it("execute test case9 - gradient fill checks hit", () =>
     {
         const recodes = new Float32Array([
             9, // BEGIN_PATH
@@ -165,7 +167,7 @@ describe("GraphicsHitTestService.js test", () =>
             2, 100, 100, // LINE_TO x y
             2, 0, 100, // LINE_TO x y
             12, // CLOSE_PATH
-            10, 0, 0, 0, 100, 100, 0 // GRADIENT_FILL (6 values)
+            10, 0, 1, 0, 255, 0, 0, 255, 1, 0, 0, 1, 0, 0, 2, 1, 0 // GRADIENT_FILL (1 stop)
         ]);
 
         const hitObject = { x: 50, y: 50 };
@@ -174,7 +176,7 @@ describe("GraphicsHitTestService.js test", () =>
         expect(typeof result).toBe("boolean");
     });
 
-    it("execute test case10 - gradient stroke skips 12 values", () =>
+    it("execute test case10 - gradient stroke is skipped", () =>
     {
         const recodes = new Float32Array([
             9, // BEGIN_PATH
@@ -183,7 +185,7 @@ describe("GraphicsHitTestService.js test", () =>
             2, 100, 100, // LINE_TO x y
             2, 0, 100, // LINE_TO x y
             12, // CLOSE_PATH
-            11, 0, 0, 0, 100, 100, 0, 1, 0, 0, 0, 0, 0, // GRADIENT_STROKE (12 values)
+            11, 4, 1, 2, 3, 0, 1, 0, 255, 0, 0, 255, 1, 0, 0, 1, 0, 0, 2, 1, 0, // GRADIENT_STROKE (1 stop)
             7 // END_FILL
         ]);
 
@@ -193,7 +195,7 @@ describe("GraphicsHitTestService.js test", () =>
         expect(typeof result).toBe("boolean");
     });
 
-    it("execute test case11 - bitmap fill checks hit and skips 6 values", () =>
+    it("execute test case11 - bitmap fill checks hit", () =>
     {
         const recodes = new Float32Array([
             9, // BEGIN_PATH
@@ -202,7 +204,7 @@ describe("GraphicsHitTestService.js test", () =>
             2, 100, 100, // LINE_TO x y
             2, 0, 100, // LINE_TO x y
             12, // CLOSE_PATH
-            13, 0, 0, 0, 0, 0, 0 // BITMAP_FILL (6 values)
+            13, 1, 1, 4, 0, 0, 0, 255, 1, 0, 0, 1, 0, 0, 1, 0 // BITMAP_FILL (1 pixel)
         ]);
 
         const hitObject = { x: 50, y: 50 };
@@ -211,7 +213,7 @@ describe("GraphicsHitTestService.js test", () =>
         expect(typeof result).toBe("boolean");
     });
 
-    it("execute test case12 - bitmap stroke skips 9 values", () =>
+    it("execute test case12 - bitmap stroke is skipped", () =>
     {
         const recodes = new Float32Array([
             9, // BEGIN_PATH
@@ -220,7 +222,7 @@ describe("GraphicsHitTestService.js test", () =>
             2, 100, 100, // LINE_TO x y
             2, 0, 100, // LINE_TO x y
             12, // CLOSE_PATH
-            14, 0, 0, 0, 0, 0, 0, 1, 0, 0, // BITMAP_STROKE (9 values)
+            14, 4, 1, 2, 3, 1, 1, 4, 0, 0, 0, 255, 1, 0, 0, 1, 0, 0, 1, 0, // BITMAP_STROKE (1 pixel)
             7 // END_FILL
         ]);
 
@@ -287,5 +289,56 @@ describe("GraphicsHitTestService.js test", () =>
         const result = execute(context, recodes, hitObject);
 
         expect(result).toBe(false);
+    });
+
+    // 実際の描画データを使い、後ろの塗りまで経路と判定が正しく続くことを確かめる
+    const gradient = (count: number): [any, number[], number[], number[]] => [
+        "linear",
+        Array(count).fill(0),
+        Array(count).fill(1),
+        Array.from({ "length": count }, (_, index) => index)
+    ];
+    const bitmap = (): BitmapData =>
+    {
+        const bitmapData = new BitmapData(4, 4);
+        // 画素の値が、描画命令の番号と重なる
+        bitmapData.buffer = Uint8Array.from({ "length": 64 }, (_, index) => index % 15);
+        return bitmapData;
+    };
+    const cases: [string, boolean, (graphics: Graphics) => unknown][] = [
+        ["単色の塗り", true, (graphics) => graphics.beginFill(0)],
+        ["グラデーションの塗り (2 色)", true, (graphics) => graphics.beginGradientFill(...gradient(2))],
+        ["グラデーションの塗り (8 色)", true, (graphics) => graphics.beginGradientFill(...gradient(8))],
+        ["画像の塗り", true, (graphics) => graphics.beginBitmapFill(bitmap())],
+        ["単色の線", false, (graphics) => graphics.lineStyle(2, 0)],
+        ["グラデーションの線 (2 色)", false, (graphics) => graphics.lineStyle(2, 0).lineGradientStyle(...gradient(2))],
+        ["グラデーションの線 (8 色)", false, (graphics) => graphics.lineStyle(2, 0).lineGradientStyle(...gradient(8))],
+        ["画像の線", false, (graphics) => graphics.lineStyle(2, 0).lineBitmapStyle(bitmap())]
+    ];
+    it.each(cases)("%sの後ろの塗りも、正しい経路で判定する", (_name, is_fill, style) =>
+    {
+        const graphics = new Shape().graphics;
+        style(graphics);
+        graphics.drawRect(100, 0, 10, 10);
+        if (is_fill) {
+            graphics.endFill();
+        } else {
+            graphics.endLine();
+        }
+        graphics.beginFill(1).drawRect(20, 30, 10, 10).endFill();
+
+        // isPointInPath のたびに、その時点の経路の始点を記録する
+        let path: number[][] = [];
+        const tested: number[][][] = [];
+        const mock = {
+            "beginPath": () => { path = [] },
+            "moveTo": (x: number, y: number) => { path.push([x, y]) },
+            "lineTo": () => {},
+            "closePath": () => {},
+            "isPointInPath": () => { tested.push(path); return false }
+        } as unknown as CanvasRenderingContext2D;
+
+        expect(execute(mock, graphics.buffer, { "x": 0, "y": 0 } as any)).toBe(false);
+        expect(tested).toEqual(is_fill ? [[[100, 0]], [[20, 30]]] : [[[20, 30]]]);
     });
 });

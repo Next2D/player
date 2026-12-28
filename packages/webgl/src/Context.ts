@@ -53,6 +53,7 @@ import { execute as blendBootUseCase } from "./Blend/usecase/BlendBootUseCase";
 import { execute as maskBeginMaskService } from "./Mask/service/MaskBeginMaskService";
 import { execute as maskSetMaskBoundsService } from "./Mask/service/MaskSetMaskBoundsService";
 import { execute as maskEndMaskService } from "./Mask/service/MaskEndMaskService";
+import { execute as maskMergeShapesUseCase } from "./Mask/usecase/MaskMergeShapesUseCase";
 import { execute as maskLeaveMaskUseCase } from "./Mask/usecase/MaskLeaveMaskUseCase";
 import { execute as contextDrawPixelsUseCase } from "./Context/usecase/ContextDrawPixelsUseCase";
 import { execute as contextDrawElementUseCase } from "./Context/usecase/ContextDrawElementUseCase";
@@ -63,6 +64,7 @@ import { execute as contextApplyFilterUseCase } from "./Context/usecase/ContextA
 import { execute as contextContainerBeginLayerUseCase } from "./Context/usecase/ContextContainerBeginLayerUseCase";
 import { execute as contextContainerEndLayerUseCase } from "./Context/usecase/ContextContainerEndLayerUseCase";
 import { execute as contextContainerEndAtlasNodeUseCase } from "./Context/usecase/ContextContainerEndAtlasNodeUseCase";
+import { execute as contextRecoverFrameUseCase } from "./Context/usecase/ContextRecoverFrameUseCase";
 import { execute as contextContainerDrawCachedFilterUseCase } from "./Context/usecase/ContextContainerDrawCachedFilterUseCase";
 import { execute as contextUpdateTransferBoundsService } from "./Context/service/ContextUpdateTransferBoundsService";
 import { execute as contextDrawFillUseCase } from "./Context/usecase/ContextDrawFillUseCase";
@@ -690,6 +692,7 @@ export class Context
             contextSyncAttachmentUseCase(this);
         }
         flushTextUploads();
+        maskMergeShapesUseCase();
         maskEndMaskService();
     }
 
@@ -796,6 +799,29 @@ export class Context
             blend_mode, matrix, color_transform,
             filter_bounds, unique_key, filter_key
         );
+    }
+
+    /**
+     * @description 描画の途中で例外が出たあと、次のフレームを正しく描けるように状態を戻す
+     *              Puts the state back after an error in the middle of drawing, so that the next frame draws correctly
+     *
+     * @param  {boolean} present 途中まで描いた画面を出すか / whether to show what was drawn so far
+     * @return {void}
+     * @method
+     * @public
+     */
+    recoverFrame (present: boolean): void
+    {
+        // 確保したまま使われなかったノードを返す
+        while (this._pendingAtlasNodes.length) {
+            this.removeNode(this._pendingAtlasNodes.pop() as Node);
+        }
+
+        contextRecoverFrameUseCase(this);
+
+        if (present) {
+            this.transferMainCanvas();
+        }
     }
 
     async createImageBitmap (width: number, height: number): Promise<ImageBitmap>

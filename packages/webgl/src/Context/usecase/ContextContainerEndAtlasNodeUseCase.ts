@@ -1,6 +1,7 @@
 import type { IAttachmentObject } from "../../interface/IAttachmentObject";
 import type { ITextureObject } from "../../interface/ITextureObject";
 import type { Node } from "@next2d/texture-packer";
+import { $popMaskState } from "../../Mask";
 import { $containerLayerStack } from "./ContextContainerBeginLayerUseCase";
 import { execute as frameBufferManagerReleaseAttachmentObjectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerReleaseAttachmentObjectUseCase";
 import { execute as variantsBlendMatrixTextureShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendMatrixTextureShaderService";
@@ -45,6 +46,7 @@ export const execute = (node: Node): void =>
 
     // mainを復元（$containerLayerStackから）
     $context.$mainAttachmentObject = $containerLayerStack.pop() as IAttachmentObject;
+    $popMaskState();
 
     // temp FBOを解放（テクスチャは保持してアトラスコピーに使用）
     frameBufferManagerReleaseAttachmentObjectUseCase(tempAttachment, false);

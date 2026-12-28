@@ -29,8 +29,12 @@ export const execute = (video: Video): number =>
         playingVideos.push(video);
     }
 
-    return requestAnimationFrame((): void =>
+    // pause() で止められるよう、毎フレーム、最新の予約 id を残す
+    // Keep the latest id on every frame so that pause() can cancel it
+    video.$timerId = requestAnimationFrame((): void =>
     {
         execute(video);
     });
+
+    return video.$timerId;
 };

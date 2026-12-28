@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Embedded Pointer</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; height: 2400px; width: 2400px; }
+        #player { position: absolute; }
+    </style>
+</head>
+<body>
+<div id="player"></div>
+<script type="module">
+    // ページの途中に埋め込んだステージで、押した場所のステージ座標と、押された表示オブジェクトを記録する。
+    // ?left= &top= は埋め込む位置、?width= &height= は枠の大きさ（ステージは 400x300）
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const frame = document.getElementById("player");
+        for (const name of ["left", "top", "width", "height"]) {
+            frame.style[name] = `${params.get(name)}px`;
+        }
+        const root = await next2d.createRootMovieClip(400, 300, 60, { "tagId": "player", "bgColor": "#ffffff" });
+        const { Shape, Sprite } = next2d.display;
+        const { PointerEvent } = next2d.events;
+
+        window.pressed = [];
+        [["red", 0xff0000, 0, 0], ["green", 0x00ff00, 360, 0], ["blue", 0x0000ff, 0, 260], ["black", 0x000000, 360, 260]]
+            .forEach(([name, color, x, y]) => {
+                const button = new Sprite();
+                const shape = button.addChild(new Shape());
+                shape.graphics.beginFill(color).drawRect(0, 0, 40, 40).endFill();
+                button.x = x;
+                button.y = y;
+                button.addEventListener(PointerEvent.POINTER_DOWN, () => {
+                    window.pressed.push([name, root.mouseX, root.mouseY]);
+                });
+                root.addChild(button);
+            });
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

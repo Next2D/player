@@ -1,7 +1,10 @@
 import type { Node } from "@next2d/texture-packer";
 import { $cacheStore } from "@next2d/cache";
+import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
  * @description Videoの描画を実行します。
@@ -45,7 +48,7 @@ export const execute = (
     // フィルターキャッシュ用のユニークキー（instanceId）
     const filterKey = `${render_queue[index++]}`;
 
-    let node: Node;
+    let node: Node | null;
     const hasCache = render_queue[index++];
     if (!hasCache) {
 
@@ -54,8 +57,11 @@ export const execute = (
 
         const hasNode = Boolean(render_queue[index++]);
 
-        if (hasNode) {
-            node = $cacheStore.get(uniqueKey, `${cacheKey}`) as Node;
+        // Worker にノードが無いこともあるので、有無は実物で決める
+        // The worker may have no node, so check the node itself
+        const cachedNode = hasNode ? $cacheStore.get(uniqueKey, cacheKey) as Node | null : null;
+        if (cachedNode) {
+            node = cachedNode;
         } else {
             // Main 側のみ wipe された race を考慮し、新規作成前に旧 Node を解放
             // （Shape/TextField MISS パスと同じ防御策。通常は no-op）
@@ -63,8 +69,17 @@ export const execute = (
             if (oldNode) {
                 $context.removeNode(oldNode);
             }
-            node = $context.createNode(width, height);
+            node = displayObjectCreateNodeService(width, height);
             $cacheStore.set(uniqueKey, `${cacheKey}`, node);
+        }
+
+        if (!node) {
+            // 後ろの Video が別の画像を使わないように、自分の分は取り除く
+            // Take out its own image so that a later Video does not use it
+            if (image_bitmaps && image_bitmaps.length) {
+                image_bitmaps.shift();
+            }
+            return displayObjectSkipBlendAndFilterService(render_queue, index);
         }
 
         if (image_bitmaps && image_bitmaps.length) {
@@ -100,7 +115,7 @@ export const execute = (
     } else {
         node = $cacheStore.get(uniqueKey, `${cacheKey}`) as Node;
         if (!node) {
-            return index;
+            return displayObjectSkipBlendAndFilterService(render_queue, index);
         }
     }
 
@@ -122,7 +137,7 @@ export const execute = (
         $context.applyFilter(
             node, filterKey, Boolean(Math.max(+changed, +updated)),
             width, height, true,
-            matrix, colorTransform, displayObjectGetBlendModeService(blendMode),
+            matrix, displayObjectGetFilterColorTransformService(colorTransform), displayObjectGetBlendModeService(blendMode),
             filterBounds, params
         );
 

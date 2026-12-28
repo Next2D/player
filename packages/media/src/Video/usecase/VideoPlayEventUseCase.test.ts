@@ -36,4 +36,21 @@ describe("VideoPlayEventService.js test", () =>
         expect(pauseState).toBe("");
         expect(eventState).toBe(VideoEvent.PLAY);
     });
+
+    it("毎フレーム、最新の予約 id を残す（pause で止められるように）", () =>
+    {
+        const callbacks: FrameRequestCallback[] = [];
+        const spy = vi.spyOn(globalThis, "requestAnimationFrame")
+            .mockImplementation((callback) => callbacks.push(callback));
+
+        const video = { "loaded": true, "paused": false, "willTrigger": () => false, "$timerId": -1 };
+        execute(video as unknown as Video);
+        expect(video.$timerId).toBe(1);
+
+        callbacks[0](0);
+        expect(video.$timerId).toBe(2);
+
+        spy.mockRestore();
+        $getPlayingVideos().length = 0;
+    });
 });

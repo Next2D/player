@@ -18,6 +18,7 @@ import { execute as displayObjectBlendToNumberService } from "../../DisplayObjec
 import { execute as displayObjectContainerGetLayerBoundsUseCase } from "./DisplayObjectContainerGetLayerBoundsUseCase";
 import { execute as displayObjectContainerGetLayerScaleUseCase } from "./DisplayObjectContainerGetLayerScaleUseCase";
 import { execute as displayObjectContainerCalcBoundsMatrixUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerCalcBoundsMatrixUseCase";
+import { execute as displayObjectContainerRenderRecordIsSameAssignedService } from "../service/DisplayObjectContainerRenderRecordIsSameAssignedService";
 import { execute as displayObjectContainerRenderRecordIsSameInputService } from "../service/DisplayObjectContainerRenderRecordIsSameInputService";
 import { execute as displayObjectContainerRenderRecordStoreService } from "../service/DisplayObjectContainerRenderRecordStoreService";
 import { execute as displayObjectContainerIsRenderCacheAliveService } from "../service/DisplayObjectContainerIsRenderCacheAliveService";
@@ -96,11 +97,19 @@ export const execute = <P extends DisplayObjectContainer>(
     // 中身が変わらず、入力も前と同じで、中のキャッシュも残っていれば、覚えた描画データを中身ごと写す
     // If nothing inside changed, the inputs are the same and the caches inside remain,
     // copy the stored render record of the whole subtree
-    if (display_object_container.$renderRecordValid && !display_object_container.changed) {
+    if (display_object_container.changed) {
+        // 変わった入れ物の記録は古い。ここで捨てないと、captureToCanvas のように単独で描いて
+        // changed が下りたあと、次の描画で古い記録を写してしまう
+        // The record of a changed container is out of date. Unless it is dropped here, generating the
+        // container alone (captureToCanvas) clears changed and the next pass copies the old record
+        display_object_container.$renderRecordValid = false;
+    } else if (display_object_container.$renderRecordValid) {
         if (displayObjectContainerRenderRecordIsSameInputService(
             display_object_container, matrix, color_transform,
             renderer_width, renderer_height, in_filter_layer
-        ) && displayObjectContainerIsRenderCacheAliveService(display_object_container)) {
+        ) && displayObjectContainerIsRenderCacheAliveService(display_object_container)
+            && displayObjectContainerRenderRecordIsSameAssignedService(display_object_container)
+        ) {
             const length = display_object_container.$renderRecordLength;
             const offset = renderQueue.offset;
             if (renderQueue.buffer.length < offset + length) {
@@ -116,6 +125,12 @@ export const execute = <P extends DisplayObjectContainer>(
             const hitShapes = $renderRecordState.hitShapes;
             for (let idx = 0; idx < shapes.length; ++idx) {
                 hitShapes.push(shapes[idx]);
+            }
+            const assigned = display_object_container.$renderRecordAssigned;
+            if (assigned) {
+                for (let idx = 0; idx < assigned.length; ++idx) {
+                    $renderRecordState.assigned.push(assigned[idx]);
+                }
             }
             return ;
         }
@@ -211,9 +226,10 @@ export const execute = <P extends DisplayObjectContainer>(
         || (timelinePlaced ? display_object_container.filters : null);
 
     // cacheAsBitmap: フィルターキャッシュ形式でコンテナ全体をビットマップキャッシュ
-    // キャッシュテクスチャは親のスケールを含むサイズで描画し、
-    // コンポジットは setTransform(1,0,0,1,x,y) で1:1描画されるため正しい画面サイズになる
-    // 親の移動はキャッシュヒット（位置だけ更新）、スケール変更はキャッシュミス（再描画）
+    // キャッシュには自身の位置・回転を含めず、スケールだけを解像度として反映する。
+    // 位置・回転・反転は毎フレームの行列でかかるので、動かしてもキャッシュヒットのまま表示に反映される
+    // The cache holds no position or rotation of its own, only the scale as its resolution. They are applied
+    // by the matrix every frame, so moving the container shows up while the cache stays valid
     // 親がfilter等の中間レイヤー内にいる場合、filter layer 側で layerScale倍の
     // 解像度を確保してから最終compose時に 1/layerScale で縮小合成する仕組みによって
     // cacheAsBitmap子のテクスチャが親layerに収まる (issue #274 根本対応)。
@@ -279,11 +295,10 @@ export const execute = <P extends DisplayObjectContainer>(
             ) as Float32Array | null;
 
             if (cachedLocalBounds) {
-                // ローカルバウンズ原点のスクリーン座標を計算（Shapeと同じ方式）
-                const localOriginX = cachedLocalBounds[0] / (cacheScaleX * rendererScale);
-                const localOriginY = cachedLocalBounds[1] / (cacheScaleY * rendererScale);
-                const screenX = matrix[0] * localOriginX + matrix[2] * localOriginY + matrix[4];
-                const screenY = matrix[1] * localOriginX + matrix[3] * localOriginY + matrix[5];
+                // キャッシュを作った時の描画スケール。キーは丸めた値なので、今の値とはわずかに違うことがある
+                // The scale the cache was drawn at. The key is rounded, so it may differ slightly from the current one
+                const cachedScaleX = cachedLocalBounds[4];
+                const cachedScaleY = cachedLocalBounds[5];
 
                 // 通常: matrixにcacheScaleを乗算。レンダラで matrix/renderScale → cacheScale成分が反映される。
                 // issue #274: 親がfilter layer を持ち、layer を cacheScale 倍解像度で確保している場合は、
@@ -291,14 +306,22 @@ export const execute = <P extends DisplayObjectContainer>(
                 // 合成 scale=1 で layer にちょうど収まるようにする。
                 const hitMatrixScaleX = in_filter_layer ? 1 : cacheScaleX;
                 const hitMatrixScaleY = in_filter_layer ? 1 : cacheScaleY;
+                const hitA = tMatrix[0] * hitMatrixScaleX;
+                const hitB = tMatrix[1] * hitMatrixScaleX;
+                const hitC = tMatrix[2] * hitMatrixScaleY;
+                const hitD = tMatrix[3] * hitMatrixScaleY;
+
+                // キャッシュ左上のスクリーン座標を計算（Shapeと同じ方式）
+                const localOriginX = cachedLocalBounds[0] / cachedScaleX;
+                const localOriginY = cachedLocalBounds[1] / cachedScaleY;
                 renderQueue.push27(1,
                     0, 0, // layerWidth/Height: HIT時は未使用
                     2, 1, display_object_container.instanceId, bitmapCacheKey,
                     cacheFilterBounds[0], cacheFilterBounds[1], cacheFilterBounds[2], cacheFilterBounds[3],
-                    renderScaleX, renderScaleY,
-                    matrix[0] * hitMatrixScaleX, matrix[1] * hitMatrixScaleX,
-                    matrix[2] * hitMatrixScaleY, matrix[3] * hitMatrixScaleY,
-                    screenX, screenY,
+                    cachedScaleX, cachedScaleY,
+                    hitA, hitB, hitC, hitD,
+                    hitA * localOriginX + hitC * localOriginY + tMatrix[4],
+                    hitB * localOriginX + hitD * localOriginY + tMatrix[5],
                     tColorTransform[0], tColorTransform[1], tColorTransform[2], tColorTransform[3],
                     tColorTransform[4], tColorTransform[5], tColorTransform[6], tColorTransform[7]
                 );
@@ -317,8 +340,7 @@ export const execute = <P extends DisplayObjectContainer>(
         }
 
         // cacheAsBitmap cache miss: 初回描画
-        // 親matrixのスケール成分のみを含むローカル空間でキャッシュを生成する
-        // （親の位置・回転は含まず、スケールのみ反映してテクスチャサイズを画面と一致させる）
+        // 描画スケールだけをかけたローカル空間でキャッシュを生成する（親と自身の位置・回転は含まない）
 
         // フィルターパラメータを収集
         // このパスは $updated を消費しないため、フラグは維持したまま $buffer のみ最新化する
@@ -336,14 +358,14 @@ export const execute = <P extends DisplayObjectContainer>(
             }
         }
 
-        // キャッシュ描画用の親matrix: cacheScale × rendererScale（対角行列）
-        const cacheParentMatrix = $getFloat32Array6(
-            cacheScaleX * rendererScale, 0,
-            0, cacheScaleY * rendererScale,
+        // キャッシュ描画用のmatrix: cacheScale × ownScale × rendererScale（対角行列）
+        const localMatrix = $getFloat32Array6(
+            renderScaleX, 0,
+            0, renderScaleY,
             0, 0
         );
         const localLayerBounds = displayObjectContainerGetLayerBoundsUseCase(
-            display_object_container, cacheParentMatrix
+            display_object_container, localMatrix, false
         );
 
         // 表示している子が 1 つも無いと、範囲は裏返ったまま、空の入れ物だけなら大きさ 0 で返る。
@@ -351,7 +373,7 @@ export const execute = <P extends DisplayObjectContainer>(
         // With no visible child the bounds stay inverted, and with only empty containers they are zero-sized.
         // Do not create a cache of infinite or zero size
         if ($isEmptyLayer(localLayerBounds)) {
-            Matrix.release(cacheParentMatrix);
+            $poolFloat32Array6(localMatrix);
             renderQueue.offset = startOffset;
             renderQueue.push1(0);
             $poolBoundsArray(localLayerBounds);
@@ -368,24 +390,26 @@ export const execute = <P extends DisplayObjectContainer>(
         const localLayerWidth = Math.ceil(Math.abs(localLayerBounds[2] - localLayerBounds[0]));
         const localLayerHeight = Math.ceil(Math.abs(localLayerBounds[3] - localLayerBounds[1]));
 
-        // Shapeと同じ方式でスクリーン座標を計算
-        const localOriginX = localLayerBounds[0] / (cacheScaleX * rendererScale);
-        const localOriginY = localLayerBounds[1] / (cacheScaleY * rendererScale);
-        const missScreenX = matrix[0] * localOriginX + matrix[2] * localOriginY + matrix[4];
-        const missScreenY = matrix[1] * localOriginX + matrix[3] * localOriginY + matrix[5];
-
         // HITパスと同じ規則: filter layer 内では cacheScale 乗算を省略
         const missMatrixScaleX = in_filter_layer ? 1 : cacheScaleX;
         const missMatrixScaleY = in_filter_layer ? 1 : cacheScaleY;
+        const missA = tMatrix[0] * missMatrixScaleX;
+        const missB = tMatrix[1] * missMatrixScaleX;
+        const missC = tMatrix[2] * missMatrixScaleY;
+        const missD = tMatrix[3] * missMatrixScaleY;
+
+        // Shapeと同じ方式でスクリーン座標を計算
+        const localOriginX = localLayerBounds[0] / renderScaleX;
+        const localOriginY = localLayerBounds[1] / renderScaleY;
         renderQueue.push28(
             1,
             localLayerWidth, localLayerHeight,
             2, 0, display_object_container.instanceId, bitmapCacheKey,
             cacheFilterBounds[0], cacheFilterBounds[1], cacheFilterBounds[2], cacheFilterBounds[3],
             renderScaleX, renderScaleY,
-            matrix[0] * missMatrixScaleX, matrix[1] * missMatrixScaleX,
-            matrix[2] * missMatrixScaleY, matrix[3] * missMatrixScaleY,
-            missScreenX, missScreenY,
+            missA, missB, missC, missD,
+            missA * localOriginX + missC * localOriginY + tMatrix[4],
+            missB * localOriginX + missD * localOriginY + tMatrix[5],
             tColorTransform[0], tColorTransform[1], tColorTransform[2], tColorTransform[3],
             tColorTransform[4], tColorTransform[5], tColorTransform[6], tColorTransform[7],
             cacheFilterParamsLength
@@ -394,48 +418,27 @@ export const execute = <P extends DisplayObjectContainer>(
             $pushFilterBuffers(cacheFilters);
         }
 
-        // 子要素の描画マトリクスをローカル空間に切り替え（親matrixの位置・回転を除外）
-        // cacheParentMatrixにrawMatrixを乗算し、layerBoundsオフセットで原点を調整
-        let localMatrix: Float32Array;
-        if (rawMatrix) {
-            localMatrix = Matrix.multiply(cacheParentMatrix, rawMatrix);
-        } else {
-            localMatrix = $getFloat32Array6(
-                cacheParentMatrix[0], 0,
-                0, cacheParentMatrix[3],
-                0, 0
-            );
-        }
-
-        const localTx = localMatrix[4] - localLayerBounds[0];
-        const localTy = localMatrix[5] - localLayerBounds[1];
-
+        // 子要素の描画マトリクスをローカル空間に切り替え、layerBoundsオフセットで原点を調整
         if (tMatrix !== matrix) {
             Matrix.release(tMatrix);
         }
-        tMatrix = $getFloat32Array6(
-            localMatrix[0], localMatrix[1],
-            localMatrix[2], localMatrix[3],
-            localTx, localTy
-        );
-
-        if (rawMatrix) {
-            Matrix.release(localMatrix);
-        } else {
-            $poolFloat32Array6(localMatrix);
-        }
-        Matrix.release(cacheParentMatrix);
+        tMatrix = localMatrix;
+        tMatrix[4] = -localLayerBounds[0];
+        tMatrix[5] = -localLayerBounds[1];
 
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
         }
         tColorTransform = $getFloat32Array8(1, 1, 1, 1, 0, 0, 0, 0);
 
-        // HIT時の高速パス用にローカルバウンズをキャッシュ（poolする前に保存）
+        // HIT時の高速パス用にローカルバウンズと描画スケールをキャッシュ（poolする前に保存）
         $cacheStore.set(
             idString,
             "bLocalBounds",
-            new Float32Array([localLayerBounds[0], localLayerBounds[1], localLayerBounds[2], localLayerBounds[3]])
+            new Float32Array([
+                localLayerBounds[0], localLayerBounds[1], localLayerBounds[2], localLayerBounds[3],
+                renderScaleX, renderScaleY
+            ])
         );
 
         $poolBoundsArray(localLayerBounds);
@@ -710,8 +713,12 @@ export const execute = <P extends DisplayObjectContainer>(
     // マスクが画面内に無いときは、描ける範囲が無いので子を 1 つも描かない。
     // マスク無し(0)として送るだけだと、マスクが効かずに子が全部描かれてしまう
     let maskOutsideViewport = false;
+    // TextField と Video はマスクの形を持たないので、マスク無しとして描く。範囲だけを送ると、
+    // 受け手が次の値を種別として読み、後ろの描画データがすべてずれる
+    // TextField and Video have no mask shape, so draw without a mask. Sending only their bounds makes the
+    // receiver read the next value as a type and shifts all of the following data
     const maskDisplayObject = display_object_container.mask;
-    if (maskDisplayObject) {
+    if (maskDisplayObject && !maskDisplayObject.isText && !maskDisplayObject.isVideo) {
 
         const bounds = displayObjectIsMaskReflectedInDisplayUseCase(
             maskDisplayObject,
@@ -768,12 +775,20 @@ export const execute = <P extends DisplayObjectContainer>(
 
         const child = children[idx] as DisplayObject;
 
-        renderQueue.push2(child.placeId, child.clipDepth);
+        // 他のマスクになっているものと、マスクの形を持たない TextField / Video は、
+        // タイムラインのマスクとしては送らない
+        // Objects masking something else, and TextField / Video that have no mask shape,
+        // are not sent as timeline masks
+        const childClipDepth = child.isMask || child.isText || child.isVideo
+            ? 0
+            : child.clipDepth;
+        renderQueue.push2(child.placeId, childClipDepth);
 
         // コンテナのマスクが画面外: 子もタイムラインのマスクも描かない（どちらも先頭の 0 で読み飛ばされる）
+        // 変更は描いていないので changed は下ろさない（下ろすと、マスクが戻ったときに古い記録で描く）
+        // The change was not drawn, so keep changed set; clearing it would reuse an old record when the mask returns
         if (maskOutsideViewport) {
             renderQueue.push1(0);
-            child.changed = false;
             continue;
         }
 
@@ -789,14 +804,21 @@ export const execute = <P extends DisplayObjectContainer>(
             canRenderMask = true;
         }
 
+        // 上と同じ理由で changed は下ろさない
+        // Keep changed set for the same reason as above
         if (!canRenderMask) {
+            renderQueue.push1(0);
+            continue;
+        }
+
+        if (child.clipDepth && !childClipDepth) {
             renderQueue.push1(0);
             child.changed = false;
             continue;
         }
 
-        if (child.clipDepth) {
-            clipDepth = child.clipDepth;
+        if (childClipDepth) {
+            clipDepth = childClipDepth;
 
             // マスクの描画開始判定
             const bounds = displayObjectIsMaskReflectedInDisplayUseCase(
@@ -849,6 +871,10 @@ export const execute = <P extends DisplayObjectContainer>(
             continue;
         }
 
+        if (child.$transformAssigned) {
+            $renderRecordState.assigned.push(child);
+        }
+
         switch (true) {
 
             case child.isContainerEnabled: // 0x00
@@ -857,7 +883,13 @@ export const execute = <P extends DisplayObjectContainer>(
                     // 次に作るときは、すぐに覚えられるか調べ直す
                     // A changed container is not stored, and its ancestors changed too, so no bookkeeping is needed.
                     // Next time, check right away whether it can be stored
+                    // 前に描かれなかった変更が残っていて、祖先だけが変わっていないこともある。
+                    // その祖先には覚えさせない（中のキャッシュの一覧がそろわないため）
+                    // An ancestor may be unchanged when a change was left undrawn earlier.
+                    // Keep it from being stored, because its list of caches inside would be incomplete
+                    $renderRecordState.block++;
                     const hitShapesLength = $renderRecordState.hitShapes.length;
+                    const assignedLength  = $renderRecordState.assigned.length;
                     (child as DisplayObjectContainer).$renderRecordValid = false;
                     (child as DisplayObjectContainer).$renderRecordSkip  = 0;
                     execute(
@@ -870,10 +902,12 @@ export const execute = <P extends DisplayObjectContainer>(
                         childInFilterLayer
                     );
                     $renderRecordState.hitShapes.length = hitShapesLength;
+                    $renderRecordState.assigned.length  = assignedLength;
                 } else {
                     const recordStart    = renderQueue.offset;
                     const blockBefore    = $renderRecordState.block;
                     const hitShapesStart = $renderRecordState.hitShapes.length;
+                    const assignedStart  = $renderRecordState.assigned.length;
                     $renderRecordState.reused = false;
                     execute(
                         child as DisplayObjectContainer,
@@ -904,7 +938,8 @@ export const execute = <P extends DisplayObjectContainer>(
                                 tColorTransform,
                                 renderer_width,
                                 renderer_height,
-                                childInFilterLayer
+                                childInFilterLayer,
+                                assignedStart
                             );
                         }
                     }

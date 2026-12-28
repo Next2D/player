@@ -1,5 +1,4 @@
 import {
-    $isMaskDrawing,
     $setMaskDrawing,
     $clipLevels
 } from "../../Mask";
@@ -31,14 +30,14 @@ export const execute = (): void =>
         currentAttachmentObject.clipLevel
     );
 
-    if (!$isMaskDrawing()) {
-        $setMaskDrawing(true);
+    // 入れ子のときは、外側のマスクで描く設定 (EQUAL / KEEP) のままなので、毎回マスクを書く設定にする
+    // Inside another mask the state still tests the outer one (EQUAL / KEEP), so always switch to writing
+    $setMaskDrawing(true);
 
-        $enableStencilTest();
-        $gl.enable($gl.SAMPLE_ALPHA_TO_COVERAGE);
+    $enableStencilTest();
+    $gl.enable($gl.SAMPLE_ALPHA_TO_COVERAGE);
 
-        $gl.stencilFunc($gl.ALWAYS, 0, 0xff);
-        $gl.stencilOp($gl.ZERO, $gl.INVERT, $gl.INVERT);
-        $gl.colorMask(false, false, false, false);
-    }
+    $gl.stencilFunc($gl.ALWAYS, 0, 0xff);
+    $gl.stencilOp($gl.ZERO, $gl.INVERT, $gl.INVERT);
+    $gl.colorMask(false, false, false, false);
 };

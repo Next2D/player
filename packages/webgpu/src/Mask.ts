@@ -108,6 +108,71 @@ export const $clipBounds: Map<number, Float32Array> = new Map();
 export const $clipLevels: Map<number, number> = new Map();
 
 /**
+ * @description レイヤーの中にいる間、外側のマスクの状態を預かる
+ *              Keeps the state of the outer masks while inside a layer
+ *
+ * @type {array}
+ */
+const $maskStack: {
+    "drawing": boolean;
+    "testEnabled": boolean;
+    "reference": number;
+    "bounds": Map<number, Float32Array>;
+    "levels": Map<number, number>;
+}[] = [];
+
+/**
+ * @description レイヤーは専用の描画先で、マスクは無い状態から始まる。外側の判定をそのまま使うと、
+ *              空のステンシルと比べて中身が全て消えるので、レイヤーに入る前に預ける。
+ *              A layer has its own target and starts without a mask. Keeping the outer test would compare against
+ *              an empty stencil and drop everything, so the state is put aside before entering the layer.
+ *
+ * @return {void}
+ */
+export const $pushMaskState = (): void =>
+{
+    $maskStack.push({
+        "drawing": $maskDrawingState,
+        "testEnabled": $maskTestEnabled,
+        "reference": $maskStencilReference,
+        "bounds": new Map($clipBounds),
+        "levels": new Map($clipLevels)
+    });
+    $maskDrawingState     = false;
+    $maskTestEnabled      = false;
+    $maskStencilReference = 0;
+    $clipBounds.clear();
+    $clipLevels.clear();
+};
+
+/**
+ * @description レイヤーから出たあと、預けた外側のマスクの状態を戻す
+ *              Puts the state of the outer masks back after leaving the layer
+ *
+ * @return {void}
+ */
+export const $popMaskState = (): void =>
+{
+    const state = $maskStack.pop();
+
+    $maskDrawingState     = state ? state.drawing : false;
+    $maskTestEnabled      = state ? state.testEnabled : false;
+    $maskStencilReference = state ? state.reference : 0;
+    $clipBounds.clear();
+    $clipLevels.clear();
+    if (!state) {
+        return ;
+    }
+
+    for (const [level, bounds] of state.bounds) {
+        $clipBounds.set(level, bounds);
+    }
+    for (const [level, value] of state.levels) {
+        $clipLevels.set(level, value);
+    }
+};
+
+/**
  * @description マスク関連の全状態をリセットする
  *              Reset all mask-related state to initial values
  *
@@ -118,6 +183,7 @@ export const $resetMaskState = (): void =>
     $maskDrawingState = false;
     $maskTestEnabled = false;
     $maskStencilReference = 0;
+    $maskStack.length = 0;
     $clipBounds.clear();
     $clipLevels.clear();
 };

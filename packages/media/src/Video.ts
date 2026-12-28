@@ -157,11 +157,14 @@ export class Video extends DisplayObject
     public paused: boolean;
 
     /**
+     * @description 次のフレームの更新の予約 id
+     *              Id of the update scheduled for the next frame
+     *
      * @type {number}
      * @default -1
-     * @private
+     * @protected
      */
-    private _$timerId: number;
+    public $timerId: number;
 
     /**
      * @type {number}
@@ -204,7 +207,7 @@ export class Video extends DisplayObject
 
         // private params
         this._$src       = "";
-        this._$timerId   = -1;
+        this.$timerId    = -1;
         this._$volume    = 1;
 
         // element
@@ -332,7 +335,7 @@ export class Video extends DisplayObject
         this.paused = true;
         this.$videoElement.pause();
 
-        cancelAnimationFrame(this._$timerId);
+        cancelAnimationFrame(this.$timerId);
 
         if (this.willTrigger(VideoEvent.PAUSE)) {
             this.dispatchEvent(new VideoEvent(VideoEvent.PAUSE));
@@ -365,7 +368,10 @@ export class Video extends DisplayObject
         this.$videoElement.volume = this._$volume;
         await this.$videoElement.play();
 
-        this._$timerId = videoPlayEventUseCase(this);
+        // 更新が二重に動かないよう、残っている予約を取り消してから始める
+        // Cancel any scheduled update first so that only one update loop runs
+        cancelAnimationFrame(this.$timerId);
+        videoPlayEventUseCase(this);
     }
 
     /**

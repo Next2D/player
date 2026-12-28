@@ -1,6 +1,7 @@
 import { execute as variantsBlendInstanceShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendInstanceShaderService";
 import { execute as shaderInstancedManagerDrawArraysInstancedUseCase } from "../../Shader/ShaderInstancedManager/usecase/ShaderInstancedManagerDrawArraysInstancedUseCase";
 import { execute as blendOperationUseCase } from "../../Blend/usecase/BlendOperationUseCase";
+import { execute as blendResetService } from "../../Blend/service/BlendResetService";
 import { execute as frameBufferManagerTransferAtlasTextureService } from "../../FrameBufferManager/service/FrameBufferManagerTransferAtlasTextureService";
 import { $currentBlendMode } from "../../Blend";
 
@@ -26,6 +27,10 @@ export const execute = (): void =>
     shaderInstancedManagerDrawArraysInstancedUseCase(
         shaderInstancedManager
     );
+
+    // 消去などの合成設定を残すと、後に続くフィルターや複写の描画まで消えてしまう
+    // Leaving a mode such as erase active would also wipe out the filter and copy draws that follow
+    blendResetService();
 
     shaderInstancedManager.clear();
 };

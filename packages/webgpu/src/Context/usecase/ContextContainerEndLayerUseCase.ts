@@ -15,6 +15,7 @@ import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/G
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/FilterApplyGradientGlowFilterUseCase";
 import { execute as filterApplyDisplacementMapFilterUseCase } from "../../Filter/DisplacementMapFilter/FilterApplyDisplacementMapFilterUseCase";
 import { execute as blendApplyComplexBlendUseCase } from "../../Blend/usecase/BlendApplyComplexBlendUseCase";
+import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
 import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
 
 /**
@@ -48,7 +49,7 @@ const $entries3: GPUBindGroupEntry[] = [
  * @description シンプルなブレンドモードのセット
  *              Set of simple blend modes
  */
-const $SIMPLE_BLEND_MODES: ReadonlySet<IBlendMode> = new Set([
+export const $SIMPLE_BLEND_MODES: ReadonlySet<IBlendMode> = new Set([
     "normal", "layer", "add", "screen", "alpha", "erase", "copy"
 ] as IBlendMode[]);
 
@@ -64,7 +65,7 @@ const $identityColorTransform = new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]);
  * @param {Float32Array | null} ct カラートランスフォーム配列 / Color transform array
  * @return {boolean} 恒等変換の場合true / True if identity transform
  */
-const $isIdentityColorTransform = (ct: Float32Array | null): boolean => {
+export const $isIdentityColorTransform = (ct: Float32Array | null): boolean => {
     if (!ct) {
         return true;
     }
@@ -80,7 +81,7 @@ const $isIdentityColorTransform = (ct: Float32Array | null): boolean => {
  * @param {Float32Array} color_transform カラートランスフォーム配列 / Color transform array
  * @return {IAttachmentObject} カラートランスフォーム適用後のアタッチメント / Attachment with color transform applied
  */
-const $applyColorTransform = (
+export const $applyColorTransform = (
     config: ILocalFilterConfig,
     attachment: IAttachmentObject,
     color_transform: Float32Array
@@ -206,7 +207,7 @@ const $copyRegionToFilterAttachment = (
  * @param {BufferManager} buffer_manager バッファマネージャ / Buffer manager
  * @return {void}
  */
-const $drawFilterResultToMain = (
+export const $drawFilterResultToMain = (
     config: ILocalFilterConfig,
     filter_attachment: IAttachmentObject,
     main_attachment: IAttachmentObject,
@@ -245,6 +246,12 @@ const $drawFilterResultToMain = (
 
     const mainWidth = main_attachment.width;
     const mainHeight = main_attachment.height;
+
+    // 描画先の右や下に完全に外れているものは描かない (大きさが負のテクスチャを作ると例外になる)
+    // Skip what is entirely past the right or bottom edge (a negative texture size throws)
+    if (drawX >= mainWidth || drawY >= mainHeight) {
+        return;
+    }
     if (drawX + drawWidth > mainWidth) {
         drawWidth = mainWidth - drawX;
     }
@@ -254,34 +261,25 @@ const $drawFilterResultToMain = (
 
     if ($SIMPLE_BLEND_MODES.has(blend_mode)) {
 
-        const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-
         let pipelineName: string;
         switch (blend_mode) {
             case "add":
-                pipelineName = useMsaa ? "filter_output_add_msaa" : "filter_output_add";
-                break;
             case "screen":
-                pipelineName = useMsaa ? "filter_output_screen_msaa" : "filter_output_screen";
-                break;
             case "alpha":
-                pipelineName = useMsaa ? "filter_output_alpha_msaa" : "filter_output_alpha";
-                break;
             case "erase":
-                pipelineName = useMsaa ? "filter_output_erase_msaa" : "filter_output_erase";
+                pipelineName = `filter_output_${blend_mode}`;
                 break;
             case "copy":
-                pipelineName = useMsaa ? "texture_copy_bgra_msaa" : "texture_copy_bgra";
+                pipelineName = "texture_copy_bgra";
                 break;
             default:
-                pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
+                pipelineName = "filter_output";
                 break;
         }
 
-        const pipeline = config.pipelineManager.getPipeline(pipelineName);
         const bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
 
-        if (!pipeline || !bindGroupLayout) {
+        if (!bindGroupLayout) {
             return;
         }
 
@@ -303,16 +301,6 @@ const $drawFilterResultToMain = (
             "entries": $entries3
         });
 
-        const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture.view;
-        const resolveTarget = null;
-        if (useMsaa) {
-            // リゾルブ遅延: 書き込みパスでは解決しない
-            main_attachment.msaaDirty = true;
-        }
-        const renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
-            colorView, 0, 0, 0, 0, "load", resolveTarget
-        );
-
         // Viewportはfloat値でサブピクセル精度を維持（WebGLのsetTransform相当）
         const vpX = Math.max(0, drawX);
         const vpY = Math.max(0, drawY);
@@ -327,8 +315,13 @@ const $drawFilterResultToMain = (
             return;
         }
 
-        const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);
-        passEncoder.setPipeline(pipeline);
+        const passEncoder = maskBeginOutputPassService(
+            config.commandEncoder, config.frameBufferManager, config.pipelineManager,
+            main_attachment, pipelineName
+        );
+        if (!passEncoder) {
+            return;
+        }
         passEncoder.setBindGroup(0, bindGroup);
         passEncoder.setViewport(vpX, vpY, vpW, vpH, 0, 1);
         passEncoder.setScissorRect(scissorX, scissorY, scissorW, scissorH);
@@ -343,8 +336,14 @@ const $drawFilterResultToMain = (
             config.commandEncoder, config.frameBufferManager, main_attachment
         );
 
+        // 背景はフィルター結果と同じ大きさで読む。はみ出した分を切り詰めると、結果とずれて伸び縮みする。
+        // 出力は最近傍で読むので、整数の位置に揃えても表示は変わらない
+        // Read the backdrop at the size of the filter result; cropping it would stretch it against the result.
+        // The output samples nearest, so snapping to whole pixels does not change what is shown
+        const blendX = Math.round(x);
+        const blendY = Math.round(y);
         const dstAttachment = $copyRegionToFilterAttachment(
-            config, main_attachment, drawX, drawY, drawWidth, drawHeight
+            config, main_attachment, blendX, blendY, filter_attachment.width, filter_attachment.height
         );
 
         $uniform8[0] = $identityColorTransform[0];
@@ -369,15 +368,12 @@ const $drawFilterResultToMain = (
         );
 
         // 結果をメインに描画
-        const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-        const resultPipelineName = useMsaa ? "filter_complex_blend_output_msaa" : "filter_complex_blend_output";
-        const resultPipeline = config.pipelineManager.getPipeline(resultPipelineName);
         const resultLayout = config.pipelineManager.getBindGroupLayout("positioned_texture");
 
-        if (resultPipeline && resultLayout && blendedAttachment.texture && main_attachment.texture) {
+        if (resultLayout && blendedAttachment.texture && main_attachment.texture) {
 
-            $uniform8[0] = drawX;
-            $uniform8[1] = drawY;
+            $uniform8[0] = blendX;
+            $uniform8[1] = blendY;
             $uniform8[2] = blendedAttachment.width;
             $uniform8[3] = blendedAttachment.height;
             $uniform8[4] = main_attachment.width;
@@ -396,21 +392,15 @@ const $drawFilterResultToMain = (
                 "entries": $entries3
             });
 
-            const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture.view;
-            const resolveTarget = null;
-            if (useMsaa) {
-            // リゾルブ遅延: 書き込みパスでは解決しない
-                main_attachment.msaaDirty = true;
-            }
-            const renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
-                colorView, 0, 0, 0, 0, "load", resolveTarget
+            const passEncoder = maskBeginOutputPassService(
+                config.commandEncoder, config.frameBufferManager, config.pipelineManager,
+                main_attachment, "filter_complex_blend_output"
             );
-
-            const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);
-            passEncoder.setPipeline(resultPipeline);
-            passEncoder.setBindGroup(0, bindGroup);
-            passEncoder.draw(6, 1, 0, 0);
-            passEncoder.end();
+            if (passEncoder) {
+                passEncoder.setBindGroup(0, bindGroup);
+                passEncoder.draw(6, 1, 0, 0);
+                passEncoder.end();
+            }
         }
 
         config.frameBufferManager.releaseTemporaryAttachment(dstAttachment);

@@ -140,4 +140,40 @@ describe("CacheIdRegistry", () =>
         expect(store.$removeIds).not.toContain(+b);
         expect(registry.size).toBe(1);
     });
+
+    it("左端の列が同じまま中央を書き換えた同じ Uint8Array でも、別の ID になる", () =>
+    {
+        const buffer = new Uint8Array(64 * 64 * 4).fill(255);
+        const a = registry.acquireBitmap({}, buffer, 64, 64);
+        for (let y = 8; y < 56; ++y) {
+            buffer.fill(0, (y * 64 + 8) * 4, (y * 64 + 56) * 4);
+        }
+        expect(registry.acquireBitmap({}, buffer, 64, 64)).not.toBe(a);
+    });
+
+    it("大きな Uint8Array の 1 バイトだけを書き換えても別の ID になり、書き換えなければ同じ ID のまま", () =>
+    {
+        const buffer = new Uint8Array(512 * 512 * 4).fill(255);
+        const a = registry.acquireBitmap({}, buffer, 512, 512);
+        expect(registry.acquireBitmap({}, buffer, 512, 512)).toBe(a);
+        for (const position of [0, 1100, 500001, buffer.length - 1]) {
+            const before = registry.acquireBitmap({}, buffer, 512, 512);
+            buffer[position] ^= 1;
+            expect(registry.acquireBitmap({}, buffer, 512, 512)).not.toBe(before);
+        }
+    });
+
+    it("描画データを作る間は同じ配列を 1 回だけ調べ、次の回には書き換えに気づく", () =>
+    {
+        const buffer = new Uint8Array(64 * 64 * 4).fill(255);
+        registry.beginPass();
+        const a = registry.acquireBitmap({}, buffer, 64, 64);
+        expect(registry.acquireBitmap({}, buffer, 64, 64)).toBe(a);
+        registry.endPass();
+
+        buffer.fill(0, 8000, 9000);
+        registry.beginPass();
+        expect(registry.acquireBitmap({}, buffer, 64, 64)).not.toBe(a);
+        registry.endPass();
+    });
 });

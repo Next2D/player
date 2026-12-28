@@ -7,6 +7,62 @@ import { execute as textFieldRenderUseCase } from "../../TextField/usecase/TextF
 import { execute as videoRenderUseCase } from "../../Video/usecase/VideoRenderUseCase";
 import { execute as displayObjectContainerClipRenderUseCase } from "./DisplayObjectContainerClipRenderUseCase";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
+import { execute as displayObjectReportErrorService } from "../../DisplayObject/service/DisplayObjectReportErrorService";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
+
+/**
+ * @type {Float32Array}
+ * @const
+ */
+const $IDENTITY_MATRIX: Float32Array = new Float32Array([1, 0, 0, 1, 0, 0]);
+
+/**
+ * @type {Float32Array}
+ * @const
+ */
+const $TRANSPARENT_COLOR: Float32Array = new Float32Array([1, 1, 1, 0, 0, 0, 0, 0]);
+
+/**
+ * @description cacheAsBitmapのキャッシュを、Shapeと同様にmatrix/renderScaleで描画します。
+ *              Draw a cacheAsBitmap cache with matrix/renderScale, the same as Shape.
+ *
+ * @param  {Node} node
+ * @param  {string} blend_mode
+ * @param  {Float32Array} matrix
+ * @param  {Float32Array} color_transform
+ * @param  {number} render_scale_x
+ * @param  {number} render_scale_y
+ * @return {void}
+ * @method
+ * @private
+ */
+const $drawCacheNode = (
+    node: Node,
+    blend_mode: ReturnType<typeof displayObjectGetBlendModeService>,
+    matrix: Float32Array,
+    color_transform: Float32Array,
+    render_scale_x: number,
+    render_scale_y: number
+): void => {
+
+    const a = matrix[0] / render_scale_x;
+    const b = matrix[1] / render_scale_x;
+    const c = matrix[2] / render_scale_y;
+    const d = matrix[3] / render_scale_y;
+
+    $context.globalAlpha = Math.min(Math.max(0, color_transform[3] + color_transform[7] / 255), 1);
+    $context.globalCompositeOperation = blend_mode;
+    $context.setTransform(a, b, c, d, matrix[4], matrix[5]);
+
+    // 背景を読むブレンドは、この大きさの範囲で合成する。変換後のキャッシュが収まる大きさを渡す
+    // Blends that read the backdrop work on an area of this size, so pass one that holds the transformed cache
+    $context.drawDisplayObject(
+        node, 0, 0,
+        Math.abs(a) * node.w + Math.abs(c) * node.h,
+        Math.abs(b) * node.w + Math.abs(d) * node.h,
+        color_transform
+    );
+};
 
 /**
  * @description DisplayObjectContainerの描画を実行します。
@@ -84,18 +140,9 @@ export const execute = (
                 // キャッシュ済み: Shapeと同様にmatrix/renderScaleで描画
                 const cachedNode = $cacheStore.get(uniqueKey, "bNode") as Node;
                 if (cachedNode) {
-                    $context.globalAlpha = Math.min(Math.max(0, colorTransform[3] + colorTransform[7] / 255), 1);
-                    $context.globalCompositeOperation = blendMode;
-                    $context.setTransform(
-                        matrix[0] / cacheRenderScaleX, matrix[1] / cacheRenderScaleX,
-                        matrix[2] / cacheRenderScaleY, matrix[3] / cacheRenderScaleY,
-                        matrix[4], matrix[5]
-                    );
-                    $context.drawDisplayObject(
-                        cachedNode,
-                        filterBounds[0], filterBounds[1],
-                        filterBounds[2], filterBounds[3],
-                        colorTransform
+                    $drawCacheNode(
+                        cachedNode, blendMode, matrix, colorTransform,
+                        cacheRenderScaleX, cacheRenderScaleY
                     );
                 }
                 return index;
@@ -124,7 +171,7 @@ export const execute = (
 
                 // キャッシュされたフィルターテクスチャを描画
                 $context.containerDrawCachedFilter(
-                    blendMode, matrix, colorTransform,
+                    blendMode, matrix, displayObjectGetFilterColorTransformService(colorTransform),
                     filterBounds, uniqueKey, filterKey
                 );
                 return index;
@@ -160,7 +207,19 @@ export const execute = (
     let cacheNode: Node | null = null;
     if (useCacheAsBitmap) {
         // cacheAsBitmap: temp FBO作成→子要素描画→アトラスノードへコピー
-        cacheNode = $context.containerBeginAtlasNode(layerWidth, layerHeight);
+        try {
+            cacheNode = $context.containerBeginAtlasNode(layerWidth, layerHeight);
+        } catch (error) {
+            // アトラスに入らない大きさなど。中身を捨てる描画先で子を描き、後ろの描画を続ける
+            // Too large for the atlas, for example. Draw the children into a target that is thrown away
+            // and keep drawing what follows
+            displayObjectReportErrorService(error);
+            const maxSize = $context.renderMaxSize;
+            $context.containerBeginLayer(
+                Math.max(1, Math.min(layerWidth  || 1, maxSize)),
+                Math.max(1, Math.min(layerHeight || 1, maxSize))
+            );
+        }
     } else if (useLayer) {
         $context.containerBeginLayer(layerWidth, layerHeight);
     }
@@ -221,7 +280,10 @@ export const execute = (
             canRenderMask = true;
         }
 
+        // 画面外のマスクで隠れた子も、描かない印の 0 を 1 つ持つ。読まないと後ろのデータがずれる
+        // A child hidden by an off-screen mask still carries one 0; skipping it would shift the following data
         if (!canRenderMask) {
+            index++;
             continue;
         }
 
@@ -304,7 +366,13 @@ export const execute = (
     }
 
     // end mask
-    if (endClipDepth || useMaskDisplayObject) {
+    // タイムラインのマスクは、始めたときだけ終える。入れ物のマスクと重なっていれば、両方を終える
+    // Leave the timeline mask only if it was started, and both of them when a container mask is active too
+    if (endClipDepth && canRenderMask) {
+        $context.restore();
+        $context.leaveMask();
+    }
+    if (useMaskDisplayObject) {
         $context.restore();
         $context.leaveMask();
     }
@@ -323,22 +391,20 @@ export const execute = (
         $cacheStore.set(uniqueKey, "bKey", filterKey);
 
         // アトラスからインスタンス描画（Shapeと同様にmatrix/renderScaleで描画）
-        $context.globalAlpha = Math.min(Math.max(0, colorTransform![3] + colorTransform![7] / 255), 1);
-        $context.globalCompositeOperation = blendMode;
-        $context.setTransform(
-            matrix![0] / cacheRenderScaleX, matrix![1] / cacheRenderScaleX,
-            matrix![2] / cacheRenderScaleY, matrix![3] / cacheRenderScaleY,
-            matrix![4], matrix![5]
+        $drawCacheNode(
+            cacheNode, blendMode, matrix!, colorTransform!,
+            cacheRenderScaleX, cacheRenderScaleY
         );
-        $context.drawDisplayObject(
-            cacheNode,
-            filterBounds![0], filterBounds![1],
-            filterBounds![2], filterBounds![3],
-            colorTransform!
+    } else if (useCacheAsBitmap) {
+        // アトラスに確保できなかったもの: 透明にして捨てる
+        // Nothing was allocated in the atlas: throw the result away by drawing it transparent
+        $context.containerEndLayer(
+            "normal", $IDENTITY_MATRIX, $TRANSPARENT_COLOR,
+            false, null, null, uniqueKey, filterKey
         );
     } else if (useLayer) {
         $context.containerEndLayer(
-            blendMode, matrix!, colorTransform,
+            blendMode, matrix!, displayObjectGetFilterColorTransformService(colorTransform!),
             useFilter, filterBounds, filterParams,
             uniqueKey, filterKey,
             layerScaleX, layerScaleY

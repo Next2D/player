@@ -17,6 +17,10 @@ import {
  */
 export const execute = async (video: Video): Promise<void> =>
 {
+    // play() は読み込み済みのときだけ、毎フレームの更新と再生中の一覧への登録を始める。先に印を付ける
+    // play() starts the per-frame update and the playing list entry only for a loaded video, so mark it first
+    video.loaded = true;
+
     if (video.autoPlay) {
         if (!$isAudioContext()) {
             video.muted = true;
@@ -25,7 +29,6 @@ export const execute = async (video: Video): Promise<void> =>
         await video.play();
     }
 
-    video.loaded = true;
     videoApplyChangesService(video);
 
     if (video.willTrigger(Event.COMPLETE)) {

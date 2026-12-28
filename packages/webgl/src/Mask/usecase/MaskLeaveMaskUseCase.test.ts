@@ -208,7 +208,7 @@ vi.mock("../../WebGLUtil.ts", async (importOriginal) =>
             {
                 switch (mask) {
                     case 0xff:
-                    case 0x4:
+                    case 0xfc: // 抜けた 3 段目以上のビット
                         break;
                     default:
                         throw new Error("Invalid mask");

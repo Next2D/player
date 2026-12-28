@@ -18,6 +18,16 @@ export const execute = (video: Video): void =>
 
     if (video.loop) {
         video.currentTime = 0;
+
+        // ENDED の処理の中で pause() されたときは、止めたままにする
+        // Stay stopped when pause() was called while handling ENDED
+        const element = video.$videoElement;
+        if (element && !video.paused) {
+            element.currentTime = 0;
+            // 再生が始まる前に pause() されると拒否されるが、止めるのが正しいので何もしない
+            // Rejected when paused before playback starts, which is the expected result
+            element.play().catch((): void => { /* noop */ });
+        }
         return ;
     }
 

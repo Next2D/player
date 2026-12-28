@@ -97,9 +97,9 @@ describe("TextFieldRenderUseCase.js test", () => {
         // colorTransform (8)
         data.push(1, 1, 1, 1, 0, 0, 0, 0);
         // bounds (4)
-        data.push(0, 0, 100, 50);
+        data.push(40, 25, 140, 75);
         // baseBounds (4)
-        data.push(0, 0, 100, 50);
+        data.push(30, 5, 130, 55);
         // uniqueKey, cacheKey
         data.push(5, 0);
         // changed
@@ -127,6 +127,8 @@ describe("TextFieldRenderUseCase.js test", () => {
         const result = execute(renderQueue, 0);
 
         expect($context.applyFilter).toHaveBeenCalledTimes(1);
+        // 原点から離れた文字は、左上の画面上の位置に置く
+        expect(Array.from(vi.mocked($context.applyFilter).mock.calls[0][6])).toEqual([1, 0, 0, 1, 40, 25]);
         expect(result).toBe(data.length);
     });
 
@@ -154,11 +156,12 @@ describe("TextFieldRenderUseCase.js test", () => {
         data.push(99);
         // hasCache = 1
         data.push(1);
+        // blendMode, useFilter (描かなくても読み進める。残すと後ろのデータがずれる)
+        data.push(0, 0);
 
         const renderQueue = new Float32Array(data);
         const result = execute(renderQueue, 0);
 
-        // Should return early at hasCache position + 1
         expect(result).toBe(data.length);
     });
 });
@@ -209,7 +212,7 @@ describe("TextField color transform queue offset", () => {
         expect(Object.is($context.globalAlpha, expected)).toBe(true);
     });
 
-    it("keeps eight-element filter views tied to each input queue", () => {
+    it("converts the filter color of each input queue without changing the queue", () => {
         const data = [...header(1, 0.5, 64), 1, 0, 1, 1, -5, -5, 110, 60, 3, 1, 2, 1];
         const first = queue(data);
         const second = queue(data);
@@ -219,14 +222,14 @@ describe("TextField color transform queue offset", () => {
         expect(execute(second, 3)).toBe(data.length + 3);
         const calls = vi.mocked($context.applyFilter).mock.calls;
         expect(calls).toHaveLength(2);
-        expect(Array.from(calls[0][7])).toEqual(color);
-        expect(calls[0][7].length).toBe(8);
-        expect(calls[0][7].buffer).toBe(first.buffer);
-        expect(calls[0][7].byteOffset).toBe(first.byteOffset + 9 * 4);
-        expect(calls[1][7].buffer).toBe(second.buffer);
+        expect(calls[0][7]).toEqual(new Float32Array([
+            ...color.slice(0, 3), Math.min(Math.max(0, color[3] + color[7] / 255), 1),
+            color[4] / 255, color[5] / 255, color[6] / 255, 0
+        ]));
+        expect(Array.from(first.subarray(9, 17))).toEqual(color);
         expect(calls[1][7][0]).toBe(0.875);
         expect(calls[0][7][0]).toBe(0.25);
-        expect(subarray).toHaveBeenCalledTimes(5);
+        expect(subarray).toHaveBeenCalledTimes(6);
         expect($context.drawDisplayObject).not.toHaveBeenCalled();
     });
 
