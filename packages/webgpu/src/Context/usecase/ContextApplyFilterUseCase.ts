@@ -401,7 +401,7 @@ const $drawFilterToMain = (
 
     // シンプルなブレンドモードの場合
     if ($isSimpleBlendMode(blend_mode)) {
-        // MSAA有効時はMSAA版パイプラインを使用してmsaaTextureに描画→texture.viewにresolve
+        // MSAA有効時はMSAA版パイプラインを使用してmsaaTextureに描画
         const useMsaa = mainAttachment.msaa && mainAttachment.msaaTexture?.view;
 
         // マスクが有効かチェック
@@ -472,9 +472,11 @@ const $drawFilterToMain = (
             "entries": $entries3
         });
 
-        // MSAA有効時はmsaaTextureに描画してtexture.viewにresolve
+        // MSAA への描画は、ここでは解決 (リゾルブ) しない。解決は範囲を絞れず毎回全面になるので、
+        // 印だけを付け、解決済みの絵を読む直前に 1 回で済ませる (ほかの描画と同じ)
+        // Do not resolve here: a resolve always covers the whole attachment, so only mark it dirty and
+        // resolve once, right before the resolved image is read, as the other drawings do
         const colorView = useMsaa ? mainAttachment.msaaTexture!.view : mainAttachment.texture.view;
-        const resolveTarget = useMsaa ? mainAttachment.texture.view : null;
 
         let renderPassDescriptor: GPURenderPassDescriptor;
         if (useStencil) {
@@ -486,14 +488,14 @@ const $drawFilterToMain = (
                 stencilView,
                 "load",
                 "load",
-                resolveTarget
+                null
             );
         } else {
             renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
                 colorView,
                 0, 0, 0, 0,
                 "load",
-                resolveTarget
+                null
             );
         }
 
@@ -511,6 +513,10 @@ const $drawFilterToMain = (
         // 描画が有効な範囲内でのみ実行
         if (scissorW <= 0 || scissorH <= 0 || scissorX >= mainWidth || scissorY >= mainHeight) {
             return;
+        }
+
+        if (useMsaa) {
+            mainAttachment.msaaDirty = true;
         }
 
         const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);

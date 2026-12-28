@@ -215,6 +215,34 @@ describe("ContextApplyFilterUseCase", () =>
             expect(device.queue.writeBuffer).not.toHaveBeenCalled();
         });
 
+        it("does not resolve the MSAA attachment on every output, and only marks it dirty", () =>
+        {
+            const frameBufferManager = createMockFrameBufferManager();
+            const mainAttachment = {
+                "width": 800,
+                "height": 600,
+                "msaa": true,
+                "msaaDirty": false,
+                "msaaTexture": { "view": { "label": "msaaView" } },
+                "texture": { "resource": {}, "view": { "label": "mainTextureView" } }
+            };
+            const bufferManager = createMockBufferManager();
+            execute(createMockNode(), 100, 80, false,
+                new Float32Array([1, 0, 0, 1, 0, 0]),
+                new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]), "normal",
+                new Float32Array([0, 0, 100, 80]), new Float32Array([1, 5, 5, 1]),
+                { "device": createMockDevice(), "commandEncoder": createMockCommandEncoder(), bufferManager,
+                    frameBufferManager, "pipelineManager": createMockPipelineManager(),
+                    "textureManager": createMockTextureManager(), "mainAttachment": mainAttachment as any },
+                {} as GPUTextureView, bufferManager);
+
+            const calls = vi.mocked(frameBufferManager.createRenderPassDescriptor).mock.calls
+                .filter((args) => args[0] === mainAttachment.msaaTexture.view as unknown);
+            expect(calls.length).toBe(1);
+            expect(calls[0][6]).toBe(null);
+            expect(mainAttachment.msaaDirty).toBe(true);
+        });
+
         it("should apply blur filter (type 1)", () =>
         {
             const node = createMockNode();
