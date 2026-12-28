@@ -4,6 +4,7 @@ import type { Shape } from "../../Shape";
 import type { ShapeBatch } from "../../ShapeBatch";
 import type { Video } from "@next2d/media";
 import type { TextField } from "@next2d/text";
+import { $cacheIdRegistry } from "@next2d/cache";
 import { renderQueue } from "@next2d/render-queue";
 import { stage } from "../../Stage";
 import { execute as displayObjectContainerGenerateRenderQueueUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerGenerateRenderQueueUseCase";
@@ -44,6 +45,10 @@ export const execute = <D extends DisplayObject> (
     // キャッシュを使う Shape の一覧は、回ごとに空から始める
     // The list of cache-hit shapes starts empty for each pass
     $renderRecordState.hitShapes.length = 0;
+
+    // 作り終えるまで画像の中身は変わらないので、同じ配列は 1 回だけ調べる
+    // Image contents cannot change until generation ends, so each array is checked only once
+    $cacheIdRegistry.beginPass();
 
     switch (true) {
 
@@ -103,6 +108,8 @@ export const execute = <D extends DisplayObject> (
             break;
 
     }
+
+    $cacheIdRegistry.endPass();
 
     display_object.changed = false;
 
