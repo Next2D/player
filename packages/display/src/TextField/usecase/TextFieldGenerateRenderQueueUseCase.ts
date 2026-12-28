@@ -342,7 +342,7 @@ export const execute = (
     if (text_field.filters?.length) {
 
         const bounds = $getBoundsArray(0, 0, 0, 0);
-        const paramsLength = $prepareFilterBuffers(text_field.filters, bounds);
+        const paramsLength = $prepareFilterBuffers(text_field.filters, bounds, text_field);
 
         if (paramsLength > 0) {
             renderQueue.push7(
@@ -350,7 +350,7 @@ export const execute = (
                 bounds[0], bounds[1], bounds[2], bounds[3],
                 paramsLength
             );
-            $pushFilterBuffers(text_field.filters);
+            $pushFilterBuffers(text_field.filters, text_field);
         } else {
             renderQueue.push1(0);
         }

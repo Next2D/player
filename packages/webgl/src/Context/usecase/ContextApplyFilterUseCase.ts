@@ -84,8 +84,8 @@ export const execute = (
     const fKey = $cacheStore.get(unique_key, "fKey");
     const cacheTextureObject = $cacheStore.get(unique_key, "fTexture") as ITextureObject | null;
     if (fKey === key && cacheTextureObject) {
-        if (updated) {
-            // 同 filterKey で更新あり: 旧テクスチャを解放して再生成
+        if (updated || $cacheStore.get(unique_key, "fDrawId") !== node.drawId) {
+            // 同 filterKey で、フィルターの更新か図形の描き直しがあり: 旧テクスチャを解放して再生成
             textureManagerReleaseTextureObjectUseCase(cacheTextureObject);
         } else {
             // 同 filterKey で更新なし: キャッシュをそのまま再利用
@@ -331,6 +331,7 @@ export const execute = (
 
     if (!useCache) {
         $cacheStore.set(unique_key, "fKey", key);
+        $cacheStore.set(unique_key, "fDrawId", node.drawId);
         $cacheStore.set(unique_key, "fTexture", textureObject);
         $cacheStore.set(unique_key, "offsetX", offsetX);
         $cacheStore.set(unique_key, "offsetY", offsetY);

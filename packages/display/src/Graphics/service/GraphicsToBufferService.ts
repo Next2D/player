@@ -227,6 +227,7 @@ export const execute = (recodes: any[] | null): Float32Array =>
             case $BITMAP_FILL:
             case $BITMAP_STROKE:
                 {
+                    const start = offset - 1;
                     if (type === $BITMAP_STROKE) {
                         work[offset++] = recodes[idx++];
                         work[offset++] = $capsToNumber(recodes[idx++]);
@@ -237,6 +238,9 @@ export const execute = (recodes: any[] | null): Float32Array =>
                     const bitmapData: BitmapData = recodes[idx++];
                     const buffer = bitmapData.buffer;
                     if (!buffer) {
+                        // 塗る画素が無いので、書いた命令ごと取り消す (命令番号だけ残すと、続きを画像の値として読んでしまう)
+                        // Nothing to paint: drop the whole command, or what follows is read as its values
+                        offset = start;
                         idx += 3;
                         break;
                     }

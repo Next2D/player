@@ -275,9 +275,10 @@ export class PathCommand
      * @param {number} x
      * @param {number} y
      * @param {number} radius
+     * @param {number} [pixel_scale=0] 曲線の座標 1 単位が画面上で何ピクセルになるか (bezierCurveTo と同じ)
      * @return {void}
      */
-    arc(x: number, y: number, radius: number): void
+    arc(x: number, y: number, radius: number, pixel_scale: number = 0): void
     {
         const r = radius;
         const k = radius * 0.5522847498307936; // 円を三次ベジェで近似するための定数
@@ -290,28 +291,28 @@ export class PathCommand
         this.bezierCurveTo(
             x + r, y + k,
             x + k, y + r,
-            x, y + r
+            x, y + r, pixel_scale
         );
 
         // 第2象限: (x, y + r) -> (x - r, y)
         this.bezierCurveTo(
             x - k, y + r,
             x - r, y + k,
-            x - r, y
+            x - r, y, pixel_scale
         );
 
         // 第3象限: (x - r, y) -> (x, y - r)
         this.bezierCurveTo(
             x - r, y - k,
             x - k, y - r,
-            x, y - r
+            x, y - r, pixel_scale
         );
 
         // 第4象限: (x, y - r) -> (x + r, y) - 終点は始点と同じ
         this.bezierCurveTo(
             x + k, y - r,
             x + r, y - k,
-            x + r, y
+            x + r, y, pixel_scale
         );
 
         // 閉じた円の終点を始点座標で強制上書き（浮動小数点誤差を排除）

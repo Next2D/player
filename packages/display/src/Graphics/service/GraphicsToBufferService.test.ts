@@ -245,4 +245,26 @@ describe("GraphicsToBufferService.js test", () =>
         expect(Array.from(second)).toEqual([Graphics.MOVE_TO, 3, 4]);
         expect(first.buffer).not.toBe(second.buffer);
     });
+
+    it("execute test case - bitmap without pixels is dropped and does not break what follows", () =>
+    {
+        const bitmap = { "width": 8, "height": 8, "buffer": null };
+        const expected = [Graphics.MOVE_TO, 1, 2, Graphics.LINE_TO, 3, 4, Graphics.FILL_STYLE, 255, 0, 0, 1];
+
+        const fill = expectSame(() => [
+            Graphics.MOVE_TO, 1, 2,
+            Graphics.BITMAP_FILL, bitmap, null, true, false,
+            Graphics.LINE_TO, 3, 4,
+            Graphics.FILL_STYLE, 255, 0, 0, 1
+        ]);
+        expect(Array.from(fill)).toEqual(expected);
+
+        const stroke = expectSame(() => [
+            Graphics.MOVE_TO, 1, 2,
+            Graphics.BITMAP_STROKE, 8, "none", "round", 3, bitmap, null, true, false,
+            Graphics.LINE_TO, 3, 4,
+            Graphics.FILL_STYLE, 255, 0, 0, 1
+        ]);
+        expect(Array.from(stroke)).toEqual(expected);
+    });
 });

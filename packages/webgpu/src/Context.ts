@@ -901,7 +901,16 @@ export class Context
      */
     arc (x: number, y: number, radius: number): void
     {
-        this.pathCommand.arc(x, y, radius);
+        // 円は 3 次ベジェ曲線で描くので、本数を bezierCurveTo と同じく画面上の誤差から決める
+        // Circles are drawn with cubic curves; choose the segment count from the on-screen error as bezierCurveTo does
+        const matrix = this.$matrix;
+        const scaleX = matrix[0] * matrix[0] + matrix[1] * matrix[1];
+        const scaleY = matrix[3] * matrix[3] + matrix[4] * matrix[4];
+
+        this.pathCommand.arc(
+            x, y, radius,
+            Math.sqrt(scaleX > scaleY ? scaleX : scaleY)
+        );
     }
 
     /**
@@ -3693,7 +3702,7 @@ export class Context
     reuseNode (node: Node): boolean
     {
         const root = this._nodeRoots.get(node);
-        if (!root || root !== $rootNodes[node.index] || !node.used) {
+        if (!root || root !== $rootNodes[node.index] || !node.used || node.pending) {
             return false;
         }
         $setActiveAtlasIndex(node.index);
@@ -3714,7 +3723,7 @@ export class Context
         const rootNode = $rootNodes[index];
 
         if (rootNode) {
-            rootNode.dispose(node.x, node.y, node.w, node.h);
+            rootNode.release(node);
         }
         this._nodeRoots.delete(node);
     }
@@ -3739,7 +3748,7 @@ export class Context
             const node = value as Node;
             const rootNode = $rootNodes[node.index];
             if (rootNode) {
-                rootNode.dispose(node.x, node.y, node.w, node.h);
+                rootNode.release(node);
             }
             this._nodeRoots.delete(node);
         } else if ("color" in value || "texture" in value) {
@@ -3756,6 +3765,11 @@ export class Context
      */
     transferMainCanvas (): void
     {
+        // このフレームで返された領域を木へ戻す
+        for (let idx = 0; idx < $rootNodes.length; ++idx) {
+            $rootNodes[idx]?.flush();
+        }
+
         // メインアタッチメントの内容をスワップチェーン（キャンバス）にコピー
         if (!this.$mainAttachmentObject || !this.$mainAttachmentObject.texture) {
             this.endFrame();

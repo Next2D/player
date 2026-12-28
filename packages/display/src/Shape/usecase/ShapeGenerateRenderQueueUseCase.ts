@@ -496,7 +496,7 @@ export const execute = (
     if (filters) {
 
         const bounds = $getBoundsArray(0, 0, 0, 0);
-        const paramsLength = $prepareFilterBuffers(filters, bounds);
+        const paramsLength = $prepareFilterBuffers(filters, bounds, shape);
 
         if (paramsLength > 0) {
             renderQueue.push7(
@@ -504,7 +504,7 @@ export const execute = (
                 bounds[0], bounds[1], bounds[2], bounds[3],
                 paramsLength
             );
-            $pushFilterBuffers(filters);
+            $pushFilterBuffers(filters, shape);
         } else {
             renderQueue.push1(0);
         }

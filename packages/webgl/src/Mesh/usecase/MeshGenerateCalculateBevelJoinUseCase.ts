@@ -26,14 +26,6 @@ export const execute = (
     const indexA = is_last ? 0 : rectangles.length - 1;
     const indexB = is_last ? rectangles.length - 1 : rectangles.length - 2;
 
-    // 曲線矩形同士の接合ではjoinを追加しない
-    // 曲線は滑らかに接続されているため、joinジオメトリは不要
-    const isRectACurve = rectangles[indexA].length > 15;
-    const isRectBCurve = rectangles[indexB].length > 15;
-    if (isRectACurve && isRectBCurve) {
-        return;
-    }
-
     const pathsA = meshFindOverlappingPathsService(x, y, r, rectangles[indexA]);
     const pathsB = meshFindOverlappingPathsService(x, y, r, rectangles[indexB]);
 

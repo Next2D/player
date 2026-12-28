@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Filter Redraw</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // フィルターを付けたまま中身やフィルターを変えた図形 (左) が、
+    // 最初からその状態で描いた図形 (右へ 240px) と同じ絵になること。?scene= で場面を選ぶ。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape } = next2d.display;
+        const { BlurFilter } = next2d.filters;
+        const scene = new URLSearchParams(location.search).get("scene");
+
+        const wait = (frames) => new Promise((resolve) => {
+            const tick = () => frames-- > 0 ? requestAnimationFrame(tick) : resolve();
+            tick();
+        });
+        const draw = (shape, color, size = 60) => {
+            shape.graphics.clear().beginFill(color).drawRect(0, 0, size, size).endFill();
+        };
+        const add = (x, color, filter, size) => {
+            const shape = new Shape();
+            draw(shape, color, size);
+            shape.x = x;
+            shape.y = 100;
+            shape.filters = [filter];
+            root.addChild(shape);
+            return shape;
+        };
+
+        const target = add(80, 0xff0000, new BlurFilter(4, 4, 1));
+        const used = new BlurFilter(30, 30, 2);
+        add(210, 0x00aa00, used, 10);
+        await wait(20);
+
+        switch (scene) {
+
+            // 同じ大きさのまま、色だけ変える
+            case "color":
+                draw(target, 0x0000ff);
+                await wait(20);
+                add(320, 0x0000ff, new BlurFilter(4, 4, 1));
+                break;
+
+            case "size":
+                draw(target, 0x0000ff, 90);
+                await wait(20);
+                add(320, 0x0000ff, new BlurFilter(4, 4, 1), 90);
+                break;
+
+            // ほかの図形で使用済みのフィルターに付け替える
+            case "filter":
+                target.filters = [used];
+                await wait(20);
+                add(320, 0xff0000, new BlurFilter(30, 30, 2));
+                break;
+
+            // 使用済みのフィルターを共有したまま、値を変える
+            case "value":
+                target.filters = [used];
+                await wait(20);
+                used.blurX = used.blurY = 10;
+                await wait(20);
+                add(320, 0xff0000, new BlurFilter(10, 10, 2));
+                break;
+        }
+        await wait(20);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

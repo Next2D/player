@@ -1,6 +1,8 @@
 import { execute } from "./ContextApplyFilterUseCase";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Node } from "@next2d/texture-packer";
+import { $cacheStore } from "@next2d/cache";
+import { execute as frameBufferManagerGetTextureFromNodeUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromNodeUseCase";
 import type { IBlendMode } from "../../interface/IBlendMode";
 
 vi.mock("../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromNodeUseCase", () => ({
@@ -104,5 +106,34 @@ describe("ContextApplyFilterUseCase.js method test", () =>
                 params
             );
         }).not.toThrow();
+    });
+
+    it("test case - 前回のフィルター結果は、更新も描き直しも無いときだけ使い回す", () =>
+    {
+        const node = { "x": 0, "y": 0, "w": 100, "h": 100, "drawId": 3 } as Node;
+        const store = new Map<string, unknown>([
+            ["fKey", "filterKey"], ["fTexture", { "width": 100, "height": 100 }], ["fDrawId", 3],
+            ["offsetX", 0], ["offsetY", 0]
+        ]);
+        vi.mocked($cacheStore.get).mockImplementation((_id: string, key: string) => store.get(key) ?? null);
+
+        const apply = (updated: boolean): number => {
+            vi.mocked(frameBufferManagerGetTextureFromNodeUseCase).mockClear();
+            execute(
+                node, "test-key", updated, 100, 100, false,
+                new Float32Array([1, 0, 0, 1, 0, 0]), new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]),
+                "normal", new Float32Array([0, 0, 100, 100]), new Float32Array([])
+            );
+            return vi.mocked(frameBufferManagerGetTextureFromNodeUseCase).mock.calls.length;
+        };
+
+        expect(apply(false)).toBe(0);
+        expect(apply(true)).toBe(1);
+        node.drawId = 4;
+        expect(apply(false)).toBe(1);
+        expect($cacheStore.set).toHaveBeenLastCalledWith("test-key", "offsetY", 0);
+        expect($cacheStore.set).toHaveBeenCalledWith("test-key", "fDrawId", 4);
+
+        vi.mocked($cacheStore.get).mockImplementation(() => null);
     });
 });

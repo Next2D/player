@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Slime</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    import { SLIME_COLORS, drawSlimeWait, drawSlimeSelected } from "./slime-art.js";
+
+    // 上段=待機中、下段=選択中を 4 色。?scene= で場面を選ぶ。
+    //   plain   そのまま描く
+    //   cache   ゲームと同じく cacheAsBitmap (1.5 倍) を付け、入れ物ごと拡大・回転する
+    //   redraw  上下を逆に描いた後、同じ図形を毎フレーム描き直して入れ替える。最後は plain と同じ絵になる
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(560, 300, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite } = next2d.display;
+        const { Matrix } = next2d.geom;
+        const scene = new URLSearchParams(location.search).get("scene");
+
+        const wait = (frames) => new Promise((resolve) => {
+            const tick = () => frames-- > 0 ? requestAnimationFrame(tick) : resolve();
+            tick();
+        });
+
+        const slimes = [];
+        Object.values(SLIME_COLORS).forEach((color, column) => {
+            [drawSlimeWait, drawSlimeSelected].forEach((draw, row) => {
+                const shape = new Shape();
+                const other = row ? drawSlimeWait : drawSlimeSelected;
+                (scene === "redraw" ? other : draw)(shape.graphics, color, Matrix);
+
+                const sprite = new Sprite();
+                sprite.x = 70 + column * 140;
+                sprite.y = 80 + row * 145;
+                if (scene === "cache") {
+                    shape.cacheAsBitmap = new Matrix(1.5, 0, 0, 1.5, 0, 0);
+                    sprite.scaleX = sprite.scaleY = 1.1;
+                    sprite.rotation = column * 10;
+                }
+                shape.x = -57;
+                shape.y = -52;
+                sprite.addChild(shape);
+                root.addChild(sprite);
+                slimes.push({ shape, color, draw, other });
+            });
+        });
+
+        if (scene === "redraw") {
+            for (let count = 0; count < 9; ++count) {
+                await wait(1);
+                for (const { shape, color, draw, other } of slimes) {
+                    shape.graphics.clear();
+                    (count % 2 ? other : draw)(shape.graphics, color, Matrix);
+                }
+            }
+        }
+        await wait(5);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

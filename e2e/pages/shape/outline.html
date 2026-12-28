@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Shape Outline</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 線のつなぎ目・端、拡大した円、画素の無い画像の塗り。?scene= で場面を選ぶ。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, BitmapData } = next2d.display;
+        const [kind, option] = new URLSearchParams(location.search).get("scene").split("-");
+
+        const shape = new Shape();
+        const graphics = shape.graphics;
+        shape.x = 100;
+        shape.y = 100;
+
+        const line = (joint) => graphics.lineStyle(24, 0x000000, 1, "none", joint, 10).moveTo(0, 0);
+        switch (kind) {
+
+            // 直角に折れる線 (右へ 60、下または上へ 60)
+            case "curveCurve":
+                line(option).curveTo(30, 0, 60, 0).curveTo(60, 30, 60, 60).endLine();
+                break;
+
+            case "curveCurveUp":
+                line(option).curveTo(30, 0, 60, 0).curveTo(60, -30, 60, -60).endLine();
+                break;
+
+            case "lineCurve":
+                line(option).lineTo(60, 0).curveTo(60, 30, 60, 60).endLine();
+                break;
+
+            case "curveLine":
+                line(option).curveTo(30, 0, 60, 0).lineTo(60, 60).endLine();
+                break;
+
+            // 曲線だけで閉じた四角
+            case "closed":
+                line(option)
+                    .curveTo(30, 0, 60, 0).curveTo(60, 30, 60, 60)
+                    .curveTo(30, 60, 0, 60).curveTo(0, 30, 0, 0)
+                    .endLine();
+                break;
+
+            // 滑らかにつながる曲線
+            case "smooth":
+                line(option).curveTo(60, 0, 90, 45).curveTo(120, 90, 180, 90).endLine();
+                break;
+
+            case "square":
+                graphics.lineStyle(24, 0x000000, 1, "square", "miter", 10).moveTo(0, 0).lineTo(100, 0).endLine();
+                break;
+
+            case "circle":
+                graphics.beginFill(0x000000).drawCircle(0, 0, 1).endFill();
+                shape.x = 200;
+                shape.y = 150;
+                shape.scaleX = shape.scaleY = 50;
+                break;
+
+            // 円の線。bitmap / gradient は、ほかの線とは別の方法で塗られる
+            case "ring":
+                graphics.lineStyle(20, 0x000000);
+                if (option === "bitmap") {
+                    const bitmap = new BitmapData(4, 4);
+                    bitmap.buffer = new Uint8Array(64).map((_value, idx) => idx % 4 === 3 ? 255 : 0);
+                    graphics.lineBitmapStyle(bitmap, null, true, false);
+                } else if (option === "gradient") {
+                    graphics.lineGradientStyle("linear", [0x000000, 0x000000], [1, 1], [0, 255]);
+                }
+                graphics.drawCircle(100, 60, 100).endLine();
+                break;
+
+            // 画素の無い画像で塗った後に、赤い四角を塗る
+            case "emptyBitmap":
+                if (option === "fill") {
+                    graphics.beginBitmapFill(new BitmapData(8, 8)).drawRect(0, 0, 50, 50).endFill();
+                } else {
+                    graphics.lineStyle(4).lineBitmapStyle(new BitmapData(8, 8)).drawRect(0, 0, 50, 50).endLine();
+                }
+                graphics.beginFill(0xff0000).drawRect(100, 0, 50, 50).endFill();
+                break;
+        }
+        root.addChild(shape);
+
+        const other = new Shape();
+        other.graphics.beginFill(0x0000ff).drawRect(0, 0, 40, 40).endFill();
+        other.x = 420;
+        other.y = 260;
+        root.addChild(other);
+
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

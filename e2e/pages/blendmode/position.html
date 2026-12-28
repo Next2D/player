@@ -100,9 +100,14 @@
         };
 
         const [kind, place, blend] = scene.split("-");
-        if (place in places) {
+        // 名前を確かめてから呼ぶ (知らない名前なら、何も描かずに失敗させる)
+        const create = Object.hasOwn(make, kind) ? make[kind] : null;
+        if (typeof create !== "function") {
+            throw new Error("unknown scene");
+        }
+        if (Object.hasOwn(places, place)) {
             root.addChild(rect(0x808080, 0, 0, 300, 240));
-            const object = make[kind]();
+            const object = create();
             [object.x, object.y] = places[place];
             if (blend === "ct") {
                 object.colorTransform = new ColorTransform(0.5, 0.5, 0.5, 1, 0, 0, 0, 0);
@@ -113,7 +118,7 @@
         } else if (place.startsWith("edge")) {
             // 倍率をかける前の大きさでは画面の外、かけた後は画面の中
             root.addChild(rect(0x808080, 0, 0, 300, 240));
-            const object = make[kind]();
+            const object = create();
             object.x = place === "edgeTop" ? 50 : place === "edgeShrink" ? 220 : -150;
             object.y = place === "edgeLeft" ? 20 : place === "edgeShrink" ? 220 : -150;
             object.blendMode = blend;
@@ -121,14 +126,14 @@
         } else if (place === "offset") {
             // 倍率は、入れ物の原点を中心にかかる
             root.addChild(rect(0x808080, 0, 0, 300, 240));
-            const object = make[kind]();
+            const object = create();
             object.x = -100;
             object.blendMode = blend;
             root.addChild(object);
         } else if (place.startsWith("moved")) {
             // キャッシュを作った後に、自身の位置・回転・大きさを変える
             root.addChild(rect(0x808080, 0, 0, 300, 240));
-            const object = make[kind]();
+            const object = create();
             object.x = object.y = 20;
             object.blendMode = blend;
             root.addChild(object);
@@ -154,7 +159,7 @@
             const eraser = rect(0x000000, 10, 10, 20, 20);
             eraser.blendMode = "erase";
             root.addChild(eraser);
-            const object = make[kind]();
+            const object = create();
             object.x = place === "erased90" ? 150 : place === "erasedScale" ? -100 : 100;
             object.y = place === "erased" ? 70 : 50;
             object.rotation = place === "erased90" ? 90 : 0;
@@ -165,7 +170,7 @@
             root.addChild(object);
         } else if (place === "rotate90" || place === "rotate45" || place === "scale" || place === "flip") {
             root.addChild(rect(0x808080, 0, 0, 300, 240));
-            const object = make[kind]();
+            const object = create();
             object.x = place === "scale" ? -100 : 150;
             object.y = 50;
             object.rotation = place === "rotate90" ? 90 : place === "rotate45" ? 45 : 0;
@@ -178,7 +183,7 @@
             root.addChild(object);
         } else if (place === "color" || place === "alpha") {
             // 色変換は 1 回だけ、加算値は 0〜255 としてかかる
-            const object = make[kind]();
+            const object = create();
             const shape = kind === "shape" || kind === "filter" || kind === "cabShape" ? object : object.getChildAt(0);
             shape.graphics.clear()
                 .beginFill(place === "color" ? 0x008000 : 0x000000).drawRect(0, 0, 100, 100).endFill();
@@ -196,7 +201,7 @@
             const back = rect(0x000000, 50, 20, 200, 200);
             back.alpha = 0.5;
             layer.addChild(back);
-            const object = make[kind]();
+            const object = create();
             const shape = kind === "shape" || kind === "filter" || kind === "cabShape" ? object : object.getChildAt(0);
             shape.graphics.clear()
                 .beginFill(0xff0000, 0).drawRect(0, 0, 100, 100).endFill()

@@ -104,6 +104,9 @@ export class Context
 {
     private readonly _nodeRoots = new WeakMap<Node, TexturePacker>();
 
+    /** Serial number given to a node every time it is drawn into. */
+    private _drawId: number = 0;
+
     public readonly $stack: Float32Array[];
     public readonly $matrix: Float32Array;
     public $clearColorR: number;
@@ -533,7 +536,7 @@ export class Context
     reuseNode (node: Node): boolean
     {
         const root = this._nodeRoots.get(node);
-        if (!root || root !== $rootNodes[node.index] || !node.used) {
+        if (!root || root !== $rootNodes[node.index] || !node.used || node.pending) {
             return false;
         }
         flushTextUploadsForNode(node);
@@ -581,6 +584,7 @@ export class Context
         }
         flushTextUploads();
         this.newDrawState = true;
+        node.drawId = ++this._drawId;
 
         // このページには未解決の描き込みがある(次回の解決対象)
         $setAtlasPageDirty(node.index);
@@ -644,6 +648,11 @@ export class Context
         }
         flushTextUploads();
         frameBufferManagerTransferMainCanvasService();
+
+        // このフレームで返された領域を木へ戻す
+        for (let idx = 0; idx < $rootNodes.length; ++idx) {
+            $rootNodes[idx]?.flush();
+        }
     }
 
     drawPixels (node: Node, pixels: Uint8Array): void
