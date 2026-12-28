@@ -10,6 +10,48 @@ import { execute as displayObjectGetBlendModeService } from "../../DisplayObject
 import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
+ * @description cacheAsBitmapのキャッシュを、Shapeと同様にmatrix/renderScaleで描画します。
+ *              Draw a cacheAsBitmap cache with matrix/renderScale, the same as Shape.
+ *
+ * @param  {Node} node
+ * @param  {string} blend_mode
+ * @param  {Float32Array} matrix
+ * @param  {Float32Array} color_transform
+ * @param  {number} render_scale_x
+ * @param  {number} render_scale_y
+ * @return {void}
+ * @method
+ * @private
+ */
+const $drawCacheNode = (
+    node: Node,
+    blend_mode: ReturnType<typeof displayObjectGetBlendModeService>,
+    matrix: Float32Array,
+    color_transform: Float32Array,
+    render_scale_x: number,
+    render_scale_y: number
+): void => {
+
+    const a = matrix[0] / render_scale_x;
+    const b = matrix[1] / render_scale_x;
+    const c = matrix[2] / render_scale_y;
+    const d = matrix[3] / render_scale_y;
+
+    $context.globalAlpha = Math.min(Math.max(0, color_transform[3] + color_transform[7] / 255), 1);
+    $context.globalCompositeOperation = blend_mode;
+    $context.setTransform(a, b, c, d, matrix[4], matrix[5]);
+
+    // 背景を読むブレンドは、この大きさの範囲で合成する。変換後のキャッシュが収まる大きさを渡す
+    // Blends that read the backdrop work on an area of this size, so pass one that holds the transformed cache
+    $context.drawDisplayObject(
+        node, 0, 0,
+        Math.abs(a) * node.w + Math.abs(c) * node.h,
+        Math.abs(b) * node.w + Math.abs(d) * node.h,
+        color_transform
+    );
+};
+
+/**
  * @description DisplayObjectContainerの描画を実行します。
  *              Execute the drawing of DisplayObjectContainer.
  *
@@ -85,18 +127,9 @@ export const execute = (
                 // キャッシュ済み: Shapeと同様にmatrix/renderScaleで描画
                 const cachedNode = $cacheStore.get(uniqueKey, "bNode") as Node;
                 if (cachedNode) {
-                    $context.globalAlpha = Math.min(Math.max(0, colorTransform[3] + colorTransform[7] / 255), 1);
-                    $context.globalCompositeOperation = blendMode;
-                    $context.setTransform(
-                        matrix[0] / cacheRenderScaleX, matrix[1] / cacheRenderScaleX,
-                        matrix[2] / cacheRenderScaleY, matrix[3] / cacheRenderScaleY,
-                        matrix[4], matrix[5]
-                    );
-                    $context.drawDisplayObject(
-                        cachedNode,
-                        filterBounds[0], filterBounds[1],
-                        filterBounds[2], filterBounds[3],
-                        colorTransform
+                    $drawCacheNode(
+                        cachedNode, blendMode, matrix, colorTransform,
+                        cacheRenderScaleX, cacheRenderScaleY
                     );
                 }
                 return index;
@@ -333,18 +366,9 @@ export const execute = (
         $cacheStore.set(uniqueKey, "bKey", filterKey);
 
         // アトラスからインスタンス描画（Shapeと同様にmatrix/renderScaleで描画）
-        $context.globalAlpha = Math.min(Math.max(0, colorTransform![3] + colorTransform![7] / 255), 1);
-        $context.globalCompositeOperation = blendMode;
-        $context.setTransform(
-            matrix![0] / cacheRenderScaleX, matrix![1] / cacheRenderScaleX,
-            matrix![2] / cacheRenderScaleY, matrix![3] / cacheRenderScaleY,
-            matrix![4], matrix![5]
-        );
-        $context.drawDisplayObject(
-            cacheNode,
-            filterBounds![0], filterBounds![1],
-            filterBounds![2], filterBounds![3],
-            colorTransform!
+        $drawCacheNode(
+            cacheNode, blendMode, matrix!, colorTransform!,
+            cacheRenderScaleX, cacheRenderScaleY
         );
     } else if (useLayer) {
         $context.containerEndLayer(

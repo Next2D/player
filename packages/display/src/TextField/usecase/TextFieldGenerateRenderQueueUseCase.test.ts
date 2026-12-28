@@ -1,5 +1,6 @@
 import { execute } from "./TextFieldGenerateRenderQueueUseCase";
 import { TextField } from "@next2d/text";
+import { Matrix } from "@next2d/geom";
 import { renderQueue } from "@next2d/render-queue";
 import { describe, expect, it } from "vitest";
 
@@ -227,5 +228,32 @@ describe("TextFieldGenerateRenderQueueUseCase.js test", () =>
 
         expect(renderQueue.offset - offset).toBe(1);
         expect(renderQueue.buffer[renderQueue.offset - 1]).toBe(0);
+    });
+
+    it.each([
+        ["倍率をかけると左上の端に入る", 2, -150, -150, 1],
+        ["倍率をかけても左上の外", 2, -250, -250, 0],
+        ["倍率をかけると画面の外になる", 0.5, -75, -75, 0],
+        ["倍率なし (等倍) で画面の外", 1, -150, -150, 0]
+    ])("cacheAsBitmap は、%s", (_name, scale, x, y, visible) =>
+    {
+        const object = new TextField();
+        object.width = object.height = 100;
+        object.cacheAsBitmap = new Matrix(scale, 0, 0, scale, 0, 0);
+        object.x = x;
+        object.y = y;
+
+        renderQueue.offset = 0;
+        execute(object, new Float32Array([1, 0, 0, 1, 0, 0]), new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]), 800, 600);
+        const length = renderQueue.offset;
+        renderQueue.offset = 0;
+
+        expect(renderQueue.buffer[0]).toBe(visible);
+        if (visible) {
+            // 送る範囲も、倍率をかけた後のもの
+            expect(Array.from(renderQueue.buffer.subarray(16, 20))).toEqual([x, y, x + 100 * scale, y + 100 * scale]);
+        } else {
+            expect(length).toBe(1);
+        }
     });
 });

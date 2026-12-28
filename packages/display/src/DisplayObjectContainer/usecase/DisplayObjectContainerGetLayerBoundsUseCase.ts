@@ -24,13 +24,15 @@ import {
  *
  * @param  {DisplayObjectContainer} display_object_container
  * @param  {Float32Array | null} matrix
+ * @param  {boolean} [use_own_matrix=true] false なら、自身の変換を含めない / false leaves out its own transform
  * @return {Float32Array}
  * @method
  * @public
  */
 export const execute = <P extends DisplayObjectContainer> (
     display_object_container: P,
-    matrix: Float32Array | null = null
+    matrix: Float32Array | null = null,
+    use_own_matrix: boolean = true
 ): Float32Array => {
 
     const children = display_object_container.children;
@@ -38,7 +40,9 @@ export const execute = <P extends DisplayObjectContainer> (
         return $getBoundsArray(0, 0, 0, 0);
     }
 
-    const rawMatrix = displayObjectGetRawMatrixUseCase(display_object_container);
+    const rawMatrix = use_own_matrix
+        ? displayObjectGetRawMatrixUseCase(display_object_container)
+        : null;
     const tMatrix = rawMatrix
         ? matrix
             ? Matrix.multiply(matrix, rawMatrix)
