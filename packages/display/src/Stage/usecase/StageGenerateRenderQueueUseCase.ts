@@ -45,6 +45,7 @@ export const execute = <D extends DisplayObject> (
     // キャッシュを使う Shape の一覧は、回ごとに空から始める
     // The list of cache-hit shapes starts empty for each pass
     $renderRecordState.hitShapes.length = 0;
+    $renderRecordState.assigned.length  = 0;
 
     // 作り終えるまで画像の中身は変わらないので、同じ配列は 1 回だけ調べる
     // Image contents cannot change until generation ends, so each array is checked only once

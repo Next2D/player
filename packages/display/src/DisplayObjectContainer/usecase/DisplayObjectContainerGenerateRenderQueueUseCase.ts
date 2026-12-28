@@ -18,6 +18,7 @@ import { execute as displayObjectBlendToNumberService } from "../../DisplayObjec
 import { execute as displayObjectContainerGetLayerBoundsUseCase } from "./DisplayObjectContainerGetLayerBoundsUseCase";
 import { execute as displayObjectContainerGetLayerScaleUseCase } from "./DisplayObjectContainerGetLayerScaleUseCase";
 import { execute as displayObjectContainerCalcBoundsMatrixUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerCalcBoundsMatrixUseCase";
+import { execute as displayObjectContainerRenderRecordIsSameAssignedService } from "../service/DisplayObjectContainerRenderRecordIsSameAssignedService";
 import { execute as displayObjectContainerRenderRecordIsSameInputService } from "../service/DisplayObjectContainerRenderRecordIsSameInputService";
 import { execute as displayObjectContainerRenderRecordStoreService } from "../service/DisplayObjectContainerRenderRecordStoreService";
 import { execute as displayObjectContainerIsRenderCacheAliveService } from "../service/DisplayObjectContainerIsRenderCacheAliveService";
@@ -96,11 +97,19 @@ export const execute = <P extends DisplayObjectContainer>(
     // 中身が変わらず、入力も前と同じで、中のキャッシュも残っていれば、覚えた描画データを中身ごと写す
     // If nothing inside changed, the inputs are the same and the caches inside remain,
     // copy the stored render record of the whole subtree
-    if (display_object_container.$renderRecordValid && !display_object_container.changed) {
+    if (display_object_container.changed) {
+        // 変わった入れ物の記録は古い。ここで捨てないと、captureToCanvas のように単独で描いて
+        // changed が下りたあと、次の描画で古い記録を写してしまう
+        // The record of a changed container is out of date. Unless it is dropped here, generating the
+        // container alone (captureToCanvas) clears changed and the next pass copies the old record
+        display_object_container.$renderRecordValid = false;
+    } else if (display_object_container.$renderRecordValid) {
         if (displayObjectContainerRenderRecordIsSameInputService(
             display_object_container, matrix, color_transform,
             renderer_width, renderer_height, in_filter_layer
-        ) && displayObjectContainerIsRenderCacheAliveService(display_object_container)) {
+        ) && displayObjectContainerIsRenderCacheAliveService(display_object_container)
+            && displayObjectContainerRenderRecordIsSameAssignedService(display_object_container)
+        ) {
             const length = display_object_container.$renderRecordLength;
             const offset = renderQueue.offset;
             if (renderQueue.buffer.length < offset + length) {
@@ -116,6 +125,12 @@ export const execute = <P extends DisplayObjectContainer>(
             const hitShapes = $renderRecordState.hitShapes;
             for (let idx = 0; idx < shapes.length; ++idx) {
                 hitShapes.push(shapes[idx]);
+            }
+            const assigned = display_object_container.$renderRecordAssigned;
+            if (assigned) {
+                for (let idx = 0; idx < assigned.length; ++idx) {
+                    $renderRecordState.assigned.push(assigned[idx]);
+                }
             }
             return ;
         }
@@ -782,9 +797,10 @@ export const execute = <P extends DisplayObjectContainer>(
         renderQueue.push2(child.placeId, childClipDepth);
 
         // コンテナのマスクが画面外: 子もタイムラインのマスクも描かない（どちらも先頭の 0 で読み飛ばされる）
+        // 変更は描いていないので changed は下ろさない（下ろすと、マスクが戻ったときに古い記録で描く）
+        // The change was not drawn, so keep changed set; clearing it would reuse an old record when the mask returns
         if (maskOutsideViewport) {
             renderQueue.push1(0);
-            child.changed = false;
             continue;
         }
 
@@ -800,6 +816,8 @@ export const execute = <P extends DisplayObjectContainer>(
             canRenderMask = true;
         }
 
+        // 上と同じ理由で changed は下ろさない
+        // Keep changed set for the same reason as above
         if (!canRenderMask) {
             renderQueue.push1(0);
             continue;
@@ -865,6 +883,10 @@ export const execute = <P extends DisplayObjectContainer>(
             continue;
         }
 
+        if (child.$transformAssigned) {
+            $renderRecordState.assigned.push(child);
+        }
+
         switch (true) {
 
             case child.isContainerEnabled: // 0x00
@@ -873,7 +895,13 @@ export const execute = <P extends DisplayObjectContainer>(
                     // 次に作るときは、すぐに覚えられるか調べ直す
                     // A changed container is not stored, and its ancestors changed too, so no bookkeeping is needed.
                     // Next time, check right away whether it can be stored
+                    // 前に描かれなかった変更が残っていて、祖先だけが変わっていないこともある。
+                    // その祖先には覚えさせない（中のキャッシュの一覧がそろわないため）
+                    // An ancestor may be unchanged when a change was left undrawn earlier.
+                    // Keep it from being stored, because its list of caches inside would be incomplete
+                    $renderRecordState.block++;
                     const hitShapesLength = $renderRecordState.hitShapes.length;
+                    const assignedLength  = $renderRecordState.assigned.length;
                     (child as DisplayObjectContainer).$renderRecordValid = false;
                     (child as DisplayObjectContainer).$renderRecordSkip  = 0;
                     execute(
@@ -886,10 +914,12 @@ export const execute = <P extends DisplayObjectContainer>(
                         childInFilterLayer
                     );
                     $renderRecordState.hitShapes.length = hitShapesLength;
+                    $renderRecordState.assigned.length  = assignedLength;
                 } else {
                     const recordStart    = renderQueue.offset;
                     const blockBefore    = $renderRecordState.block;
                     const hitShapesStart = $renderRecordState.hitShapes.length;
+                    const assignedStart  = $renderRecordState.assigned.length;
                     $renderRecordState.reused = false;
                     execute(
                         child as DisplayObjectContainer,
@@ -920,7 +950,8 @@ export const execute = <P extends DisplayObjectContainer>(
                                 tColorTransform,
                                 renderer_width,
                                 renderer_height,
-                                childInFilterLayer
+                                childInFilterLayer,
+                                assignedStart
                             );
                         }
                     }

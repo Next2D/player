@@ -29,6 +29,7 @@ import {
  * @param  {number} renderer_width
  * @param  {number} renderer_height
  * @param  {boolean} in_filter_layer
+ * @param  {number} [assigned_start]
  * @return {void}
  * @method
  * @protected
@@ -42,7 +43,8 @@ export const execute = <P extends DisplayObjectContainer>(
     color_transform: Float32Array,
     renderer_width: number,
     renderer_height: number,
-    in_filter_layer: boolean
+    in_filter_layer: boolean,
+    assigned_start: number = $renderRecordState.assigned.length
 ): void => {
 
     display_object_container.$renderRecordValid   = false;
@@ -105,6 +107,27 @@ export const execute = <P extends DisplayObjectContainer>(
     shapes.length = 0;
     for (let idx = hit_shapes_start; idx < hitShapes.length; ++idx) {
         shapes.push(hitShapes[idx]);
+    }
+
+    // 外から渡された Matrix / ColorTransform は、直接書き換えられても通知が無いので、値の控えを取る
+    // Matrices and color transforms given from outside can be written to without notice, so copy their values
+    const assigned = $renderRecordState.assigned;
+    if (assigned.length > assigned_start) {
+        const objects = display_object_container.$renderRecordAssigned = assigned.slice(assigned_start);
+        const values: number[] = display_object_container.$renderRecordAssignedInput = [];
+        for (let idx = 0; idx < objects.length; ++idx) {
+            const matrixData = objects[idx].$matrix?.rawData;
+            for (let i = 0; i < 6; ++i) {
+                values.push(matrixData ? matrixData[i] : 0);
+            }
+            const colorData = objects[idx].$colorTransform?.rawData;
+            for (let i = 0; i < 8; ++i) {
+                values.push(colorData ? colorData[i] : 0);
+            }
+        }
+    } else {
+        display_object_container.$renderRecordAssigned = null;
+        display_object_container.$renderRecordAssignedInput = null;
     }
 
     display_object_container.$renderRecordValid = true;

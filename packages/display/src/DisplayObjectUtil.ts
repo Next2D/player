@@ -3,6 +3,7 @@ import type { ISprite } from "./interface/ISprite";
 import type { IDisplayObject } from "./interface/IDisplayObject";
 import type { IURLRequestHeader } from "./interface/IURLRequestHeader";
 import type { IFilterArray } from "./interface/IFilterArray";
+import type { DisplayObject } from "./DisplayObject";
 import type { LoaderInfo } from "./LoaderInfo";
 import type { Graphics } from "./Graphics";
 import type { MovieClip } from "./MovieClip";
@@ -43,6 +44,7 @@ export const $changeFrame: { "value": number } = { "value": 0 };
  *              reused: 直前に作った入れ物が、覚えた描画データを写したか。
  *              hitShapes: 作った描画データに含まれる、描画キャッシュを使う Shape の一覧。
  *                         入れ物が写すときに、キャッシュが残っているかを調べるために覚える。
+ *              assigned: Matrix か ColorTransform を外から渡されたものの一覧。写す前に値を比べるために覚える。
  *
  *              The state of render record reuse.
  *              block: incremented whenever something that cannot be reused (text, video, a regenerated Shape,
@@ -51,14 +53,17 @@ export const $changeFrame: { "value": number } = { "value": 0 };
  *              reused: whether the container just generated copied its stored record.
  *              hitShapes: the Shapes using a render cache in the generated records, kept so that a container
  *                         can check their caches remain before copying.
+ *              assigned: the objects given a Matrix or ColorTransform from outside, whose values are compared
+ *                        before copying.
  *
  * @type {object}
  * @private
  */
-export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": IRenderCacheHolder[] } = {
+export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": IRenderCacheHolder[]; "assigned": DisplayObject[] } = {
     "block": 0,
     "reused": false,
-    "hitShapes": []
+    "hitShapes": [],
+    "assigned": []
 };
 
 /**
