@@ -94,7 +94,8 @@ describe("NativeStroke.js test (the runtime provides __next2dShape.strokeSize)",
             "$strokeStyle": new Float32Array([0.25, 0.5, 0.75, 1]),
             "thickness": 6,
             "joints": 1,
-            "caps": 2
+            "caps": 2,
+            "miterLimit": 4
         } as never);
         $setViewportSize(2, 4);
     });
@@ -117,8 +118,8 @@ describe("NativeStroke.js test (the runtime provides __next2dShape.strokeSize)",
         expect(fake.calls).toEqual(["strokeSize", "fill"]);
         expect($nativePathActive).toBe(false);
 
-        // 太さの半分、つなぎ目、端、拡大率 (x 軸 5 と y 軸 10 の大きい方)
-        expect(fake.strokeArguments).toEqual([3, 1, 2, 10]);
+        // 太さの半分、つなぎ目、端、拡大率 (x 軸 5 と y 軸 10 の大きい方)、とがった角の上限
+        expect(fake.strokeArguments).toEqual([3, 1, 2, 10, 4]);
 
         // 書き込み位置、行列 (ビューポートの大きさで割った値)、線の色
         expect(fake.fillArguments).toEqual([3, 1.5, 1, 3, 2, 5, 3, 0.25, 0.5, 0.75, 1]);

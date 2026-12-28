@@ -25,7 +25,12 @@ export interface INativeShape {
     // いまの経路を「線の外周をなぞる経路」に置き換え、それを塗りのメッシュにしたときの要素数を返す。
     // 続けて fill を呼ぶと、線のメッシュが得られる。描く線が無ければ 0 を返し、経路には触らない。
     // thickness は線の太さの半分。この関数を持たない実行環境もある
-    strokeSize? (thickness: number, joints: number, caps: number, pixel_scale: number): number;
+    // miter_limit を超えてとがる角は bevel になる。flat は、続けて呼ぶ fill に渡す flat と同じ値で、
+    // 真なら、直線で塗っても縁が丸く見える細かさに曲線を分ける (古い実行環境は、この 2 つを使わない)
+    strokeSize? (
+        thickness: number, joints: number, caps: number, pixel_scale: number,
+        miter_limit: number, flat: boolean
+    ): number;
 }
 
 /**

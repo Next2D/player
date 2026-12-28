@@ -1350,13 +1350,15 @@ export class Context
      *              outline computation, both the outline and the mesh are built on the runtime side
      *              ($NATIVE_FILL_PATH is returned).
      *
+     * @param  {boolean} flat - グラデーションや画像で描く線かどうか / Whether it is a gradient or bitmap stroke
      * @return {IPath[]}
      */
-    private getStrokeSource (): IPath[]
+    private getStrokeSource (flat: boolean): IPath[]
     {
         return this.pathCommand.getStrokeSource(
             this.thickness / 2, this.joints, this.caps,
-            strokeOutlinePixelScaleService(this.$matrix)
+            strokeOutlinePixelScaleService(this.$matrix),
+            this.miterLimit, flat
         );
     }
 
@@ -1370,7 +1372,7 @@ export class Context
     stroke (): void
     {
         // WebGL版と同じ: IPath[]形式で頂点を取得
-        const vertices = this.getStrokeSource();
+        const vertices = this.getStrokeSource(false);
         if (vertices.length === 0) { return }
 
         this.ensureFillRenderPass();
@@ -1573,7 +1575,7 @@ export class Context
         focal: number
     ): void {
         // WebGL版と同じ: IPath[]形式で頂点を取得
-        const vertices = this.getStrokeSource();
+        const vertices = this.getStrokeSource(true);
         if (vertices.length === 0) { return }
 
         this.ensureFillRenderPass();
@@ -1639,7 +1641,7 @@ export class Context
         smooth: boolean
     ): void {
         // WebGL版と同じ: IPath[]形式で頂点を取得
-        const vertices = this.getStrokeSource();
+        const vertices = this.getStrokeSource(true);
         if (vertices.length === 0) { return }
 
         this.ensureFillRenderPass();
