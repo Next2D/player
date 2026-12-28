@@ -1,7 +1,7 @@
 import type { IPath } from "../../interface/IPath";
 import type { BufferManager } from "../../BufferManager";
 import type { PipelineManager } from "../../Shader/PipelineManager";
-import { execute as meshBitmapStrokeGenerateUseCase } from "../../Mesh/usecase/MeshBitmapStrokeGenerateUseCase";
+import { execute as meshPatternStrokeGenerateUseCase } from "../../Mesh/usecase/MeshPatternStrokeGenerateUseCase";
 import { execute as contextComputeBitmapMatrixService } from "../service/ContextComputeBitmapMatrixService";
 import { $acquireFillTexture, $releaseFillTexture } from "../../FillTexturePool";
 
@@ -71,7 +71,7 @@ export const execute = (
     use_stencil_pipeline: boolean
 ): GPUTexture | null => {
     // ビットマップストローク用メッシュを生成（4 floats/vertex: position + bezier）
-    const mesh = meshBitmapStrokeGenerateUseCase(vertices, thickness);
+    const mesh = meshPatternStrokeGenerateUseCase(vertices, thickness);
 
     if (mesh.indexCount === 0) {
         return null;

@@ -50,8 +50,7 @@ const fake = vi.hoisted(() =>
 import { $nativeStroke, $NATIVE_FILL_PATH } from "./NativeShape";
 import { PathCommand } from "./PathCommand";
 import { execute as meshFillGenerateUseCase } from "./Mesh/usecase/MeshFillGenerateUseCase";
-import { execute as meshGradientStrokeGenerateUseCase } from "./Mesh/usecase/MeshGradientStrokeGenerateUseCase";
-import { execute as meshBitmapStrokeGenerateUseCase } from "./Mesh/usecase/MeshBitmapStrokeGenerateUseCase";
+import { execute as meshPatternStrokeGenerateUseCase } from "./Mesh/usecase/MeshPatternStrokeGenerateUseCase";
 
 describe("NativeStroke.js test (the runtime provides __next2dShape.webgpu.strokeSize)", () =>
 {
@@ -100,12 +99,12 @@ describe("NativeStroke.js test (the runtime provides __next2dShape.webgpu.stroke
         fake.size = 24;
         const source = path.getStrokeSource(1, 0, 0, 1);
 
-        const gradient = meshGradientStrokeGenerateUseCase(source, 2);
+        const gradient = meshPatternStrokeGenerateUseCase(source, 2);
         expect(gradient.indexCount).toBe(6);
         expect(gradient.buffer.length).toBe(24);
         expect(gradient.buffer[23]).toBe(24);
 
-        const bitmap = meshBitmapStrokeGenerateUseCase(source, 2);
+        const bitmap = meshPatternStrokeGenerateUseCase(source, 2);
         expect(bitmap.indexCount).toBe(6);
         expect(bitmap.buffer.length).toBe(24);
 
@@ -118,7 +117,7 @@ describe("NativeStroke.js test (the runtime provides __next2dShape.webgpu.stroke
         path.pathCommands(commands, 0, 1);
 
         fake.size = 12 * 5000;
-        const mesh = meshGradientStrokeGenerateUseCase(path.getStrokeSource(1, 0, 0, 1), 2);
+        const mesh = meshPatternStrokeGenerateUseCase(path.getStrokeSource(1, 0, 0, 1), 2);
         expect(mesh.indexCount).toBe(15000);
         expect(mesh.buffer.length).toBe(fake.size);
         expect(mesh.buffer[fake.size - 1]).toBe(fake.size);

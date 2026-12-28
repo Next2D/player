@@ -1,7 +1,7 @@
-import { execute } from "./ContextFillWithStencilMainService";
+import { execute } from "./ContextFillWithStencilService";
 import { describe, expect, it, vi } from "vitest";
 
-describe("ContextFillWithStencilMainService.js test", () => {
+describe("ContextFillWithStencilService.js test (main)", () => {
 
     const createMockRenderPassEncoder = () => ({
         "setPipeline": vi.fn(),
@@ -30,7 +30,7 @@ describe("ContextFillWithStencilMainService.js test", () => {
         const vertexBuffer = {} as unknown as GPUBuffer;
         const bindGroup = {} as unknown as GPUBindGroup;
 
-        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "main");
 
         expect(pipelineManager.getPipeline).toHaveBeenCalledWith("stencil_write_main");
         expect(encoder.setStencilReference).toHaveBeenCalledWith(0);
@@ -44,7 +44,7 @@ describe("ContextFillWithStencilMainService.js test", () => {
         const vertexBuffer = {} as unknown as GPUBuffer;
         const bindGroup = {} as unknown as GPUBindGroup;
 
-        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "main");
 
         expect(pipelineManager.getPipeline).toHaveBeenCalledWith("stencil_fill_main");
     });
@@ -56,7 +56,7 @@ describe("ContextFillWithStencilMainService.js test", () => {
         const vertexBuffer = {} as unknown as GPUBuffer;
         const bindGroup = {} as unknown as GPUBindGroup;
 
-        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "main");
 
         expect(pipelineManager.getPipeline).toHaveBeenCalledTimes(2);
         expect(encoder.setPipeline).toHaveBeenCalledTimes(2);
@@ -71,7 +71,7 @@ describe("ContextFillWithStencilMainService.js test", () => {
         const vertexBuffer = {} as unknown as GPUBuffer;
         const bindGroup = {} as unknown as GPUBindGroup;
 
-        execute(encoder, pipelineManager, vertexBuffer, 6, bindGroup, 256);
+        execute(encoder, pipelineManager, vertexBuffer, 6, bindGroup, 256, "main");
 
         expect(encoder.setBindGroup).toHaveBeenCalledWith(0, bindGroup, [256]);
     });
@@ -83,7 +83,7 @@ describe("ContextFillWithStencilMainService.js test", () => {
         const vertexBuffer = {} as unknown as GPUBuffer;
         const bindGroup = {} as unknown as GPUBindGroup;
 
-        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "main");
 
         // write pass skipped, but fill pass should still execute
         expect(encoder.draw).toHaveBeenCalledTimes(1);
@@ -96,7 +96,7 @@ describe("ContextFillWithStencilMainService.js test", () => {
         const vertexBuffer = {} as unknown as GPUBuffer;
         const bindGroup = {} as unknown as GPUBindGroup;
 
-        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0);
+        execute(encoder, pipelineManager, vertexBuffer, 12, bindGroup, 0, "main");
 
         expect(encoder.draw).not.toHaveBeenCalled();
     });
