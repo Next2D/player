@@ -88,10 +88,10 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
  * @description カラー変換フラグメントシェーダー（乗算・加算カラー適用）
  *              Color transform fragment shader with multiply and add color application
  *
- * @param {boolean} quantize - 中間RGBA8出力の量子化を再現する / Reproduce intermediate RGBA8 quantization
- * @return {string}
+ * @type {string}
+ * @constant
  */
-const $createColorTransformFragment = (quantize: boolean): string => /* wgsl */`
+export const ColorTransformFragment = /* wgsl */`
 ${WgslVertexOutput}
 
 struct ColorTransformUniforms {
@@ -111,17 +111,72 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     color = clamp(color * ct.mul + ct.add, vec4<f32>(0.0), vec4<f32>(1.0));
     color = vec4<f32>(color.rgb * color.a, color.a);
 
-    return ${quantize ? "unpack4x8unorm(pack4x8unorm(color))" : "color"};
+    return color;
 }
 `;
 
-export const ColorTransformFragment = $createColorTransformFragment(false);
-
 /**
- * @description 等倍キャッシュ出力専用。色変換の中間RGBA8テクスチャへの保存・再読込を再現する。
- *              Cached 1:1 output only: reproduce the intermediate RGBA8 store/load before blending.
+ * @description 等倍キャッシュ出力専用。色変換した中間 RGBA8 テクスチャを線形補間で読む処理を、1 つのパスで再現する。
+ *              端数の位置でも、画素ごとに色変換してから隣と混ぜるので、中間テクスチャを使うときと同じ絵になる
+ *              Cached 1:1 output only: reproduces, in one pass, linear sampling of an intermediate color-transformed
+ *              RGBA8 texture. Each texel is transformed before mixing, so fractional positions match as well
+ *
+ * @type {string}
+ * @constant
  */
-export const CachedColorTransformFragment = $createColorTransformFragment(true);
+export const CachedColorTransformFragment = /* wgsl */`
+${WgslVertexOutput}
+
+struct ColorTransformUniforms {
+    mul: vec4<f32>,
+    add: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> ct: ColorTransformUniforms;
+@group(0) @binding(1) var textureSampler: sampler;
+@group(0) @binding(2) var inputTexture: texture_2d<f32>;
+
+fn transformed(position: vec2<i32>, size: vec2<i32>) -> vec4<f32> {
+    var color = textureLoad(inputTexture, clamp(position, vec2<i32>(0), size - vec2<i32>(1)), 0);
+    color = vec4<f32>(color.rgb / max(vec3<f32>(0.0001), vec3<f32>(color.a)), color.a);
+    color = clamp(color * ct.mul + ct.add, vec4<f32>(0.0), vec4<f32>(1.0));
+    return unpack4x8unorm(pack4x8unorm(vec4<f32>(color.rgb * color.a, color.a)));
+}
+
+@fragment
+fn main(input: VertexOutput) -> @location(0) vec4<f32> {
+    // 通常の出力 (FilterOutputFragment) と同じく、画像の外は透明にする
+    // Outside the image is transparent, as in the regular output (FilterOutputFragment)
+    if (any(input.texCoord < vec2<f32>(0.0)) || any(input.texCoord > vec2<f32>(1.0))) {
+        return vec4<f32>(0.0);
+    }
+
+    let size = vec2<i32>(textureDimensions(inputTexture));
+    // GPU の線形補間と同じ 1/256 刻みに丸める。整数の位置では、誤差が消えて 1 画素だけを読む
+    // Snap to 1/256 steps like hardware filtering; at whole-pixel positions this reads exactly one texel
+    let position = round((input.texCoord * vec2<f32>(size) - vec2<f32>(0.5)) * 256.0) / 256.0;
+    let base = floor(position);
+    let weight = position - base;
+    let texel = vec2<i32>(base);
+
+    if (weight.x == 0.0 && weight.y == 0.0) {
+        return transformed(texel, size);
+    }
+
+    // 加算が無く、倍率が 0〜1 なら、色変換は掛け算だけになる。先に混ぜても結果は同じなので、1 回で読む
+    // Without additions and with multipliers in 0..1 the transform is a plain product, so mixing first is equivalent
+    if (all(ct.add == vec4<f32>(0.0)) && all(ct.mul >= vec4<f32>(0.0)) && all(ct.mul <= vec4<f32>(1.0))) {
+        let color = textureSampleLevel(inputTexture, textureSampler, input.texCoord, 0);
+        return unpack4x8unorm(pack4x8unorm(color * vec4<f32>(ct.mul.rgb * ct.mul.a, ct.mul.a)));
+    }
+
+    return mix(
+        mix(transformed(texel, size), transformed(texel + vec2<i32>(1, 0), size), weight.x),
+        mix(transformed(texel + vec2<i32>(0, 1), size), transformed(texel + vec2<i32>(1, 1), size), weight.x),
+        weight.y
+    );
+}
+`;
 
 /**
  * @description Y軸反転付きカラー変換フラグメントシェーダー

@@ -2843,9 +2843,10 @@ export class Context
         const boundsXMin = filter_bounds[0] * (scaleX / devicePixelRatio);
         const boundsYMin = filter_bounds[1] * (scaleY / devicePixelRatio);
 
-        // WebGL版と同じ: boundsXMin + matrix[4] で絶対位置（$offsetは使わない）
-        const drawX = Math.floor(boundsXMin + matrix[4]);
-        const drawY = Math.floor(boundsYMin + matrix[5]);
+        // 描き直すフレームや WebGL と同じく、端数の位置のまま描く。切り捨てると、使い回すフレームだけ位置がずれる
+        // Keep the fractional position like the redrawn frame and WebGL; flooring it would shift only reused frames
+        const drawX = boundsXMin + matrix[4];
+        const drawY = boundsYMin + matrix[5];
 
         // 左や上にはみ出した分は、詰めて描かずに切り落とす
         // Crop what is past the left or top edge instead of shifting the image into view
@@ -2855,8 +2856,8 @@ export class Context
             return;
         }
 
-        // Nonidentity CT can be fused only for integer, 1:1 cached output.
-        // Quantization in the fused shader preserves the intermediate RGBA8 store.
+        // Nonidentity CT can be fused only for 1:1 cached output.
+        // The fused shader reproduces the intermediate RGBA8 store and its linear sampling.
         let drawAttachment = cachedAttachment;
         let ctAttachment: IAttachmentObject | null = null;
         const isIdentityCt = color_transform[0] === 1 && color_transform[1] === 1
@@ -2942,7 +2943,7 @@ export class Context
         if (fusedPipeline) {
             // Keep CT on independent buffers: the arena variant regressed GPU time.
             ($entries3[0].resource as GPUBufferBinding).buffer = this.bufferManager.acquireAndWriteUniformBuffer($ctUniform8);
-            $entries3[1].resource = this.textureManager.createSampler("cached_ct_sampler", false);
+            $entries3[1].resource = this.textureManager.createSampler("cached_filter_sampler", true);
             $entries3[2].resource = sourceView;
             bindGroup = this.device.createBindGroup({ "layout": bindGroupLayout, "entries": $entries3 });
         } else if (clipX || clipY) {
@@ -2985,8 +2986,10 @@ export class Context
         const vpH = Math.max(1, drawAttachment.height - clipY);
         const mainWidth = mainAttachment.width;
         const mainHeight = mainAttachment.height;
-        const scissorW = Math.max(1, Math.min(vpW, mainWidth - vpX));
-        const scissorH = Math.max(1, Math.min(vpH, mainHeight - vpY));
+        const scissorX = Math.floor(vpX);
+        const scissorY = Math.floor(vpY);
+        const scissorW = Math.max(1, Math.min(Math.ceil(vpX + vpW), mainWidth) - scissorX);
+        const scissorH = Math.max(1, Math.min(Math.ceil(vpY + vpH), mainHeight) - scissorY);
 
         if (scissorW <= 0 || scissorH <= 0 || vpX >= mainWidth || vpY >= mainHeight) {
             if (ctAttachment) {
@@ -2999,7 +3002,7 @@ export class Context
         passEncoder.setPipeline(pipeline);
         passEncoder.setBindGroup(0, bindGroup);
         passEncoder.setViewport(vpX, vpY, vpW, vpH, 0, 1);
-        passEncoder.setScissorRect(vpX, vpY, scissorW, scissorH);
+        passEncoder.setScissorRect(scissorX, scissorY, scissorW, scissorH);
         passEncoder.draw(6, 1, 0, 0);
 
         // CT一時アタッチメントを解放

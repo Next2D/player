@@ -8,7 +8,8 @@ try {
         transitions: new URLSearchParams(location.search).has("transitions"),
         edges: new URLSearchParams(location.search).has("edges"),
         stress: new URLSearchParams(location.search).has("stress"),
-        contents: new URLSearchParams(location.search).has("contents")
+        contents: new URLSearchParams(location.search).has("contents"),
+        fraction: new URLSearchParams(location.search).has("fraction")
     });
 } catch (error) {
     window.__CACHED_FILTER_RESULT__ = { error: String(error.stack || error) };

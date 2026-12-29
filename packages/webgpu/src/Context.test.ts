@@ -381,6 +381,19 @@ describe("Context", () =>
             expect(uniforms).toHaveLength(2);
         });
 
+        it("端数の位置を切り捨てずに描き、はみ出す画素まで描く範囲に含める", () =>
+        {
+            setup();
+            mockRenderPassEncoder.setViewport.mockClear();
+            mockRenderPassEncoder.setScissorRect.mockClear();
+            draw("normal", 1, 3.5);
+            expect(mockRenderPassEncoder.setViewport).toHaveBeenLastCalledWith(3.5, 4, 16, 12, 0, 1);
+            expect(mockRenderPassEncoder.setScissorRect).toHaveBeenLastCalledWith(3, 4, 17, 12);
+            // 右端を越える分は、描画先の中に収める
+            draw("normal", 1, 60.5);
+            expect(mockRenderPassEncoder.setScissorRect).toHaveBeenLastCalledWith(60, 4, 4, 12);
+        });
+
         it("keeps CT uniforms independent and does not reuse identity bindings for CT", () =>
         {
             const { internals } = setup();
