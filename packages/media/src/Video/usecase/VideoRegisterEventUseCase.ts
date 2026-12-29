@@ -3,6 +3,7 @@ import { execute as videoCanplaythroughEventUseCase } from "./VideoCanplaythroug
 import { execute as videoLoadedmetadataEventService } from "../service/VideoLoadedmetadataEventService";
 import { execute as videoProgressEventService } from "../service/VideoProgressEventService";
 import { execute as videoEndedEventService } from "../service/VideoEndedEventService";
+import { execute as videoApplyChangesService } from "../service/VideoApplyChangesService";
 
 /**
  * @description HTMLVideoElementにイベントを登録する
@@ -31,6 +32,13 @@ export const execute = (element: HTMLVideoElement, video: Video): void =>
         await videoCanplaythroughEventUseCase(video);
         element.volume = video.volume;
     }, { "once": true });
+
+    // 止まっている間は毎フレームの更新が無いので、シークが終わったら、その位置の絵で描き直す
+    // Nothing updates per frame while paused, so redraw with the new picture once seeking finishes
+    element.addEventListener("seeked", (): void =>
+    {
+        videoApplyChangesService(video);
+    });
 
     element.addEventListener("ended", (): void =>
     {
