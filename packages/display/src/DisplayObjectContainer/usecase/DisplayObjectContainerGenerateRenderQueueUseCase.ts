@@ -55,6 +55,20 @@ import {
 const $layerScale: Float32Array = new Float32Array(2);
 
 /**
+ * @description レイヤーの中の子に、画面の大きさの代わりに渡す値。子の座標はレイヤーの左上が基準になるので、
+ *              画面の大きさで画面外と判定すると、左や上にはみ出したレイヤーの右端・下端の子が消える。
+ *              レイヤーは中身をすべて含む大きさなので、右と下の判定は要らない。レイヤーの大きさを渡すと、
+ *              中身が動くたびに値が変わり、動いていない子の描画データまで作り直しになる
+ *              Passed to children inside a layer in place of the screen size. Their coordinates are relative to the
+ *              layer's top-left corner, so culling against the screen drops children near the right and bottom of a
+ *              layer crossing the left or top edge. A layer covers all of its content, so no right or bottom culling
+ *              is needed. Passing the layer size would change as the content moves and rebuild unchanged children
+ * @type {number}
+ * @private
+ */
+const $LAYER_VIEW_SIZE: number = Infinity;
+
+/**
  * @description レイヤーに描く中身が無いか。子がすべて非表示か空のとき、範囲は大きさ 0 か、裏返ったままになる。
  *              そのまま送ると、WebGPU では大きさ 0 の一時テクスチャが検証エラーになり、
  *              同じコマンドバッファの描画 (新しく作ったキャッシュを含む) がすべて捨てられる。
@@ -432,6 +446,7 @@ export const execute = <P extends DisplayObjectContainer>(
         tMatrix = localMatrix;
         tMatrix[4] = -localLayerBounds[0];
         tMatrix[5] = -localLayerBounds[1];
+        renderer_width = renderer_height = $LAYER_VIEW_SIZE;
 
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
@@ -586,6 +601,7 @@ export const execute = <P extends DisplayObjectContainer>(
                     Matrix.release(tMatrix);
                 }
                 tMatrix = $getFloat32Array6(fa0, fa1, fa2, fa3, faTx, faTy);
+                renderer_width = renderer_height = $LAYER_VIEW_SIZE;
 
                 if (tColorTransform !== color_transform) {
                     ColorTransform.release(tColorTransform);
@@ -649,6 +665,7 @@ export const execute = <P extends DisplayObjectContainer>(
                         Matrix.release(tMatrix);
                     }
                     tMatrix = $getFloat32Array6(a0, a1, a2, a3, adjustedTx1, adjustedTy1);
+                    renderer_width = renderer_height = $LAYER_VIEW_SIZE;
                     $poolBoundsArray(layerBounds);
 
                     if (tColorTransform !== color_transform) {
@@ -705,6 +722,7 @@ export const execute = <P extends DisplayObjectContainer>(
                     Matrix.release(tMatrix);
                 }
                 tMatrix = $getFloat32Array6(b0, b1, b2, b3, adjustedTx2, adjustedTy2);
+                renderer_width = renderer_height = $LAYER_VIEW_SIZE;
                 $poolBoundsArray(layerBounds);
 
                 if (tColorTransform !== color_transform) {

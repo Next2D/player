@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Layer Culling</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 画面の左上にはみ出した入れ物の、右下の子が描かれること。
+    // 中間の描画先を使う入れ物 (type) では、子の座標が入れ物の左上を基準にした値になり、画面の大きさを超える
+    window.addEventListener("DOMContentLoaded", async () => {
+        const type = new URLSearchParams(location.search).get("type");
+        const root = await next2d.createRootMovieClip(480, 320, 60);
+        const { Shape, Sprite, ShapeBatch } = next2d.display;
+        const { BlurFilter, ColorMatrixFilter } = next2d.filters;
+        const { TextField } = next2d.text;
+        const { Matrix } = next2d.geom;
+
+        const rect = (color, x, y, w, h) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(color).drawRect(0, 0, w, h).endFill();
+            shape.x = x;
+            shape.y = y;
+            return shape;
+        };
+        root.addChild(rect(0xFFFFFF, 0, 0, 480, 320));
+
+        // 中身は 900x640。(-420, -320) にずらすので、画面には右下の部分だけが見える
+        const box = new Sprite();
+        box.addChild(rect(0xDDDDDD, 0, 0, 900, 640));
+        box.x = -420;
+        box.y = -320;
+
+        // 画面の座標で (20, 40) から 90 ずつ右に並べる
+        const left = (index) => 440 + index * 90;
+        box.addChild(rect(0xC83C28, left(0), 360, 60, 60));
+
+        const text = box.addChild(new TextField());
+        text.background = true;
+        text.backgroundColor = 0x2850C8;
+        text.x = left(1);
+        text.y = 360;
+        text.width = 60;
+        text.height = 60;
+
+        const child = box.addChild(new Sprite());
+        child.x = left(2);
+        child.y = 360;
+        child.addChild(rect(0x28A050, 0, 0, 60, 60));
+
+        const masked = box.addChild(new Sprite());
+        masked.addChild(rect(0xA03CC8, left(3), 360, 60, 60));
+        masked.mask = box.addChild(rect(0, left(3), 360, 60, 60));
+
+        const batch = box.addChild(new ShapeBatch());
+        batch.addInstance(batch.addSource(rect(0xE0A020, 0, 0, 60, 60).graphics));
+        batch.x = left(4);
+        batch.y = 360;
+
+        // マスクが、レイヤーや画面の外にあるもの。何も描かれず、ほかの子にも影響しない
+        const outside = box.addChild(new Sprite());
+        outside.addChild(rect(0x000000, left(1), 560, 60, 60));
+        outside.mask = rect(0, 2000, 2000, 60, 60);
+
+        // 下の端
+        box.addChild(rect(0x20A0A0, left(0), 560, 60, 60));
+
+        switch (type) {
+            case "blend":
+                box.blendMode = "layer";
+                break;
+            case "filter":
+                box.filters = [new ColorMatrixFilter()];
+                break;
+            case "blur":
+                box.filters = [new BlurFilter(2, 2)];
+                break;
+            case "cache":
+                box.cacheAsBitmap = new Matrix();
+                break;
+            case "nested":
+                box.blendMode = "layer";
+                child.blendMode = "layer";
+                masked.filters = [new ColorMatrixFilter()];
+                break;
+        }
+        root.addChild(box);
+
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>
