@@ -43,12 +43,20 @@ describe("VideoPlayEventService.js test", () =>
         const spy = vi.spyOn(globalThis, "requestAnimationFrame")
             .mockImplementation((callback) => callbacks.push(callback));
 
-        const video = { "loaded": true, "paused": false, "willTrigger": () => false, "$timerId": -1 };
+        const element = { "currentTime": 0.5 };
+        const video = {
+            "loaded": true, "paused": false, "willTrigger": () => false, "$timerId": -1,
+            "$videoElement": element, "currentTime": 0
+        };
         execute(video as unknown as Video);
         expect(video.$timerId).toBe(1);
+        expect(video.currentTime).toBe(0.5);
 
+        // 再生位置も毎フレーム写す
+        element.currentTime = 0.75;
         callbacks[0](0);
         expect(video.$timerId).toBe(2);
+        expect(video.currentTime).toBe(0.75);
 
         spy.mockRestore();
         $getPlayingVideos().length = 0;

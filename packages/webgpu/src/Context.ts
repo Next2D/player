@@ -2790,8 +2790,11 @@ export class Context
 
         // WebGL版と同じ: コンテンツサイズのbgra8unormアタッチメントを作成（mask=trueでステンシル付き）
         // children の transform は layerBounds で相対化されるため、コンテンツはレイヤー内の (0,0) から描画される
+        // 名前で管理されるので、入れ子の深さごとに別の名前にする (同じ名前だと、外側のレイヤーが解放できなくなる)
+        // Attachments are tracked by name, so each nesting depth gets its own; sharing one name would make
+        // the outer layer impossible to release
         const tempAttachment = this.frameBufferManager.createAttachment(
-            "container_layer",
+            `container_layer_${this.$containerLayerStack.length}`,
             width,
             height,
             mainAttachment.msaa,
@@ -2907,7 +2910,7 @@ export class Context
 
         // bgra8unormのtemp FBOを作成（全パイプラインが互換）
         const tempAttachment = this.frameBufferManager.createAttachment(
-            "container_layer", width, height, mainAttachment.msaa, true
+            `container_layer_${this.$containerLayerStack.length}`, width, height, mainAttachment.msaa, true
         );
 
         this.$mainAttachmentObject = tempAttachment;

@@ -43,6 +43,29 @@ test.describe("動画の再生", () => {
         expect(await page.evaluate(() => [(window as any).video.paused, (window as any).counts.ended])).toEqual([true, 1]);
     });
 
+    test("currentTime が、再生中・一時停止・終了のどれでも、実際の再生位置を指す", async ({ page }) => {
+        await open(page, false);
+        const read = (): Promise<number[]> => page.evaluate(() => [
+            (window as any).video.currentTime, (window as any).video.$videoElement.currentTime
+        ]);
+
+        // 毎フレーム更新するので、差は数フレーム以内
+        await page.waitForFunction(() => (window as any).video.$videoElement.currentTime > 0.3);
+        const playing = await read();
+        expect(playing[0]).toBeGreaterThan(0.1);
+        expect(Math.abs(playing[0] - playing[1])).toBeLessThan(0.2);
+
+        await page.evaluate(() => { (window as any).video.pause() });
+        const paused = await read();
+        expect(paused[0]).toBeCloseTo(paused[1], 1);
+
+        await page.evaluate(() => (window as any).video.play());
+        await page.waitForFunction(() => (window as any).video.ended, undefined, { "timeout": 15000 });
+        const ended = await read();
+        expect(ended[0]).toBeCloseTo(ended[1], 2);
+        expect(ended[0]).toBeGreaterThan(0.5);
+    });
+
     test("pause の直後に play しても、毎フレームの更新は 1 回のまま", async ({ page }) => {
         await open(page, false);
         const perFrame = await page.evaluate(async () => {

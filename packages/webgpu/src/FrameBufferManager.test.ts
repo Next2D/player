@@ -416,6 +416,27 @@ describe("FrameBufferManager", () =>
             expect(mockTexturePoolRelease).toHaveBeenCalledWith(attachment.texture!.resource);
         });
 
+        it("プールを通さずに作ったテクスチャは破棄し、プールのテクスチャは破棄しない", () =>
+        {
+            const manager = new FrameBufferManager(createMockDevice(), "bgra8unorm");
+            const layer   = manager.createAttachment("container_layer_1", 100, 100, false, true);
+            const destroy = vi.fn();
+            layer.texture!.resource = { destroy } as unknown as GPUTexture;
+
+            mockTexturePoolRelease.mockReturnValueOnce(false);
+            manager.releaseTemporaryAttachment(layer);
+            manager.flushPendingReleases();
+            expect(destroy).toHaveBeenCalledTimes(1);
+
+            const pooled = manager.createAttachment("container_layer_1", 100, 100, false, true);
+            const keep   = vi.fn();
+            pooled.texture!.resource = { "destroy": keep } as unknown as GPUTexture;
+            mockTexturePoolRelease.mockReturnValueOnce(true);
+            manager.releaseTemporaryAttachment(pooled);
+            manager.flushPendingReleases();
+            expect(keep).not.toHaveBeenCalled();
+        });
+
         it("should clear pending releases after flush", () =>
         {
             const device = createMockDevice();
