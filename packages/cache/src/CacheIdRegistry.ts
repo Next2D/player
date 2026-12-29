@@ -212,17 +212,20 @@ const isWholeHash = (length: number): boolean =>
  *              均等に散らばる 32 個の区間 (1 区間 1024 バイト) だけから作る。
  *              画像は 1 枚で数十万バイトあり、全体をなめると、繰り返し読み込み直される画像
  *              (たとえば上限付きの置き場から追い出されては読み直されるコマ) のたびに大きな計算になる。
- *              同じかどうかは、これまでどおり中身を全部比べて決めるので、結果の ID は変わらない。
- *              区間の外だけが違う画像は同じ仕分け先に入るので、そのときだけ全体のハッシュで見分ける。
+ *              同じかどうかは、中身を全部比べて決める。
+ *              区間が同じ画像は同じ仕分け先に入るので、2 枚目からは全体のハッシュも作って見分ける。
+ *              1 枚目は登録した後の書き換えに気づけないので、同じ中身でも 2 枚目とは別の ID になる
+ *              (3 枚目からは 2 枚目と同じ ID になる)。
  *              区間は作業領域へ写してから計算するので、元の配列の位置に関わらず、同じ中身は同じ値になる。
  *
  *              32-bit hash of an image, used only to pick a bucket. On runtimes without a JIT it is made from
  *              32 ranges (1024 bytes each) spread evenly over the image instead of the whole of it.
  *              An image is hundreds of kilobytes, and scanning all of it is a large cost each time an
  *              image is loaded again (for example frames evicted from a bounded pool and reloaded).
- *              Equality is still decided by comparing the whole content, so the resulting IDs do not
- *              change; images that differ only outside the ranges share a bucket, and only then are they
- *              told apart by a hash of the whole. The ranges are copied into a scratch first, so equal content gets the same
+ *              Equality is decided by comparing the whole content. Images with the same ranges share a
+ *              bucket, so from the second one on the whole is hashed too. A rewrite of the first one after
+ *              its registration would go unnoticed, so the second gets another ID even with equal content
+ *              (the third and later share the ID of the second). The ranges are copied into a scratch first, so equal content gets the same
  *              value wherever the source array starts.
  *
  * @param  {Uint8Array} data
@@ -563,15 +566,19 @@ export class CacheIdRegistry
                     && entry.height === height
                 ) {
                     // 一部の区間が同じだけの画像を 1 バイトずつ比べると、枚数の 2 乗の手間になる。
-                    // 全体のハッシュを 1 枚につき 1 回だけ作り、それも同じものだけを比べる
+                    // 全体のハッシュを 1 枚につき 1 回だけ作り、それも同じものだけを比べる。
+                    // 登録したときに全体を調べていない画像は、その後に配列が書き換わっていても分からないので、
+                    // 同じ画像とはみなさない (いま調べても、分かるのは書き換えた後の中身だけ)
                     // Comparing every image that merely shares the hashed ranges costs the square of their number.
-                    // Hash the whole of each image once, and compare only those that match there too
+                    // Hash the whole of each image once, and compare only those that match there too.
+                    // An image whose whole was not hashed on registration may have been rewritten since without
+                    // notice, so it is never taken as equal (hashing it now would only tell the rewritten content)
                     if (!isWhole) {
                         if (whole < 0) {
                             whole = hashWholeBitmap(data as Uint8Array);
                         }
                         if (entry.whole < 0) {
-                            entry.whole = hashWholeBitmap(entry.data as Uint8Array);
+                            continue;
                         }
                     }
                     if (entry.whole === whole && sameData(entry.data as Uint8Array | Float32Array, data)) {
