@@ -1,6 +1,6 @@
 import type { DisplayObject } from "../../DisplayObject";
 import { Matrix } from "@next2d/geom";
-import { execute as displayObjectApplyChangesService } from "../service/DisplayObjectApplyChangesService";
+import { execute as displayObjectApplyPlacementChangesService } from "../service/DisplayObjectApplyPlacementChangesService";
 import { execute as displayObjectGetRawMatrixUseCase } from "../usecase/DisplayObjectGetRawMatrixUseCase";
 
 /**
@@ -28,5 +28,5 @@ export const execute = <D extends DisplayObject>(display_object: D, x: number): 
     }
 
     display_object.$x = matrix.tx = x;
-    displayObjectApplyChangesService(display_object);
+    displayObjectApplyPlacementChangesService(display_object);
 };

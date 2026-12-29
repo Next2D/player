@@ -14,6 +14,7 @@ import type {
 import { Matrix } from "@next2d/geom";
 import { EventDispatcher } from "@next2d/events";
 import { execute as displayObjectApplyChangesService } from "./DisplayObject/service/DisplayObjectApplyChangesService";
+import { execute as displayObjectApplyPlacementChangesService } from "./DisplayObject/service/DisplayObjectApplyPlacementChangesService";
 import { execute as displayObjectConcatenatedMatrixUseCase } from "./DisplayObject/usecase/DisplayObjectConcatenatedMatrixUseCase";
 import { execute as displayObjectGetAlphaUseCase } from "./DisplayObject/usecase/DisplayObjectGetAlphaUseCase";
 import { execute as displayObjectSetAlphaUseCase } from "./DisplayObject/usecase/DisplayObjectSetAlphaUseCase";
@@ -253,14 +254,14 @@ export class DisplayObject extends EventDispatcher
     public endFrame: number;
 
     /**
-     * @description 描画に関連する何らかの変更が加えられたかを示します。
-     *              Indicates whether any changes related to drawing have been made.
+     * @description changed の値。描画の内部では、毎フレーム全オブジェクトで読み書きするので直接使う
+     *              The value behind changed. The renderer uses it directly, as it is accessed for every object each frame
      *
      * @type {boolean}
      * @default true
-     * @public
+     * @private
      */
-    public changed: boolean;
+    public $changed: boolean;
 
     /**
      * @description 変更の印を付けたときの、描画データを作った回数（$changeFrame）。
@@ -271,6 +272,20 @@ export class DisplayObject extends EventDispatcher
      * @private
      */
     public $changedFrame: number;
+
+    /**
+     * @description 中身の絵が変わったか。位置・透明度・ブレンドだけの変更では立てない。
+     *              フィルター付きの入れ物は、これが立っていなければ、動かしても前の結果を使い回せる。
+     *              描き直したときにだけ下ろすので、描かれなかった変更は残る
+     *              Whether the picture inside has changed. Changes to only the position, alpha or blend mode do not
+     *              set it, so a filtered container can keep its previous result while it moves. It is cleared only
+     *              when the picture is drawn again, so changes that were not drawn remain
+     *
+     * @type {boolean}
+     * @default true
+     * @private
+     */
+    public $contentChanged: boolean;
 
     /**
      * @description Matrix か ColorTransform を外から渡されたか。渡した側が値を直接書き換えることがある。
@@ -542,8 +557,9 @@ export class DisplayObject extends EventDispatcher
 
         // フラグ
         this.isMask        = false;
-        this.changed       = true;
+        this.$changed      = true;
         this.$changedFrame = -1;
+        this.$contentChanged = true;
         this.$transformAssigned = false;
         this.$added        = false;
         this.$addedToStage = false;
@@ -687,6 +703,28 @@ export class DisplayObject extends EventDispatcher
     }
 
     /**
+     * @description 描画に関連する何らかの変更が加えられたかを示します。
+     *              外から true にしたときは、何が変わったか分からないので、中身も変わったものとして扱う
+     *              Indicates whether any changes related to drawing have been made.
+     *              When set to true from outside, what changed is unknown, so the content is treated as changed too
+     *
+     * @member {boolean}
+     * @default true
+     * @public
+     */
+    get changed (): boolean
+    {
+        return this.$changed;
+    }
+    set changed (changed: boolean)
+    {
+        this.$changed = changed;
+        if (changed) {
+            this.$contentChanged = true;
+        }
+    }
+
+    /**
      * @description 表示オブジェクトの ColorTransform を返します。
      *              Returns the ColorTransform object of the display object.
      *
@@ -703,7 +741,7 @@ export class DisplayObject extends EventDispatcher
         this.$transformAssigned = true;
         // 描画命令の使い回しが、変わったことに気づけるように印を付ける
         // Mark the change so that reused render records notice it
-        displayObjectApplyChangesService(this);
+        displayObjectApplyPlacementChangesService(this);
     }
 
     /**

@@ -13,6 +13,7 @@ import { stage } from "@next2d/display";
 export const execute = <D extends DisplayObject>(display_object: D): void =>
 {
     display_object.changed = true;
+    display_object.$contentChanged = true;
 
     // この回に印を付けた親より上は、すでに印が付いている。
     // 前の回の印が残っているだけの親（描画で読み飛ばされた中身）では止めない
@@ -21,8 +22,11 @@ export const execute = <D extends DisplayObject>(display_object: D): void =>
     const frame = stage.$changeFrame;
     display_object.$changedFrame = frame;
 
+    // 中身の印 ($contentChanged) が無い親でも止めない。親が自分で動いただけのときは、中身の印が付いていない
+    // Do not stop at a parent without the content mark either: a parent that only moved has not got it
     let parent = display_object.parent as unknown as D | null;
-    while (parent && (!parent.changed || parent.$changedFrame !== frame)) {
+    while (parent && (!parent.changed || !parent.$contentChanged || parent.$changedFrame !== frame)) {
+        parent.$contentChanged = true;
         parent.changed       = true;
         parent.$changedFrame = frame;
         parent = parent.parent as unknown as D | null;
