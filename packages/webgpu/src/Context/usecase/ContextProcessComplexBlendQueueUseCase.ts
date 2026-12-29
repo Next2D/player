@@ -9,6 +9,8 @@ import {
     $getAtlasAttachmentObject,
     $getAtlasAttachmentObjectByIndex
 } from "../../AtlasManager";
+import { execute as blendApplyComplexBlendBatchUseCase } from "../../Blend/usecase/BlendApplyComplexBlendBatchUseCase";
+import { execute as blendIsBatchableService } from "../../Blend/service/BlendIsBatchableService";
 import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
 import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
 
@@ -133,9 +135,20 @@ export const execute = (
         return;
     }
 
+    // まとめられるものは、1 枚の共有テクスチャで合成する。残りは 1 つずつ合成する
+    // Batchable items are blended together in one shared texture; the rest go one by one
+    const batched = blendApplyComplexBlendBatchUseCase(
+        device, command_encoder, queue, main_attachment, atlasAttachment,
+        frame_buffer_manager, texture_manager, pipeline_manager, buffer_manager
+    );
+
     const results: { "attachment": IAttachmentObject; "x": number; "y": number }[] = [];
     for (const item of queue) {
         const { node, x_min, y_min, x_max, y_max, color_transform, matrix, blend_mode, global_alpha, rect } = item;
+
+        if (batched && blendIsBatchableService(item, main_attachment.width, main_attachment.height)) {
+            continue;
+        }
 
         // ノードごとに、そのノードがあるページから読む (選択中のページとは限らない)
         // Read each node from the page it lives on, which may not be the active page.
