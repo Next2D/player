@@ -103,9 +103,9 @@ export const execute = (
     let filterParams: Float32Array | null = null;
     let matrix: Float32Array | null = null;
     let colorTransform: Float32Array | null = null;
-    // filter layer内部スケール (子孫のcacheAsBitmap最大値)。compose時に 1/layerScaleで縮小合成する。
-    let layerScaleX = 1;
-    let layerScaleY = 1;
+    // 上限に収めるために縮めて描いたレイヤーを、重ねるときに引き伸ばす倍率
+    // Stretch applied when compositing a layer that was reduced to fit the texture limit
+    let layerStretch = 1;
     if (useLayer) {
 
         layerWidth  = render_queue[index++];
@@ -164,8 +164,7 @@ export const execute = (
                 matrix = render_queue.subarray(index, index + 6);
                 index += 6;
 
-                // layerScale (HIT時は合成時のscale補正には未使用)
-                index += 2;
+                layerStretch = render_queue[index++];
 
                 colorTransform = render_queue.subarray(index, index + 8);
                 index += 8;
@@ -173,7 +172,7 @@ export const execute = (
                 // キャッシュされたフィルターテクスチャを描画
                 $context.containerDrawCachedFilter(
                     blendMode, matrix, displayObjectGetFilterColorTransformService(colorTransform),
-                    filterBounds, uniqueKey, filterKey
+                    filterBounds, uniqueKey, filterKey, layerStretch
                 );
                 return index;
             }
@@ -184,8 +183,7 @@ export const execute = (
             matrix = render_queue.subarray(index, index + 6);
             index += 6;
 
-            layerScaleX = render_queue[index++];
-            layerScaleY = render_queue[index++];
+            layerStretch = render_queue[index++];
 
             colorTransform = render_queue.subarray(index, index + 8);
             index += 8;
@@ -414,7 +412,7 @@ export const execute = (
             blendMode, matrix!, displayObjectGetFilterColorTransformService(colorTransform!),
             useFilter, filterBounds, filterParams,
             uniqueKey, filterKey,
-            layerScaleX, layerScaleY
+            layerStretch
         );
     }
 

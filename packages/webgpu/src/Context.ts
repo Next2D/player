@@ -106,9 +106,7 @@ import {
 import {
     execute as contextContainerEndLayerUseCase,
     $SIMPLE_BLEND_MODES,
-    $isIdentityColorTransform,
-    $applyColorTransform,
-    $drawFilterResultToMain
+    $drawContainerFilterResult
 } from "./Context/usecase/ContextContainerEndLayerUseCase";
 
 /**
@@ -2518,8 +2516,7 @@ export class Context
         filter_params: Float32Array | null,
         unique_key: string,
         filter_key: string,
-        layer_scale_x: number = 1,
-        layer_scale_y: number = 1
+        scale: number = 1
     ): void {
         this.drawArraysInstanced();
 
@@ -2556,8 +2553,7 @@ export class Context
             contentSize.height,
             this.$filterConfig,
             this.bufferManager,
-            layer_scale_x,
-            layer_scale_y
+            scale
         );
 
         // メインのアタッチメントをバインド
@@ -2802,6 +2798,7 @@ export class Context
      * @param  {Float32Array} filter_bounds   - フィルターバウンド / Filter bounds
      * @param  {string}       unique_key      - ユニークキー / Unique key
      * @param  {string}       filter_key      - フィルターキー / Filter key
+     * @param  {number}       [scale=1]       - 縮めて作った結果を引き伸ばす倍率 / Stretch for a result made at a reduced size
      * @return {void}
      */
     containerDrawCachedFilter (
@@ -2810,7 +2807,8 @@ export class Context
         color_transform: Float32Array,
         filter_bounds: Float32Array,
         unique_key: string,
-        filter_key: string
+        filter_key: string,
+        scale: number = 1
     ): void {
         const cachedKey = $cacheStore.get(unique_key, "fKey");
         if (cachedKey !== filter_key) {
@@ -2832,9 +2830,11 @@ export class Context
         // multiply などは背景を読む必要があるので、開いたままのパスでは描けない。初回の描画と同じ方法で合成する
         // Modes such as multiply read the backdrop and cannot use the open pass. Composite them the same way
         // as the first, uncached draw
-        if (!$SIMPLE_BLEND_MODES.has(blend_mode)) {
+        // 縮めて作った結果も、見える範囲を引き伸ばすパスが要る
+        // A result made at a reduced size also needs a pass that stretches its visible part
+        if (scale !== 1 || !$SIMPLE_BLEND_MODES.has(blend_mode)) {
             this.drawCachedComplexFilter(
-                cachedAttachment, mainAttachment, blend_mode, matrix, color_transform, filter_bounds
+                cachedAttachment, mainAttachment, blend_mode, matrix, color_transform, filter_bounds, scale
             );
             return;
         }
@@ -3025,6 +3025,7 @@ export class Context
      * @param  {Float32Array}      matrix            - 変換行列 / Transform matrix
      * @param  {Float32Array}      color_transform   - カラー変換パラメータ / Color transform parameters
      * @param  {Float32Array}      filter_bounds     - フィルターバウンド / Filter bounds
+     * @param  {number}            scale             - 引き伸ばす倍率 / Stretch
      * @return {void}
      */
     private drawCachedComplexFilter (
@@ -3033,7 +3034,8 @@ export class Context
         blend_mode: IBlendMode,
         matrix: Float32Array,
         color_transform: Float32Array,
-        filter_bounds: Float32Array
+        filter_bounds: Float32Array,
+        scale: number
     ): void {
         if (this.renderPassEncoder) {
             this.closeRenderPass();
@@ -3043,25 +3045,10 @@ export class Context
         this.$filterConfig.commandEncoder = this.commandEncoder!;
         this.$filterConfig.mainAttachment = undefined;
 
-        const drawAttachment = $isIdentityColorTransform(color_transform)
-            ? cached_attachment
-            : $applyColorTransform(this.$filterConfig, cached_attachment, color_transform);
-
-        const devicePixelRatio = WebGPUUtil.getDevicePixelRatio();
-        const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
-        const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
-
-        $drawFilterResultToMain(
-            this.$filterConfig, drawAttachment, main_attachment, blend_mode,
-            filter_bounds[0] * (scaleX / devicePixelRatio) + matrix[4],
-            filter_bounds[1] * (scaleY / devicePixelRatio) + matrix[5],
-            this.bufferManager
+        $drawContainerFilterResult(
+            this.$filterConfig, cached_attachment, main_attachment, blend_mode,
+            matrix, color_transform, filter_bounds, scale, this.bufferManager
         );
-
-        // キャッシュ自体は次のフレームでも使うので、色変換の一時コピーだけを解放する
-        if (drawAttachment !== cached_attachment) {
-            this.frameBufferManager.releaseTemporaryAttachment(drawAttachment);
-        }
 
         this.bind(main_attachment);
     }
@@ -3323,6 +3310,19 @@ export class Context
     submit (): void
     {
         this.endFrame();
+    }
+
+    /**
+     * @description 描画先にできるテクスチャの一辺の上限 (px)
+     *              Maximum side length (px) of a texture that can be rendered to
+     *
+     * @return {number}
+     * @readonly
+     * @public
+     */
+    get maxTextureSize (): number
+    {
+        return this.device.limits.maxTextureDimension2D;
     }
 
     /**

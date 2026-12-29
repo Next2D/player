@@ -1,11 +1,8 @@
 import type { IBlendMode } from "../../interface/IBlendMode";
 import type { ITextureObject } from "../../interface/ITextureObject";
-import { execute as blendDrawFilterToMainUseCase } from "../../Blend/usecase/BlendDrawFilterToMainUseCase";
+import { execute as contextContainerDrawFilterResultUseCase } from "./ContextContainerDrawFilterResultUseCase";
 import { $cacheStore } from "@next2d/cache";
-import {
-    $context,
-    $devicePixelRatio
-} from "../../WebGLUtil";
+import { $context } from "../../WebGLUtil";
 
 /**
  * @description キャッシュされたフィルターテクスチャをメインに描画します。
@@ -17,6 +14,7 @@ import {
  * @param  {Float32Array} filter_bounds
  * @param  {string} unique_key
  * @param  {string} filter_key
+ * @param  {number} [scale=1] - 縮めて作った結果を引き伸ばす倍率 / Stretch for a result made at a reduced size
  * @return {void}
  * @method
  * @public
@@ -27,7 +25,8 @@ export const execute = (
     color_transform: Float32Array,
     filter_bounds: Float32Array,
     unique_key: string,
-    filter_key: string
+    filter_key: string,
+    scale: number = 1
 ): void => {
 
     const cachedKey = $cacheStore.get(unique_key, "fKey");
@@ -40,18 +39,8 @@ export const execute = (
         return;
     }
 
-    const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
-    const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
-    const devicePixelRatio = $devicePixelRatio;
-    const boundsXMin = filter_bounds[0] * (scaleX / devicePixelRatio);
-    const boundsYMin = filter_bounds[1] * (scaleY / devicePixelRatio);
-
     $context.drawArraysInstanced();
-    $context.reset();
-    $context.globalCompositeOperation = blend_mode;
-    blendDrawFilterToMainUseCase(
-        textureObject, color_transform,
-        boundsXMin + matrix[4],
-        boundsYMin + matrix[5]
+    contextContainerDrawFilterResultUseCase(
+        textureObject, blend_mode, matrix, color_transform, filter_bounds, scale
     );
 };

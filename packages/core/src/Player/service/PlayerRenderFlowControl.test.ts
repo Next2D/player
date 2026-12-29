@@ -9,7 +9,7 @@ vi.mock("../../RendererWorker", () => ({ $rendererWorker: {
     postMessage: mocks.post,
     addEventListener: (_name: string, callback: (event: MessageEvent) => void) => { mocks.receive = callback; }
 } }));
-vi.mock("@next2d/display", () => ({ stage: { $generateRenderQueue: mocks.generate } }));
+vi.mock("@next2d/display", () => ({ stage: { $generateRenderQueue: mocks.generate, $maxTextureSize: Infinity } }));
 vi.mock("@next2d/render-queue", () => ({ renderQueue: mocks.queue }));
 vi.mock("../../CoreUtil", () => ({ $renderMatrix: new Float32Array([1, 0, 0, 1, 0, 0]) }));
 
@@ -32,6 +32,14 @@ describe("Renderer request flow control", () => {
         execute(); expect(mocks.generate).toHaveBeenCalledTimes(3);
         receive({ message: "render", buffer: new Float32Array(32) });
         execute(); expect(mocks.generate).toHaveBeenCalledTimes(4);
+    });
+    it("描画側のテクスチャの上限を stage に伝える。届かなければ上限なしのまま", async () => {
+        await import("./PlayerRenderingPostMessageService");
+        const { stage } = await import("@next2d/display");
+        receive({ message: "renderFlowControl", enabled: true });
+        expect(stage.$maxTextureSize).toBe(Infinity);
+        receive({ message: "renderFlowControl", enabled: true, maxTextureSize: 8192 });
+        expect(stage.$maxTextureSize).toBe(8192);
     });
     it("sends one more request while the renderer still works on the previous one", async () => {
         const { execute } = await import("./PlayerRenderingPostMessageService");

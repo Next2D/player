@@ -144,7 +144,8 @@ export class CommandController
                             // Both backends must bound Main -> Worker render requests.
                             // Both backends additionally wait for GPU frame capacity above.
                             "enabled": true,
-                            "renderer": renderer
+                            "renderer": renderer,
+                            "maxTextureSize": $context.maxTextureSize
                         });
                     }
                     break;
