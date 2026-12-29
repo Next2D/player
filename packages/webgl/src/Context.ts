@@ -298,7 +298,13 @@ export class Context
 
     queueTextElement (node: Node, canvas: OffscreenCanvas): boolean
     {
-        return queueTextUpload(node, canvas);
+        if (!queueTextUpload(node, canvas)) {
+            return false;
+        }
+        // beginNodeRendering() を通らないので、描き直したことをここで番号に残す
+        // This skips beginNodeRendering(), so mark the node as redrawn here
+        node.drawId = ++this._drawId;
+        return true;
     }
 
     save (): void

@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Filter Result Reuse</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    import { $player } from "/packages/core/src/index.ts";
+
+    // フィルター結果の使い回しが始まってから、?op= の変更をする。
+    // &off を付けると、毎フレーム、フィルターを更新して作り直させる。どちらも同じ絵にならなければならない
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const op = params.get("op");
+        const off = params.has("off");
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#e0e8f0" });
+        const { Shape, Sprite } = next2d.display;
+        const { TextField } = next2d.text;
+        const { BlurFilter, DropShadowFilter, GlowFilter, BevelFilter, ColorMatrixFilter } = next2d.filters;
+
+        const back = root.addChild(new Shape());
+        back.graphics.beginFill(0x88cc66).drawRect(0, 110, 480, 90).endFill();
+        const map = root.addChild(new Sprite());
+        const makeFilters = [
+            () => [new DropShadowFilter(4, 45, 0, 1, 6, 6)],
+            () => [new GlowFilter(0xff0000, 1, 8, 8)],
+            () => [new BlurFilter(5, 5, 1)],
+            () => [new BevelFilter(4, 45), new DropShadowFilter(6, 45, 0x0000ff, 0.6)],
+            () => [new ColorMatrixFilter([0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0])]
+        ];
+        const list = [];
+        for (let idx = 0; idx < 20; ++idx) {
+            let object;
+            if (idx % 2) {
+                object = new Shape();
+                object.graphics.beginFill(0x3366cc + idx * 5).drawCircle(18, 18, 18).endFill();
+            } else {
+                object = new TextField();
+                object.text = `text ${idx}`;
+                object.width = 60;
+                object.height = 26;
+            }
+            object.filters = makeFilters[idx % 5]();
+            object.x = 10 + idx % 5 * 92 + idx % 3 * 0.4;
+            object.y = 12 + (idx / 5 | 0) * 72 + idx % 4 * 0.3;
+            list.push(map.addChild(object));
+        }
+        const mover = root.addChild(new Shape());
+        mover.graphics.beginFill(0xff0000).drawRect(0, 0, 20, 20).endFill();
+        mover.y = 298;
+
+        const addMask = (target) => {
+            const mask = new Shape();
+            mask.graphics.beginFill(0).drawCircle(150, 130, 110).endFill();
+            target.mask = mask;
+        };
+        const ops = {
+            "none": () => {},
+            "move": () => { list[1].x += 20.5; list[2].x += 10 },
+            "edge": () => { list[0].x = -20.3; list[1].y = -15.6; list[4].x = 450; list[19].y = 300 },
+            "scale": () => { list[1].scaleX = 1.4; list[2].scaleY = 1.3 },
+            "rotate": () => { list[1].rotation = 30; list[2].rotation = 15 },
+            "alpha": () => { list[1].alpha = 0.4; list[2].alpha = 0.5 },
+            "parent": () => { map.x = 12; map.scaleX = 0.8; map.alpha = 0.7 },
+            "color": () => { list[1].graphics.clear().beginFill(0x00aa00).drawCircle(18, 18, 18).endFill() },
+            "size": () => { list[1].graphics.clear().beginFill(0x00aa00).drawRect(0, 0, 40, 30).endFill() },
+            "text": () => { list[2].text = "changed"; list[4].defaultTextFormat.color = 0xff0000; list[4].text = "red" },
+            "text-twice": async (frames) => {
+                // 大きさの同じ文字に、間を空けて 2 回変える
+                for (const text of ["text 7", "text 8"]) {
+                    list[2].text = text;
+                    await frames(10);
+                }
+            },
+            "value": () => { list[1].filters[0].blurX = 20; list[2].filters[0].blurY = 12 },
+            "filter": () => { list[1].filters = [new BlurFilter(8, 8, 1)]; list[2].filters = null },
+            "blend-add": () => { list[1].blendMode = "add"; list[2].blendMode = "add" },
+            "blend-multiply": () => { list[6].blendMode = "multiply"; list[7].blendMode = "multiply" },
+            "blend-erase": () => { list[7].blendMode = "erase"; map.blendMode = "layer" },
+            "order": () => { list[1].x = list[2].x; map.setChildIndex(list[1], 19) },
+            "hide": () => { list[3].visible = false },
+            "remove": () => { map.removeChild(list[1]); map.removeChild(list[2]) },
+            "mask": () => { addMask(map) },
+            "mask-child": () => { addMask(list[7]) },
+            "parent-filter": () => { map.filters = [new BlurFilter(2, 2, 1)] },
+            "cache-clear": () => { $player.cacheClear(); root.changed = true },
+            "blink": async (frames) => { map.visible = false; await frames(5); map.visible = true },
+            "reattach": async (frames) => { root.removeChild(map); await frames(80); root.addChildAt(map, 1) },
+            "capture": async (frames) => {
+                for (let idx = 0; idx < 3; ++idx) {
+                    await next2d.captureToCanvas(map, { "matrix": new next2d.geom.Matrix(0.5, 0, 0, 0.5, 0, 0) });
+                    await frames(3);
+                }
+            }
+        };
+
+        const change = Object.hasOwn(ops, op) ? ops[op] : ops.none;
+        const frames = window.frames = async (count) => {
+            for (let idx = 0; idx < count; ++idx) {
+                mover.x = idx * 7 % 400;
+                if (off) {
+                    for (const object of list) {
+                        for (const filter of object.filters || []) {
+                            filter.$updated = true;
+                        }
+                        object.changed = true;
+                    }
+                    map.changed = true;
+                }
+                await new Promise((resolve) => { requestAnimationFrame(resolve) });
+            }
+        };
+
+        // 解放漏れの確認で使う。フィルター・大きさ・表示の有無を変えて、そのたびに落ち着かせる
+        window.churn = async (times) => {
+            for (let idx = 0; idx < times; ++idx) {
+                for (const object of list) {
+                    object.filters = makeFilters[idx % 5]();
+                    object.scaleX = 1 + idx % 3 * 0.1;
+                }
+                await frames(5);
+                if (idx % 4 === 0) {
+                    $player.cacheClear();
+                    root.changed = true;
+                    await frames(4);
+                }
+            }
+        };
+
+        await frames(30);
+        await change(frames);
+        await frames(30);
+        // 撮影が最後の描画と重ならないように、止めてから数フレーム待つ。
+        // フィルター付きの入れ物は、作り直したフレームと使い回したフレームで 1 画素未満ずれるので、
+        // どちらの描き方でも、最後は何も変えないフレームで終わらせる
+        const stop = async () => {
+            for (const x of [1, 0]) {
+                mover.x = x;
+                for (let idx = 0; idx < 4; ++idx) {
+                    await new Promise((resolve) => { requestAnimationFrame(resolve) });
+                }
+            }
+        };
+        await stop();
+        window.settle = () => frames(20).then(stop);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

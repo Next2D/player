@@ -96,6 +96,7 @@
         };
 
         let reused = false;
+        const change = Object.hasOwn(ops, op) ? ops[op] : ops.none;
         const frames = async (count) => {
             for (let idx = 0; idx < count; ++idx) {
                 mover.x = idx * 7 % 400;
@@ -111,7 +112,7 @@
         };
         await frames(40);
         window.reused = reused;
-        await ops[op](frames);
+        await change(frames);
         await frames(40);
         mover.x = 0;
         window.settle = () => frames(30).then(() => { mover.x = 0 });

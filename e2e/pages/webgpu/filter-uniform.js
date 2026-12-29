@@ -120,7 +120,7 @@ export async function compareFilterUniform({ extended = false, container = false
                                 endLayer(atlas, main, "", sequence[step], matrix, colors, true, bounds, params,
                                     "", "", 15, 11, config, bufferManager);
                             } else {
-                                applyFilter({ x: 0, y: 0, w: 15, h: 11, index: 0 }, 15, 11, false,
+                                applyFilter({ x: 0, y: 0, w: 15, h: 11, index: 0 }, "filter", true, 15, 11, false,
                                     matrix, colors, sequence[step], bounds, params, config, main.texture.view, bufferManager);
                             }
                             main.msaaDirty = false;
