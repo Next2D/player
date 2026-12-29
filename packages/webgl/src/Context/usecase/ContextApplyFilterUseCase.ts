@@ -62,7 +62,7 @@ export const execute = (
     updated: boolean,
     width: number,
     height: number,
-    is_bitmap: boolean,
+    is_scaled: boolean,
     matrix: Float32Array,
     color_transform: Float32Array,
     blend_mode: IBlendMode,
@@ -109,10 +109,13 @@ export const execute = (
         const radianX = Math.atan2(matrix[1], matrix[0]);
         const radianY = Math.atan2(-matrix[2], matrix[3]);
 
-        const a0 = is_bitmap ? scaleX  * Math.cos(radianX) :  Math.cos(radianX);
-        const b1 = is_bitmap ? scaleX  * Math.sin(radianX) :  Math.sin(radianX);
-        const c2 = is_bitmap ? -scaleY * Math.sin(radianY) : -Math.sin(radianY);
-        const d3 = is_bitmap ? scaleY  * Math.cos(radianY) :  Math.cos(radianY);
+        // 元の絵を描いたときの倍率から、表示の倍率へ伸縮する (画像と動画は 1 倍で描いてある)
+        const rasterScaleX = is_scaled ? scaleX / node.scaleX : 1;
+        const rasterScaleY = is_scaled ? scaleY / node.scaleY : 1;
+        const a0 = rasterScaleX * Math.cos(radianX);
+        const b1 = rasterScaleX * Math.sin(radianX);
+        const c2 = -rasterScaleY * Math.sin(radianY);
+        const d3 = rasterScaleY * Math.cos(radianY);
         const a = $getFloat32Array6(
             a0, b1, c2, d3,
             width / 2,
@@ -146,7 +149,8 @@ export const execute = (
             offsetX = tMatrix[4];
             offsetY = tMatrix[5];
 
-            textureManagerBind0UseCase(textureObject);
+            // 伸縮や回転で縁ががたつかないように、隣の画素と混ぜて写す (WebGPU と同じ)
+            textureManagerBind0UseCase(textureObject, true);
 
             // 元の描画をフィルター用のテクスチャに描画
             const shaderManager = variantsBlendMatrixTextureShaderService();

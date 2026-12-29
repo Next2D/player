@@ -589,7 +589,7 @@ const $drawFilterToMain = (
  * @param {Node} node テクスチャパッカーノード / Texture packer node
  * @param {number} width 幅 / Width
  * @param {number} height 高さ / Height
- * @param {boolean} is_bitmap ビットマップフラグ / Whether the source is a bitmap
+ * @param {boolean} is_scaled 描いたときの倍率から表示の倍率へ伸縮するかどうか / Whether to scale the source from its raster scale to the displayed one
  * @param {Float32Array} matrix 変換行列 / Transformation matrix
  * @param {Float32Array} color_transform カラートランスフォーム配列 / Color transform array
  * @param {IBlendMode} blend_mode ブレンドモード / Blend mode
@@ -604,7 +604,7 @@ export const execute = (
     node: Node,
     width: number,
     height: number,
-    is_bitmap: boolean,
+    is_scaled: boolean,
     matrix: Float32Array,
     color_transform: Float32Array,
     blend_mode: IBlendMode,
@@ -668,11 +668,13 @@ export const execute = (
     const radianX = Math.atan2(matrix[1], matrix[0]);
     const radianY = Math.atan2(-matrix[2], matrix[3]);
 
-    // is_bitmap=true（Video/Bitmap）の場合はスケールを適用、false（Shape）の場合はスケールなし
-    const a0 = is_bitmap ? scaleX * Math.cos(radianX) : Math.cos(radianX);
-    const b1 = is_bitmap ? scaleX * Math.sin(radianX) : Math.sin(radianX);
-    const c2 = is_bitmap ? -scaleY * Math.sin(radianY) : -Math.sin(radianY);
-    const d3 = is_bitmap ? scaleY * Math.cos(radianY) : Math.cos(radianY);
+    // 元の絵を描いたときの倍率から、表示の倍率へ伸縮する (画像と動画は 1 倍で描いてある)
+    const rasterScaleX = is_scaled ? scaleX / node.scaleX : 1;
+    const rasterScaleY = is_scaled ? scaleY / node.scaleY : 1;
+    const a0 = rasterScaleX * Math.cos(radianX);
+    const b1 = rasterScaleX * Math.sin(radianX);
+    const c2 = -rasterScaleY * Math.sin(radianY);
+    const d3 = rasterScaleY * Math.cos(radianY);
 
     // 変換行列を計算（WebGL版と同じ）
     $uniform6a[0] = a0;

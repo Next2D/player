@@ -8,6 +8,7 @@ import { execute as displayObjectGetBlendModeService } from "../../DisplayObject
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as textFieldDrawOffscreenCanvasUseCase } from "./TextFieldDrawOffscreenCanvasUseCase";
 import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectIsFilterSourceScaledService } from "../../DisplayObject/service/DisplayObjectIsFilterSourceScaledService";
 import { execute as displayObjectIsRasterScaleDriftedService } from "../../DisplayObject/service/DisplayObjectIsRasterScaleDriftedService";
 import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
@@ -235,7 +236,10 @@ export const execute = (render_queue: Float32Array, index: number): number =>
         );
         $context.applyFilter(
             node, `${filterKeyNumber}`, Boolean(Math.max(+changed, +updated)),
-            width, height, false,
+            width, height,
+            displayObjectIsFilterSourceScaledService(
+                node, matrix, xMax - xMin, yMax - yMin, width, height
+            ),
             displayObjectGetFilterMatrixService(matrix, xMin, yMin),
             colorTransform, displayObjectGetBlendModeService(blendMode),
             filterBounds, params
