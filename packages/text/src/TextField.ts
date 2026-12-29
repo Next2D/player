@@ -107,6 +107,16 @@ export class TextField extends InteractiveObject
     public $cacheKeyString: string = "";
 
     /**
+     * @description 前に描画データを作ったとき、画面の外だったか
+     *              Whether it was off-screen the last time its render data was generated
+     *
+     * @type {boolean}
+     * @default false
+     * @protected
+     */
+    public $offscreen: boolean = false;
+
+    /**
      * @description テキストが HTML であるかどうかを示します。
      *              Indicates whether the text is HTML.
      *

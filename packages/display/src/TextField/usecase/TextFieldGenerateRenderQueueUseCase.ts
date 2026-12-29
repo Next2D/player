@@ -3,6 +3,7 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
+import { execute as displayObjectIsOutsideViewService } from "../../DisplayObject/service/DisplayObjectIsOutsideViewService";
 import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import { renderQueue, encodeTextData } from "@next2d/render-queue";
 import { stage } from "../../Stage";
@@ -66,6 +67,24 @@ export const execute = (
     if (!text_field.visible) {
         renderQueue.push1(0);
         return ;
+    }
+
+    // 前の回に画面の外だったものは、まだ外にいるかを位置だけで先に調べる (Shape と同じ)
+    // What was off-screen last time is first checked by position alone, as in Shape
+    if (text_field.$offscreen) {
+        if (!text_field.cacheAsBitmap && displayObjectIsOutsideViewService(
+            text_field.xMin, text_field.yMin,
+            text_field.xMax, text_field.yMax,
+            matrix,
+            text_field.$matrix
+                ? text_field.$matrix.rawData
+                : displayObjectGetRawMatrixUseCase(text_field as any),
+            renderer_width, renderer_height
+        )) {
+            renderQueue.push1(0);
+            return ;
+        }
+        text_field.$offscreen = false;
     }
 
     // transformed ColorTransform(tColorTransform)
@@ -159,6 +178,7 @@ export const execute = (
         || xMin > renderer_width
         || yMin > renderer_height
     ) {
+        text_field.$offscreen = true;
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
         }
