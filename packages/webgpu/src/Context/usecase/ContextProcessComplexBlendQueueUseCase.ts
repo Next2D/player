@@ -41,15 +41,14 @@ const $entries3: GPUBindGroupEntry[] = [
 ];
 
 /**
- * @description ブレンド結果をメインアタッチメントに描画する
- *              Draws blend result to the main attachment
+ * @description 開いているパスで、ブレンド結果をメインアタッチメントに描画する
+ *              Draws blend result to the main attachment in an open pass
  * @param {GPUDevice} device GPUデバイス / GPU device
- * @param {GPUCommandEncoder} command_encoder コマンドエンコーダ / Command encoder
+ * @param {GPURenderPassEncoder} pass_encoder 描き込み先のパス / Pass to draw into
  * @param {IAttachmentObject} src_attachment ソースアタッチメント / Source attachment
  * @param {IAttachmentObject} main_attachment メインアタッチメント / Main attachment
  * @param {number} dst_x デスティネーションX座標 / Destination X coordinate
  * @param {number} dst_y デスティネーションY座標 / Destination Y coordinate
- * @param {FrameBufferManager} frame_buffer_manager フレームバッファマネージャ / Frame buffer manager
  * @param {TextureManager} texture_manager テクスチャマネージャ / Texture manager
  * @param {PipelineManager} pipeline_manager パイプラインマネージャ / Pipeline manager
  * @param {BufferManager} buffer_manager バッファマネージャ / Buffer manager
@@ -57,12 +56,11 @@ const $entries3: GPUBindGroupEntry[] = [
  */
 const $drawToMainAttachment = (
     device: GPUDevice,
-    command_encoder: GPUCommandEncoder,
+    pass_encoder: GPURenderPassEncoder,
     src_attachment: IAttachmentObject,
     main_attachment: IAttachmentObject,
     dst_x: number,
     dst_y: number,
-    frame_buffer_manager: FrameBufferManager,
     texture_manager: TextureManager,
     pipeline_manager: PipelineManager,
     buffer_manager: BufferManager
@@ -93,15 +91,8 @@ const $drawToMainAttachment = (
         "entries": $entries3
     });
 
-    const passEncoder = maskBeginOutputPassService(
-        command_encoder, frame_buffer_manager, pipeline_manager, main_attachment, "complex_blend_output"
-    );
-    if (!passEncoder) {
-        return;
-    }
-    passEncoder.setBindGroup(0, bindGroup);
-    passEncoder.draw(6, 1, 0, 0);
-    passEncoder.end();
+    pass_encoder.setBindGroup(0, bindGroup);
+    pass_encoder.draw(6, 1, 0, 0);
 };
 
 /**
@@ -142,8 +133,9 @@ export const execute = (
         return;
     }
 
+    const results: { "attachment": IAttachmentObject; "x": number; "y": number }[] = [];
     for (const item of queue) {
-        const { node, x_min, y_min, x_max, y_max, color_transform, matrix, blend_mode, global_alpha } = item;
+        const { node, x_min, y_min, x_max, y_max, color_transform, matrix, blend_mode, global_alpha, rect } = item;
 
         // ノードごとに、そのノードがあるページから読む (選択中のページとは限らない)
         // Read each node from the page it lives on, which may not be the active page.
@@ -161,19 +153,12 @@ export const execute = (
 
         const hasScale = matrix[0] !== 1 || matrix[1] !== 0 || matrix[3] !== 0 || matrix[4] !== 1;
 
-        // 変換後の 4 隅を囲む範囲に描く。回転や反転があると、移動量は左上の位置ではない
-        // Cover the transformed corners. With rotation or flipping, the translation is not the top-left corner
-        const widthX = matrix[0] * node.w;
-        const widthY = matrix[1] * node.w;
         const heightX = matrix[3] * node.h;
         const heightY = matrix[4] * node.h;
-        const dstX = Math.floor(matrix[6] + Math.min(0, widthX) + Math.min(0, heightX));
-        const dstY = Math.floor(matrix[7] + Math.min(0, widthY) + Math.min(0, heightY));
-
-        // 端数の位置でも右端・下端が切れないように 1 画素広げる
-        // One extra pixel keeps the right and bottom edges at fractional positions
-        const blendWidth = hasScale ? Math.ceil(Math.abs(widthX) + Math.abs(heightX)) + 1 : node.w;
-        const blendHeight = hasScale ? Math.ceil(Math.abs(widthY) + Math.abs(heightY)) + 1 : node.h;
+        const dstX = rect[0];
+        const dstY = rect[1];
+        const blendWidth = rect[2] - dstX;
+        const blendHeight = rect[3] - dstY;
 
         if (dstX >= main_attachment.width || dstY >= main_attachment.height
             || dstX + blendWidth <= 0 || dstY + blendHeight <= 0
@@ -322,23 +307,29 @@ export const execute = (
             useMsaaBackdrop ? msaa!.view : undefined
         );
 
-        // 5. 結果をメインアタッチメントに描画
-        $drawToMainAttachment(
-            device,
-            command_encoder,
-            blendedAttachment,
-            main_attachment,
-            dstX,
-            dstY,
-            frame_buffer_manager,
-            texture_manager,
-            pipeline_manager,
-            buffer_manager
-        );
+        // 5. 結果は、すべての合成が終わってからまとめて描く
+        results.push({ "attachment": blendedAttachment, "x": dstX, "y": dstY });
 
         // 6. 一時テクスチャを解放
         frame_buffer_manager.releaseTemporaryAttachment(srcAttachment);
-        frame_buffer_manager.releaseTemporaryAttachment(blendedAttachment);
+    }
+
+    // キューにあるものは互いに重ならないので、1 つのパスでまとめて書き戻せる
+    // The queued items never overlap each other, so one pass can write all of them back
+    if (results.length) {
+        const passEncoder = maskBeginOutputPassService(
+            command_encoder, frame_buffer_manager, pipeline_manager, main_attachment, "complex_blend_output"
+        );
+        for (const { attachment, x, y } of results) {
+            if (passEncoder) {
+                $drawToMainAttachment(
+                    device, passEncoder, attachment, main_attachment, x, y,
+                    texture_manager, pipeline_manager, buffer_manager
+                );
+            }
+            frame_buffer_manager.releaseTemporaryAttachment(attachment);
+        }
+        passEncoder?.end();
     }
 
     clearComplexBlendQueue();
