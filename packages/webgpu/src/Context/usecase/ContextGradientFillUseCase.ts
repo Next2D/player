@@ -2,6 +2,7 @@ import type { IPath } from "../../interface/IPath";
 import type { BufferManager } from "../../BufferManager";
 import type { PipelineManager } from "../../Shader/PipelineManager";
 import { execute as meshFillGenerateUseCase } from "../../Mesh/usecase/MeshFillGenerateUseCase";
+import { execute as meshApplyGridService } from "../../Mesh/service/MeshApplyGridService";
 import { generateGradientLUT, getAdaptiveResolution } from "../../Gradient/GradientLUTGenerator";
 import { execute as contextComputeGradientMatrixService } from "../service/ContextComputeGradientMatrixService";
 import { $getLUTFromCache, $putLUTToCache } from "../../Gradient/GradientLUTCache";
@@ -70,6 +71,7 @@ const $entries3: GPUBindGroupEntry[] = [
  * @param {boolean} use_atlas_target アトラスターゲット使用フラグ / Whether to use atlas target
  * @param {boolean} use_stencil_pipeline ステンシルパイプライン使用フラグ / Whether to use stencil pipeline
  * @param {number} _clip_level クリップレベル（未使用） / Clip level (unused)
+ * @param {Float32Array | null} grid_data 9 分割のデータ (無ければ null) / scale9Grid data, or null
  * @return {GPUTexture | null} LUTテクスチャまたはnull / LUT texture or null
  */
 export const execute = (
@@ -90,7 +92,8 @@ export const execute = (
     viewport_height: number,
     use_atlas_target: boolean,
     use_stencil_pipeline: boolean = false,
-    _clip_level: number = 1
+    _clip_level: number = 1,
+    grid_data: Float32Array | null = null
 ): GPUTexture | null => {
     // MeshFillGenerateUseCaseで頂点データを生成（4 floats/vertex: position + bezier）
     const mesh = meshFillGenerateUseCase(path_vertices);
@@ -99,8 +102,18 @@ export const execute = (
         return null;
     }
 
+    // 9 分割の図形は、頂点を動かし、模様を描く分のメッシュを別に作る
+    // For scale9Grid, move the vertices and build a separate mesh for drawing the pattern
+    const pattern = grid_data ? new Float32Array(mesh.buffer.length) : null;
+    if (grid_data) {
+        meshApplyGridService(mesh.buffer, mesh.indexCount, grid_data, context_matrix, pattern);
+    }
+
     // 頂点バッファを取得（プールから再利用）
     const vertexBuffer = buffer_manager.acquireVertexBuffer(mesh.buffer.byteLength, mesh.buffer);
+    const patternVertexBuffer = pattern
+        ? buffer_manager.acquireVertexBuffer(pattern.byteLength, pattern)
+        : null;
 
     // グラデーションLUTテクスチャを取得（キャッシュ優先）
     let lutTexture: GPUTexture;
@@ -188,7 +201,7 @@ export const execute = (
     $uniformData36[24] = a / viewport_width;
     $uniformData36[25] = b / viewport_height;
     $uniformData36[26] = 0;
-    $uniformData36[27] = 0;
+    $uniformData36[27] = grid_data ? 1 : 0; // 模様の位置を頂点の3・4番目の値から取る
     $uniformData36[28] = c / viewport_width;
     $uniformData36[29] = d / viewport_height;
     $uniformData36[30] = 0;
@@ -290,6 +303,9 @@ export const execute = (
         const gradientPipeline = pipeline_manager.getGradientPipeline("gradient_fill_stencil_atlas", type, spread);
         if (gradientPipeline) {
             render_pass_encoder.setPipeline(gradientPipeline);
+            if (patternVertexBuffer) {
+                render_pass_encoder.setVertexBuffer(0, patternVertexBuffer);
+            }
             render_pass_encoder.setStencilReference(0);
             render_pass_encoder.setBindGroup(0, bindGroup);
             render_pass_encoder.draw(mesh.indexCount, 1, 0, 0);

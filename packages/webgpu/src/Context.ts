@@ -54,6 +54,7 @@ import {
     $clipLevels
 } from "./Mask";
 import { execute as meshFillGenerateUseCase } from "./Mesh/usecase/MeshFillGenerateUseCase";
+import { execute as meshApplyGridService } from "./Mesh/service/MeshApplyGridService";
 import { strokeOutlinePixelScaleService } from "@next2d/render-queue";
 import { execute as meshStrokeGenerateUseCase } from "./Mesh/usecase/MeshStrokeGenerateUseCase";
 import { $NATIVE_FILL_PATH } from "./NativeShape";
@@ -1083,6 +1084,11 @@ export class Context
             return;
         }
 
+        const gridData = this.getGridData();
+        if (gridData) {
+            meshApplyGridService(mesh.buffer, mesh.indexCount, gridData, this.$matrix);
+        }
+
         // 頂点バッファを取得（プールから再利用）
         const vertexBuffer = this.bufferManager.acquireVertexBuffer(mesh.buffer.byteLength, mesh.buffer);
 
@@ -1327,6 +1333,11 @@ export class Context
             return;
         }
 
+        const gridData = this.getGridData();
+        if (gridData) {
+            meshApplyGridService(mesh.buffer, mesh.indexCount, gridData, this.$matrix);
+        }
+
         const vertexBuffer = this.bufferManager.acquireVertexBuffer(mesh.buffer.byteLength, mesh.buffer);
 
         // color/matrixをDynamic Uniform Bufferに書き込み
@@ -1407,7 +1418,8 @@ export class Context
             viewportHeight,
             useAtlasTarget,
             useStencilPipeline,
-            this.$mainAttachmentObject?.clipLevel ?? 1
+            this.$mainAttachmentObject?.clipLevel ?? 1,
+            this.getGridData()
         );
         if (lutTexture) {
             this.addFrameTexture(lutTexture);
@@ -1471,7 +1483,8 @@ export class Context
             this.viewportHeight,
             this.currentRenderTarget !== null,
             !!useStencilPipeline,
-            clipLevel
+            clipLevel,
+            this.getGridData()
         );
 
         // ビットマップテクスチャをフレーム終了時に解放するリストに追加
@@ -1534,7 +1547,8 @@ export class Context
             this.viewportWidth,
             this.viewportHeight,
             this.currentRenderTarget !== null,
-            useStencilPipeline
+            useStencilPipeline,
+            this.getGridData()
         );
 
         // LUTテクスチャをフレーム終了時に解放するリストに追加
@@ -1597,7 +1611,8 @@ export class Context
             this.viewportWidth,
             this.viewportHeight,
             this.currentRenderTarget !== null,
-            useStencilPipeline
+            useStencilPipeline,
+            this.getGridData()
         );
 
         // ビットマップテクスチャをフレーム終了時に解放するリストに追加
@@ -1783,6 +1798,27 @@ export class Context
     useGrid (grid_data: Float32Array | null): void
     {
         $gridDataMap.set($fillBufferIndex, grid_data);
+    }
+
+    /**
+     * @description いま描いている図形の、9 分割のデータを返す。9 分割の図形は必ずアトラスに描くので、
+     *              それ以外では null を返す。作業面の中での位置のずれは、最後の 2 要素に入れる
+     *              Returns the scale9Grid data of the shape being drawn. Such shapes are always drawn to
+     *              the atlas, so it is null otherwise. The offset in the atlas tile goes to the last 2 elements
+     *
+     * @return {Float32Array | null}
+     */
+    private getGridData (): Float32Array | null
+    {
+        const gridData = this.currentRenderTarget
+            ? $gridDataMap.get($fillBufferIndex)
+            : null;
+        if (!gridData) {
+            return null;
+        }
+        gridData[26] = this.atlasOffsetX;
+        gridData[27] = this.atlasOffsetY;
+        return gridData;
     }
 
     /**
