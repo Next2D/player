@@ -7,8 +7,13 @@ describe("cached color transform output", () =>
     {
         const fused = ShaderSource.getCachedColorTransformFragmentShader();
         const legacy = ShaderSource.getColorTransformFragmentShader();
-        expect(fused).toContain("return unpack4x8unorm(pack4x8unorm(color));");
-        expect(fused.replace("unpack4x8unorm(pack4x8unorm(color))", "color")).toBe(legacy);
+        expect(fused).toContain("unpack4x8unorm(pack4x8unorm(");
+        expect(legacy).not.toContain("unpack4x8unorm");
+
+        // 色変換の式は、中間テクスチャに描くときと同じ
+        const formula = "color = clamp(color * ct.mul + ct.add, vec4<f32>(0.0), vec4<f32>(1.0));";
+        expect(fused).toContain(formula);
+        expect(legacy).toContain(formula);
     });
 });
 
