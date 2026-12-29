@@ -6,6 +6,7 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
+import { execute as displayObjectIsOutsideViewService } from "../../DisplayObject/service/DisplayObjectIsOutsideViewService";
 import { stage } from "../../Stage";
 import { execute as shapeGetRenderBoundsService } from "../service/ShapeGetRenderBoundsService";
 import { execute as shapeIsGridEnabledService } from "../service/ShapeIsGridEnabledService";
@@ -68,6 +69,35 @@ export const execute = (
     }
 
     const graphics   = shape.graphics;
+
+    // 前の回に画面の外だったものは、まだ外にいるかを位置だけで先に調べる。
+    // 描いているものに余分な手間をかけないよう、外だったものだけにする
+    // What was off-screen last time is first checked by position alone.
+    // Only those, so that drawn shapes pay nothing extra
+    if (shape.$offscreen) {
+        if (!shape.cacheAsBitmap && !shape.scale9Grid) {
+            const renderBounds = graphics.$hasStroke
+                ? shapeGetRenderBoundsService(shape, false)
+                : null;
+            if (displayObjectIsOutsideViewService(
+                renderBounds ? renderBounds[0] : graphics.xMin,
+                renderBounds ? renderBounds[1] : graphics.yMin,
+                renderBounds ? renderBounds[2] : graphics.xMax,
+                renderBounds ? renderBounds[3] : graphics.yMax,
+                matrix,
+                shape.$matrix
+                    ? shape.$matrix.rawData
+                    : shape.placeObject !== null || shape.placeId !== -1
+                        ? displayObjectGetRawMatrixUseCase(shape)
+                        : null,
+                renderer_width, renderer_height
+            )) {
+                renderQueue.push1(0);
+                return ;
+            }
+        }
+        shape.$offscreen = false;
+    }
 
     // 入力が前と同じで、描画キャッシュも残っていれば、覚えた描画データをそのまま写す。
     // 位置だけが違うときは、覚えた描画データの位置を書き換えてから写す
@@ -219,6 +249,7 @@ export const execute = (
         || xMin > renderer_width
         || yMin > renderer_height
     ) {
+        shape.$offscreen = true;
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
         }
