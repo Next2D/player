@@ -42,8 +42,7 @@ describe("PipelineManager", () =>
                 "drop_shadow_filter",
                 "bevel_filter",
                 "gradient_glow_filter",
-                "gradient_bevel_filter",
-                "node_clear"
+                "gradient_bevel_filter"
             ];
 
             for (const name of pipelineNames) {
@@ -56,8 +55,7 @@ describe("PipelineManager", () =>
                 "instanced", "gradient", "bitmap_fill", "blend",
                 "blur_filter", "texture_copy", "color_matrix_filter",
                 "glow_filter", "drop_shadow_filter", "bevel_filter",
-                "gradient_glow_filter", "gradient_bevel_filter",
-                "node_clear"
+                "gradient_glow_filter", "gradient_bevel_filter"
             ];
 
             for (const name of layoutNames) {
