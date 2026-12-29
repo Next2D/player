@@ -613,9 +613,14 @@ fn fs_main(fragInput: VertexOutput) -> @location(0) vec4<f32> {
      *
      * @param {boolean} use_dst_region - 解決済み背景の整数ピクセル領域を直接読むかどうか
      * @param {boolean} use_dst_msaa - 4x MSAA背景を領域内で解決するかどうか（RGBA8/BGRA8 UNORM用）
+     * @param {boolean} use_shared_target - 背景と同じ座標の共有テクスチャへ、ビューポートで範囲を決めて描くかどうか
      * @return {string}
      */
-    static getUnifiedComplexBlendFragmentShader (use_dst_region: boolean = false, use_dst_msaa: boolean = false): string
+    static getUnifiedComplexBlendFragmentShader (
+        use_dst_region: boolean = false,
+        use_dst_msaa: boolean = false,
+        use_shared_target: boolean = false
+    ): string
     {
         return /* wgsl */`
 ${WgslVertexOutput}
@@ -695,7 +700,7 @@ fn blend(src: vec4<f32>, dst: vec4<f32>, mode: i32) -> vec4<f32> {
 fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     ${use_dst_region ? `// The old copy and blend each flip Y; the combined backdrop lookup is framebuffer-oriented.
     let dstSize = vec2<i32>(textureDimensions(dstTexture));
-    let dstPixel = clamp(vec2<i32>(input.position.xy) + vec2<i32>(i32(uniforms.dstX), i32(uniforms.dstY)),
+    let dstPixel = clamp(vec2<i32>(input.position.xy)${use_shared_target ? "" : " + vec2<i32>(i32(uniforms.dstX), i32(uniforms.dstY))"},
         vec2<i32>(0), dstSize - vec2<i32>(1));
     ${use_dst_msaa ? `// Recover exact UNORM8 integers before averaging so floating-point load error
     // cannot move a half-integer result to the other side of a rounding tie.
@@ -706,7 +711,10 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     var dst = floor(resolved + 0.5) / 255.0;`
         : "var dst = textureLoad(dstTexture, dstPixel, 0);"}`
         : "var dst = textureSample(dstTexture, textureSampler, input.texCoord);"}
-    var src = textureSample(srcTexture, textureSampler, input.texCoord);
+    ${use_shared_target ? `// dstX/dstY hold the offset to the source texel; the source is upside down.
+    var src = textureLoad(srcTexture, vec2<i32>(
+        i32(uniforms.dstX) + i32(input.position.x), i32(uniforms.dstY) - i32(input.position.y)), 0);`
+        : "var src = textureSample(srcTexture, textureSampler, input.texCoord);"}
     let mul = uniforms.mulColor;
     let add = uniforms.addColor;
     if (mul.x != 1.0 || mul.y != 1.0 || mul.z != 1.0 || mul.w != 1.0
@@ -945,5 +953,23 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     static getPositionedTextureFragmentShader (): string
     {
         return PositionedTextureFragment;
+    }
+
+    /**
+     * @description 描く位置と同じ座標の画素をそのまま写すフラグメントシェーダーを取得する
+     *              Get the fragment shader that copies the texel at the same coordinate as the output
+     * @return {string}
+     */
+    static getSamePositionFragmentShader (): string
+    {
+        return /* wgsl */`
+${WgslVertexOutput}
+@group(0) @binding(2) var sharedTexture: texture_2d<f32>;
+
+@fragment
+fn main(input: VertexOutput) -> @location(0) vec4<f32> {
+    return textureLoad(sharedTexture, vec2<i32>(input.position.xy), 0);
+}
+`;
     }
 }

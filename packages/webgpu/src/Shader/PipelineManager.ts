@@ -213,6 +213,8 @@ export class PipelineManager
         ["complex_blend_region", "complex_blend"],
         ["complex_blend_region_msaa", "complex_blend"],
         ["complex_blend_msaa", "complex_blend"],
+        ["complex_blend_shared", "complex_blend"], ["complex_blend_shared_msaa", "complex_blend"],
+        ["complex_blend_shared_output", "complex_blend"], ["complex_blend_shared_output_msaa", "complex_blend"],
         ["complex_blend_copy", "complex_blend"],
         ["complex_blend_scale", "complex_blend"], ["complex_blend_output", "complex_blend"],
         ["complex_blend_output_msaa", "complex_blend"],
@@ -2819,8 +2821,54 @@ export class PipelineManager
                 "alpha": { "srcFactor": "one", "dstFactor": "zero", "operation": "add" }
             }
         ));
+        this.createComplexBlendSharedPipelines(pipelineLayout, msaaPipelineLayout);
         this.createComplexBlendCopyPipeline();
         this.createComplexBlendOutputPipeline();
+    }
+
+    /**
+     * @description 複数の複合ブレンドを、背景と同じ座標の共有テクスチャへまとめて描くパイプラインを作成する
+     *              Create the pipelines that draw many complex blends into one texture sharing the backdrop's coordinates
+     * @param {GPUPipelineLayout} pipeline_layout - 解決済みの背景を読むレイアウト / Layout reading a resolved backdrop
+     * @param {GPUPipelineLayout} msaa_pipeline_layout - MSAA の背景を読むレイアウト / Layout reading an MSAA backdrop
+     */
+    private createComplexBlendSharedPipelines(
+        pipeline_layout: GPUPipelineLayout,
+        msaa_pipeline_layout: GPUPipelineLayout
+    ): void
+    {
+        const blend: GPUBlendState = {
+            "color": { "srcFactor": "one", "dstFactor": "zero", "operation": "add" },
+            "alpha": { "srcFactor": "one", "dstFactor": "zero", "operation": "add" }
+        };
+        const vertex = this.getOrCreateShaderModule("complexBlendVertex", ShaderSource.getComplexBlendVertexShader());
+        this.pipelines.set("complex_blend_shared", this.createFullscreenQuadPipeline(
+            pipeline_layout, vertex, this.getOrCreateShaderModule(
+                "complexBlendSharedFragment", ShaderSource.getUnifiedComplexBlendFragmentShader(true, false, true)
+            ), "rgba8unorm", blend
+        ));
+        this.pipelines.set("complex_blend_shared_msaa", this.createFullscreenQuadPipeline(
+            msaa_pipeline_layout, vertex, this.getOrCreateShaderModule(
+                "complexBlendSharedMsaaFragment", ShaderSource.getUnifiedComplexBlendFragmentShader(true, true, true)
+            ), "rgba8unorm", blend
+        ));
+
+        const outputLayout = this.getBindGroupLayout("positioned_texture");
+        if (!outputLayout) {
+            return;
+        }
+        const outputPipelineLayout = this.device.createPipelineLayout({ "bindGroupLayouts": [outputLayout] });
+        const outputFragment = this.getOrCreateShaderModule(
+            "samePositionFragment", ShaderSource.getSamePositionFragmentShader()
+        );
+        this.pipelines.set("complex_blend_shared_output", this.createFullscreenQuadPipeline(
+            outputPipelineLayout, vertex, outputFragment, this.format, blend
+        ));
+        if (this.sampleCount > 1) {
+            this.pipelines.set("complex_blend_shared_output_msaa", this.createFullscreenQuadPipeline(
+                outputPipelineLayout, vertex, outputFragment, this.format, blend, this.sampleCount
+            ));
+        }
     }
 
     /**
