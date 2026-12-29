@@ -5,6 +5,7 @@ import type { FrameBufferManager } from "../../FrameBufferManager";
 import type { TextureManager } from "../../TextureManager";
 import type { PipelineManager } from "../../Shader/PipelineManager";
 import { execute } from "./ContextProcessComplexBlendQueueUseCase";
+import { execute as blendGetComplexRectService } from "../../Blend/service/BlendGetComplexRectService";
 
 // Mock GPUBufferUsage
 const GPUBufferUsage = {
@@ -34,6 +35,14 @@ vi.mock("../../AtlasManager", () => ({
     "$getAtlasAttachmentObject": vi.fn(() => null),
     "$getAtlasAttachmentObjectByIndex": vi.fn(() => null)
 }));
+
+/** 実際のキューと同じように、読み書きする範囲を付けて積む */
+const pushItem = (item: any): void =>
+{
+    const rect = new Float32Array(4);
+    blendGetComplexRectService(item.node, item.matrix, rect);
+    mockQueue.push({ ...item, rect });
+};
 
 describe("ContextProcessComplexBlendQueueUseCase", () =>
 {
@@ -169,7 +178,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
     {
         it("should clear queue when main attachment is null", () =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 100 },
                 "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 100,
                 "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -201,7 +210,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
 
         it("should clear queue when main attachment has no texture", () =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 100 },
                 "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 100,
                 "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -234,7 +243,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
 
         it("should clear queue when atlas attachment not available", () =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 100 },
                 "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 100,
                 "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -279,7 +288,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
             { "format": "rgba8unorm", "sampleCount": 4, "usage": 4, "local": false, "clean": true }
         ])("resolves backdrop safely for $format/$sampleCount/$usage/$clean", ({ format, sampleCount, usage, local, clean = false }) =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 100 },
                 "x_min": 0, "y_min": 0, "x_max": 200, "y_max": 200,
                 "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -338,7 +347,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
             vi.mocked($getAtlasAttachmentObject).mockReturnValue(pages[0]);
             vi.mocked($getAtlasAttachmentObjectByIndex).mockImplementation((index: number) => pages[index] ?? null);
             for (const index of [0, 1]) {
-                mockQueue.push({
+                pushItem({
                     "node": { "index": index, "x": 10, "y": 20, "w": 50, "h": 40 },
                     "x_min": 0, "y_min": 0, "x_max": 50, "y_max": 40,
                     "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -362,7 +371,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
 
         it("should skip items with zero dimensions", () =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 100 },
                 "x_min": 0, "y_min": 0, "x_max": 0, "y_max": 0, // zero dimensions
                 "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -396,7 +405,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
 
         it("should skip items outside main attachment bounds", () =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 100 },
                 "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 100,
                 "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -435,7 +444,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
             { "name": "左右反転", "matrix": [-1, 0, 0, 0, 1, 0, 200, 50], "origin": [100, 50], "transform": [-1, 0, 0, 1, 100, 1] }
         ])("変換後の左上に、背景と同じ位置で描く: $name", ({ matrix, origin, transform }) =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 40 },
                 "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 40,
                 "color_transform": [1, 1, 1, 1, 51, 0, -255, 0],
@@ -467,7 +476,7 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
         it("画面の左や上に完全に外れたものは描かない", () =>
         {
             for (const [x, y] of [[-100, 0], [0, -40]]) {
-                mockQueue.push({
+                pushItem({
                     "node": { "x": 0, "y": 0, "w": 100, "h": 40 },
                     "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 40,
                     "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
@@ -479,9 +488,31 @@ describe("ContextProcessComplexBlendQueueUseCase", () =>
             expect(mockBlendApplyComplexBlendUseCase).not.toHaveBeenCalled();
         });
 
+        it("すべての合成を終えてから、1 つのパスでまとめて書き戻す", () =>
+        {
+            for (const x of [0, 200, 400]) {
+                pushItem({
+                    "node": { "x": 0, "y": 0, "w": 100, "h": 40 },
+                    "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 40,
+                    "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],
+                    "matrix": [1, 0, 0, 0, 1, 0, x, 10], "blend_mode": "multiply", "global_alpha": 1
+                });
+            }
+            mockBlendApplyComplexBlendUseCase.mockImplementation(() => createMockAttachment(200));
+            const commandEncoder = createMockCommandEncoder();
+            const frameBufferManager = createMockFrameBufferManager();
+            execute(createMockDevice(), commandEncoder, createMockAttachment(),
+                frameBufferManager, createMockTextureManager(), createMockPipelineManager(), createMockBufferManager());
+
+            expect(mockBlendApplyComplexBlendUseCase).toHaveBeenCalledTimes(3);
+            expect(commandEncoder.beginRenderPass).toHaveBeenCalledTimes(1);
+            // 元の絵と合成結果を、3 つとも返す
+            expect(frameBufferManager.releaseTemporaryAttachment).toHaveBeenCalledTimes(6);
+        });
+
         it("should clear queue after processing", () =>
         {
-            mockQueue.push({
+            pushItem({
                 "node": { "x": 0, "y": 0, "w": 100, "h": 100 },
                 "x_min": 0, "y_min": 0, "x_max": 100, "y_max": 100,
                 "color_transform": [1, 1, 1, 1, 0, 0, 0, 0],

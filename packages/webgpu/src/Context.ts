@@ -2129,6 +2129,11 @@ export class Context
      */
     beginInstanceRecord (): void
     {
+        // 前にためたブレンドと重なって途中で描き出すと、写し取れなくなるので、先に済ませる
+        // Drawing queued blends in the middle would spoil the recording, so finish them first
+        if (getComplexBlendQueue().length) {
+            this.drawArraysInstanced();
+        }
         $beginInstanceRecording();
     }
 
@@ -2164,6 +2169,11 @@ export class Context
             return false;
         }
         if (record.count) {
+            // 写したデータの位置は調べないので、たまっているブレンドを先に描いて順番を守る
+            // The recorded positions are not checked, so draw queued blends first to keep the order
+            if (getComplexBlendQueue().length) {
+                this.drawArraysInstanced();
+            }
             switchInstanceBatch(record.blendMode, record.atlasIndex);
             $appendInstances(record.data);
             getInstancedShaderManager().count += record.count;
