@@ -12,6 +12,10 @@ import { VideoEvent } from "@next2d/events";
  */
 export const execute = (video: Video): void =>
 {
+    if (video.$videoElement) {
+        video.currentTime = video.$videoElement.currentTime;
+    }
+
     if (video.willTrigger(VideoEvent.ENDED)) {
         video.dispatchEvent(new VideoEvent(VideoEvent.ENDED));
     }

@@ -69,9 +69,9 @@ export class Video extends DisplayObject
     public autoPlay: boolean;
 
     /**
-     * @description 現在のキーフレーム
-     *              Current keyframe
-     *
+     * @description 現在の再生位置 (秒)。再生中は毎フレーム更新します。位置を変えるときは seek() を使います。
+     *              Current playback position in seconds, updated on every frame during playback.
+     *              Use seek() to change the position.
      *
      * @member {number}
      * @public
@@ -334,6 +334,7 @@ export class Video extends DisplayObject
 
         this.paused = true;
         this.$videoElement.pause();
+        this.currentTime = this.$videoElement.currentTime;
 
         cancelAnimationFrame(this.$timerId);
 

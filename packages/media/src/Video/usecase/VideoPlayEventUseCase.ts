@@ -18,6 +18,10 @@ export const execute = (video: Video): number =>
         return 0;
     }
 
+    if (video.$videoElement) {
+        video.currentTime = video.$videoElement.currentTime;
+    }
+
     if (video.willTrigger(VideoEvent.PLAY)) {
         video.dispatchEvent(new VideoEvent(VideoEvent.PLAY));
     }
