@@ -8,6 +8,7 @@ import { execute as displayObjectGetBlendModeService } from "../../DisplayObject
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as textFieldDrawOffscreenCanvasUseCase } from "./TextFieldDrawOffscreenCanvasUseCase";
 import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectIsRasterScaleDriftedService } from "../../DisplayObject/service/DisplayObjectIsRasterScaleDriftedService";
 import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
 import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
@@ -169,6 +170,9 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             return displayObjectSkipBlendAndFilterService(render_queue, index);
         }
 
+        node.scaleX = xScale;
+        node.scaleY = yScale;
+
         const canvas = textFieldDrawOffscreenCanvasUseCase(
             decodeTextData($textDecoder.decode(buffer)),
             textSetting,
@@ -247,16 +251,19 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     $context.imageSmoothingEnabled = true;
     $context.globalCompositeOperation = displayObjectGetBlendModeService(blendMode);
 
-    if (isCacheAsBitmap) {
+    if (isCacheAsBitmap || displayObjectIsRasterScaleDriftedService(
+        node, xMax - xMin, yMax - yMin, xScale, yScale
+    )) {
 
         // cacheAsBitmap: Bitmapと同様の描画パスで、cacheScaleを補正
+        // 使い回した絵は少し違う倍率で描かれていることがあるので、描いたときの倍率で補正する
         // baseBounds原点(xMin,yMin)のスクリーン座標をtranslationに反映
         const screenX = matrix[0] * xMin + matrix[2] * yMin + matrix[4];
         const screenY = matrix[1] * xMin + matrix[3] * yMin + matrix[5];
 
         $context.setTransform(
-            matrix[0] / xScale, matrix[1] / xScale,
-            matrix[2] / yScale, matrix[3] / yScale,
+            matrix[0] / node.scaleX, matrix[1] / node.scaleX,
+            matrix[2] / node.scaleY, matrix[3] / node.scaleY,
             screenX, screenY
         );
 

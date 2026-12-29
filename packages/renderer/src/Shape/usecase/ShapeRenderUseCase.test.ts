@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $context } from "../../RendererUtil";
 import { $cacheStore } from "@next2d/cache";
 
-const mockNode = { "x": 0, "y": 0, "w": 100, "h": 100 };
+const mockNode = { "x": 0, "y": 0, "w": 100, "h": 100, "scaleX": 1, "scaleY": 1 };
 
 vi.mock("@next2d/cache", () => ({
     "$cacheStore": {
@@ -135,6 +135,9 @@ describe("ShapeRenderUseCase.js test", () => {
     // Include an offset into an already sliced queue, as used by packed commands.
     const createQueue = (matrix: number[], mode = 0, filter = false): Float32Array =>
     {
+        // 表示する倍率 (下の 2, 3) と同じ倍率で描いた絵
+        mockNode.scaleX = 2;
+        mockNode.scaleY = 3;
         const data = [
             999, 998, 997,
             ...matrix,
@@ -274,6 +277,17 @@ describe("ShapeRenderUseCase.js test", () => {
                 : [1, 0.25, -0.25 / 3, 1, 38.75, 23.5])
         );
         expect($context.drawDisplayObject).toHaveBeenCalledTimes(1);
+    });
+
+    it("少し違う倍率で描いた絵を使い回すとき、描いたときの倍率で大きさを補正する", () =>
+    {
+        const queue = createQueue([2, 0, 0, 3, 50, 60]);
+        mockNode.scaleX = 1.6;
+        expect(execute(queue, 3)).toBe(queue.length);
+        const args = vi.mocked($context.setTransform).mock.calls[0];
+        expect(args.slice(0, 4)).toEqual([1.25, 0, 0, 1]);
+        // 左上は (-7, -11) の画面上の位置
+        expect(args.slice(4)).toEqual([36, 27]);
     });
 
     it("places the filter at the top-left of the shape and converts color offsets to 0-1", () =>

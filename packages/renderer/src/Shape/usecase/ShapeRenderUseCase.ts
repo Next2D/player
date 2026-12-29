@@ -5,6 +5,7 @@ import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObj
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectIsRasterScaleDriftedService } from "../../DisplayObject/service/DisplayObjectIsRasterScaleDriftedService";
 import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
 import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
@@ -179,6 +180,9 @@ export const execute = (render_queue: Float32Array, index: number): number =>
                 $context.bind(atlasAttachment as any);
             }
 
+            node.scaleX = xScale;
+            node.scaleY = yScale;
+
             // 初期化して、描画範囲を初期化
             $context.reset();
             $context.beginNodeRendering(node);
@@ -269,16 +273,19 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             boundsXMin, boundsYMin, boundsXMax, boundsYMax,
             render_queue, colorTransformIndex
         );
-    } else if (drawScaled) {
+    } else if (drawScaled || displayObjectIsRasterScaleDriftedService(
+        node, xMax - xMin, yMax - yMin, xScale, yScale
+    )) {
 
         // cacheAsBitmap: Bitmapと同様の描画パスで、cacheScaleを補正
+        // 使い回した絵は少し違う倍率で描かれていることがあるので、描いたときの倍率で補正する
         // baseBounds原点(xMin,yMin)のスクリーン座標をtranslationに反映
         const screenX = a * xMin + c * yMin + e;
         const screenY = b * xMin + d * yMin + f;
 
         $context.setTransform(
-            a / xScale, b / xScale,
-            c / yScale, d / yScale,
+            a / node.scaleX, b / node.scaleX,
+            c / node.scaleY, d / node.scaleY,
             screenX, screenY
         );
 
