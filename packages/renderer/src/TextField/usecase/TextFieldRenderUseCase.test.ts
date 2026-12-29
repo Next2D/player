@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { $context } from "../../RendererUtil";
 import { execute as drawText } from "./TextFieldDrawOffscreenCanvasUseCase";
 
-const mockNode = { "x": 0, "y": 0, "w": 100, "h": 50 };
+const mockNode = { "x": 0, "y": 0, "w": 100, "h": 50, "scaleX": 1, "scaleY": 1 };
 
 vi.mock("@next2d/cache", () => ({
     "$cacheStore": {
@@ -185,6 +185,16 @@ describe("TextField color transform queue offset", () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mockNode.scaleX = 2;
+        mockNode.scaleY = 3;
+    });
+
+    it("少し違う倍率で描いた文字を使い回すとき、描いたときの倍率で大きさを補正する", () => {
+        mockNode.scaleX = 1.6;
+        execute(queue([...header(0, 0.5, 64), 1, 0, 0]), 3);
+        expect($context.setTransform).toHaveBeenLastCalledWith(
+            1.25, 0, 0, 1, 8, 14
+        );
     });
 
     it.each([0, 2])("passes the original queue for cached text, flag=%i", flag => {

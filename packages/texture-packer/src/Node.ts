@@ -110,6 +110,24 @@ export class Node
     public drawId: number;
 
     /**
+     * @description この領域の絵を描いたときの横の倍率
+     *              Horizontal scale at which the art in this region was drawn
+     *
+     * @type {number}
+     * @public
+     */
+    public scaleX: number;
+
+    /**
+     * @description この領域の絵を描いたときの縦の倍率
+     *              Vertical scale at which the art in this region was drawn
+     *
+     * @type {number}
+     * @public
+     */
+    public scaleY: number;
+
+    /**
      * @description このノード以下にある空き領域の、幅の最大値 (空きが無ければ 0)
      *              Largest width among the free regions at or below this node (0 when none)
      *
@@ -158,6 +176,8 @@ export class Node
 
         this.pending = false;
         this.drawId  = 0;
+        this.scaleX  = 1;
+        this.scaleY  = 1;
 
         this.freeW    = w;
         this.freeH    = h;
@@ -222,6 +242,8 @@ export class Node
 
         node.pending = false;
         node.drawId  = 0;
+        node.scaleX  = 1;
+        node.scaleY  = 1;
 
         node.freeW    = w;
         node.freeH    = h;
