@@ -9,7 +9,12 @@ import { execute as displayObjectBlendToNumberService } from "../../DisplayObjec
 import { stage } from "../../Stage";
 import { execute as shapeGetRenderBoundsService } from "../service/ShapeGetRenderBoundsService";
 import { execute as shapeIsGridEnabledService } from "../service/ShapeIsGridEnabledService";
-import { execute as shapeRenderRecordIsSameInputService } from "../service/ShapeRenderRecordIsSameInputService";
+import {
+    execute as shapeRenderRecordCompareInputService,
+    $INPUT_DIFFERENT,
+    $INPUT_SAME
+} from "../service/ShapeRenderRecordCompareInputService";
+import { execute as shapeRenderRecordMoveService } from "../service/ShapeRenderRecordMoveService";
 import { execute as shapeRenderRecordStoreInputService } from "../service/ShapeRenderRecordStoreInputService";
 import { execute as shapeRenderRecordStoreService } from "../service/ShapeRenderRecordStoreService";
 import { execute as shapeIsRenderCacheAliveService } from "../service/ShapeIsRenderCacheAliveService";
@@ -64,15 +69,20 @@ export const execute = (
 
     const graphics   = shape.graphics;
 
-    // 入力が前と同じで、描画キャッシュも残っていれば、覚えた描画データをそのまま写す
-    // If the inputs are unchanged and the render cache remains, copy the stored render record as is
+    // 入力が前と同じで、描画キャッシュも残っていれば、覚えた描画データをそのまま写す。
+    // 位置だけが違うときは、覚えた描画データの位置を書き換えてから写す
+    // If the inputs are unchanged and the render cache remains, copy the stored render record as is.
+    // If only the position differs, update it in the stored record before copying
     let inputChanged = false;
     if (shape.$renderRecordValid) {
-        if (!shapeRenderRecordIsSameInputService(
+        const compared = shapeRenderRecordCompareInputService(
             shape, graphics, matrix, color_transform, renderer_width, renderer_height
-        )) {
+        );
+        if (compared === $INPUT_DIFFERENT) {
             inputChanged = true;
-        } else if (shapeIsRenderCacheAliveService(shape)) {
+        } else if (shapeIsRenderCacheAliveService(shape) && (compared === $INPUT_SAME
+            || shapeRenderRecordMoveService(shape, graphics, matrix, renderer_width, renderer_height))
+        ) {
             const record = shape.$renderRecord as Float32Array;
             const offset = renderQueue.offset;
             if (renderQueue.buffer.length < offset + record.length) {
@@ -520,11 +530,11 @@ export const execute = (
         renderQueue.push1(0);
     }
 
-    // 描画データを覚える。入力が 2 回続けて同じだったときだけ覚え、変わったものはしばらく覚え直さない
-    // （動き続けるものに、覚える手間を毎回かけないため）
+    // 描画データを覚える。入力が 2 回続けて、位置のほかは同じだったときだけ覚え、変わったものはしばらく覚え直さない
+    // （回転や色が変わり続けるものに、覚える手間を毎回かけないため）
     // フィルター・9 分割・タイムライン配置・キャッシュを作り直したものは覚えず、親の入れ物にも覚えさせない
-    // Store the render record only when the inputs were the same twice in a row; after a change,
-    // wait a while before trying again so that moving shapes do not pay for it every time.
+    // Store the render record only when the inputs other than the position were the same twice in a row; after a change,
+    // wait a while before trying again so that shapes that keep changing do not pay for it every time.
     // Shapes with filters, scale9Grid, a timeline placement or a regenerated cache are not stored,
     // and neither are their parent containers.
     if (cacheHit && !filters && !isGridEnabled && !timelinePlaced) {
@@ -532,19 +542,24 @@ export const execute = (
         if (shape.$renderRecordSkip > 0) {
             shape.$renderRecordSkip--;
             shape.$renderRecordValid = false;
-        } else if (!inputChanged && shapeRenderRecordIsSameInputService(
-            shape, graphics, matrix, color_transform, renderer_width, renderer_height
-        )) {
-            shapeRenderRecordStoreService(shape, recordStart);
-            shape.$renderRecordValid = true;
         } else {
-            if (shape.$renderRecordInput) {
+            const compared = inputChanged
+                ? $INPUT_DIFFERENT
+                : shapeRenderRecordCompareInputService(
+                    shape, graphics, matrix, color_transform, renderer_width, renderer_height
+                );
+            if (compared === $INPUT_DIFFERENT && shape.$renderRecordInput) {
                 shape.$renderRecordSkip = $RENDER_RECORD_BACKOFF;
             }
-            shapeRenderRecordStoreInputService(
-                shape, graphics, matrix, color_transform, renderer_width, renderer_height
-            );
-            shape.$renderRecordValid = false;
+            if (compared !== $INPUT_SAME) {
+                shapeRenderRecordStoreInputService(
+                    shape, graphics, matrix, color_transform, renderer_width, renderer_height
+                );
+            }
+            shape.$renderRecordValid = compared !== $INPUT_DIFFERENT;
+            if (shape.$renderRecordValid) {
+                shapeRenderRecordStoreService(shape, recordStart);
+            }
         }
     } else {
         shape.$renderRecordValid = false;
