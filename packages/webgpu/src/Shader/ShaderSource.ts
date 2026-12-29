@@ -5,7 +5,7 @@ import { BasicVertex } from "./wgsl/vertex/BasicVertex";
 import { InstancedVertex } from "./wgsl/vertex/InstancedVertex";
 import { GradientFillVertex } from "./wgsl/vertex/GradientVertex";
 import { BitmapFillVertex } from "./wgsl/vertex/BitmapVertex";
-import { BlurFilterVertex, NodeClearVertex, PositionedTextureVertex, BitmapSyncVertex, TextureScaleVertex, TextureScaleBlendVertex, ComplexBlendScaleVertex, ComplexBlendVertex, ComplexBlendCopyVertex, ComplexBlendOutputVertex, FilterComplexBlendOutputVertex } from "./wgsl/vertex/FilterVertex";
+import { BlurFilterVertex, PositionedTextureVertex, BitmapSyncVertex, TextureScaleVertex, TextureScaleBlendVertex, ComplexBlendScaleVertex, ComplexBlendVertex, ComplexBlendCopyVertex, ComplexBlendOutputVertex, FilterComplexBlendOutputVertex } from "./wgsl/vertex/FilterVertex";
 
 import { FillFragment } from "./wgsl/fragment/FillFragment";
 import { StencilWriteFragment, StencilFillFragment } from "./wgsl/fragment/StencilFragment";
@@ -22,7 +22,6 @@ import {
     CachedColorTransformFragment,
     YFlipColorTransformFragment,
     ColorMatrixFilterFragment,
-    NodeClearFragment,
     PositionedTextureFragment,
     BlendGenericFragment,
     BitmapSyncFragment
@@ -847,28 +846,6 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
     return mix(textureSample(srcTexture, textureSampler, input.texCoord), sourceColor, isInside(st));
 }
 `;
-    }
-
-    /**
-     * @description ノードクリア用頂点シェーダーを取得する
-     *              Get node clear vertex shader
-     *
-     * @return {string}
-     */
-    static getNodeClearVertexShader (): string
-    {
-        return NodeClearVertex;
-    }
-
-    /**
-     * @description ノードクリア用フラグメントシェーダーを取得する
-     *              Get node clear fragment shader
-     *
-     * @return {string}
-     */
-    static getNodeClearFragmentShader (): string
-    {
-        return NodeClearFragment;
     }
 
     /**

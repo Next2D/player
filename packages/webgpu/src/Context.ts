@@ -1,5 +1,11 @@
 import type { IAttachmentObject } from "./interface/IAttachmentObject";
-import { needsAtlasRestore, restoreAtlas } from "./AtlasScratch";
+import type { IAtlasTile, IAtlasSlot } from "./AtlasTile";
+import {
+    $openAtlasTile,
+    $placeAtlasNode,
+    $flushAtlasTile,
+    $endAtlasTileFrame
+} from "./AtlasTile";
 import type { IBlendMode } from "./interface/IBlendMode";
 import type { IBounds } from "./interface/IBounds";
 import type { IPath } from "./interface/IPath";
@@ -103,19 +109,6 @@ const $IDENTITY_UV = new Float32Array([1.0, 1.0, 0.0, 0.0]);
 const $matrixPool: Float32Array[] = [];
 
 /**
- * @description clearNodeArea() 用クワッド頂点定数
- *              Quad vertex constant for clearNodeArea()
- */
-const $QUAD_VERTICES = new Float32Array([
-    0, 0,  // 左上
-    1, 0,  // 右上
-    0, 1,  // 左下
-    1, 0,  // 右上
-    1, 1,  // 右下
-    0, 1   // 左下
-]);
-
-/**
  * @description containerDrawCachedFilter() 用 CT uniform プリアロケート
  *              Pre-allocated CT uniform for containerDrawCachedFilter()
  */
@@ -169,20 +162,23 @@ const $entries3: GPUBindGroupEntry[] = [
     { "binding": 2, "resource": null as unknown as GPUTextureView }
 ];
 
-// MSAA描画用 RenderPassDescriptor プリアロケート
-const $msaaColorAttachment: GPURenderPassColorAttachment = {
+// アトラスの作業面のパス。前の内容は読まず、MSAA とステンシルは残さない
+// Pass of the atlas tile. It never reads the previous content, nor keeps the MSAA color and the stencil
+const $tileColorAttachment: GPURenderPassColorAttachment = {
     "view": null as unknown as GPUTextureView,
     "resolveTarget": undefined,
-    "loadOp": "load" as GPULoadOp,
-    "storeOp": "store" as GPUStoreOp
+    "clearValue": { "r": 0, "g": 0, "b": 0, "a": 0 },
+    "loadOp": "clear" as GPULoadOp,
+    "storeOp": "discard" as GPUStoreOp
 };
-const $msaaStencilAttachment: GPURenderPassDepthStencilAttachment = {
+const $tileStencilAttachment: GPURenderPassDepthStencilAttachment = {
     "view": null as unknown as GPUTextureView,
-    "stencilLoadOp": "load" as GPULoadOp,
-    "stencilStoreOp": "store" as GPUStoreOp
+    "stencilClearValue": 0,
+    "stencilLoadOp": "clear" as GPULoadOp,
+    "stencilStoreOp": "discard" as GPUStoreOp
 };
-const $msaaDescriptor: GPURenderPassDescriptor = {
-    "colorAttachments": [$msaaColorAttachment]
+const $tileDescriptor: GPURenderPassDescriptor = {
+    "colorAttachments": [$tileColorAttachment]
 };
 
 /**
@@ -318,22 +314,20 @@ export class Context
     /** @description マスク描画モードフラグ（beginMask〜endMask間でtrue） / Mask drawing mode flag (true between beginMask and endMask) */
     private inMaskMode: boolean = false;
 
-    /** @description ノード領域クリア済みフラグ（beginNodeRendering〜endNodeRendering間で使用） / Node area cleared flag (used between beginNodeRendering and endNodeRendering) */
-    private nodeAreaCleared: boolean = false;
+    /** @description アトラスへ書く絵を描いている作業面 (描画パスを開いている間だけ) / Tile being drawn for the atlas, only while its pass is open */
+    private atlasTile: IAtlasTile | null = null;
 
-    /** @description 現在のノードのシザー範囲（クリア後に戻すため） / Current node scissor rect (to restore after clearing) */
-    private currentNodeScissor: { "x": number; "y": number; "w": number; "h": number } | null = null;
+    /** @description 描画中のノードの、作業面での位置 / Position of the node being drawn in the tile */
+    private atlasSlot: IAtlasSlot | null = null;
 
-    /** @description アトラスレンダーパス統合: 同一アトラスへの連続描画でパスを再利用 / Atlas render pass integration: reuse pass for consecutive draws to the same atlas */
-    private nodeRenderPassAtlasIndex: number = -1;
+    /** @description アトラスの座標から作業面の座標への移動量 / Offset from atlas coordinates to tile coordinates */
+    private atlasOffsetX: number = 0;
+    private atlasOffsetY: number = 0;
 
     /** @description Dynamic Uniform BindGroup（fill/stencilパイプライン共有、フレームごとに1回作成） / Dynamic Uniform BindGroup (shared by fill/stencil pipelines, created once per frame) */
     private fillDynamicBindGroup: GPUBindGroup | null = null;
     /** @description Dynamic Uniform BindGroupのバッファ / Dynamic Uniform BindGroup buffer */
     private fillDynamicBindGroupBuffer: GPUBuffer | null = null;
-
-    /** @description clearNodeArea() 用頂点バッファキャッシュ / Vertex buffer cache for clearNodeArea() */
-    private nodeClearQuadBuffer: GPUBuffer | null = null;
 
     /** @description Storage Buffer + Indirect Drawing を使用するかどうか / Whether to use Storage Buffer + Indirect Drawing */
     private useOptimizedInstancing: boolean = true;
@@ -344,7 +338,6 @@ export class Context
     /** @description Hot Path 用の事前割り当てバッファ / Pre-allocated buffer for hot path */
     private readonly $uniformData8 = new Float32Array(8);
     /** @description Hot Path 用の事前割り当てシザーレクト / Pre-allocated scissor rect for hot path */
-    private readonly $scissorRect: { "x": number; "y": number; "w": number; "h": number } = { "x": 0, "y": 0, "w": 0, "h": 0 };
 
     /** @description フィルター/コンテナレイヤー用のプリアロケートされた設定オブジェクト / Pre-allocated config object for filter/container layers */
     private readonly $filterConfig: {
@@ -518,8 +511,7 @@ export class Context
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         // コマンドエンコーダーを確保
@@ -586,6 +578,7 @@ export class Context
         this.frameStarted = false;
         this.commandEncoder = null;
         this.renderPassEncoder = null;
+        this.atlasTile = null;
         this.cachedFilterPass = null;
         this.cachedFilterPassColorView = null;
         this.currentRenderTarget = null;
@@ -714,8 +707,8 @@ export class Context
         this.$matrix[1] = b;
         this.$matrix[3] = c;
         this.$matrix[4] = d;
-        this.$matrix[6] = e;
-        this.$matrix[7] = f;
+        this.$matrix[6] = e + this.atlasOffsetX;
+        this.$matrix[7] = f + this.atlasOffsetY;
     }
 
     /**
@@ -937,8 +930,8 @@ export class Context
     }
 
     /**
-     * @description 描画メソッド共通: レンダーパスの確保とノード領域クリア
-     *              Common drawing method: ensure render pass and clear node area
+     * @description 描画メソッド共通: レンダーパスの確保
+     *              Common drawing method: ensure the render pass
      *              fill(), stroke(), gradientFill(), bitmapFill(), gradientStroke(), bitmapStroke() で使用
      *
      * @return {void}
@@ -953,135 +946,91 @@ export class Context
         // コマンドエンコーダーを確保
         this.ensureCommandEncoder();
 
-        // 既存のレンダーパスがある場合はearlyリターン（ノード領域クリアのみ確認）
+        // 既存のレンダーパスがある場合はearlyリターン
         // ただしインスタンスバッチ用パスはステンシル構成が異なるため引き継がず閉じる
         if (this.renderPassEncoder) {
             if (!this.renderPassIsInstanced && this.renderPassEncoder !== this.cachedFilterPass) {
-                if (this.currentRenderTarget) {
-                    this.ensureNodeAreaCleared();
-                }
                 return;
             }
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
             this.renderPassIsInstanced = false;
         }
 
-        // レンダーパスがない場合のみ新規作成
-        {
-            // 現在のレンダーターゲットを取得（メインまたはオフスクリーン）
-            const textureView = this.getCurrentTextureView();
-            const attachment = $getAtlasAttachmentObject();
-
-            // アトラスへ描画する場合は共有MSAAスクラッチを対象ページの内容に揃える
-            if (this.currentRenderTarget && attachment) {
-                this.prepareAtlasScratch(attachment);
+        // レンダーパスがない場合のみ新規作成（ノードの描画中は、beginNodeRendering() が開いたパスがある）
+        if (!this.currentRenderTarget && ($isMaskTestEnabled() || $isMaskDrawing()) && this.$mainAttachmentObject?.stencil?.view) {
+            // マスク描画時またはマスクテスト有効時のメインアタッチメントへの描画（ステンシル付き）
+            // マスク描画時: ステンシルバッファにマスク形状を書き込む
+            // マスクテスト時: ステンシル値をテストしてマスク領域のみ描画
+            const mainUseMsaa = this.$mainAttachmentObject.msaa && this.$mainAttachmentObject.msaaTexture?.view;
+            const mainColorView = mainUseMsaa ? this.$mainAttachmentObject.msaaTexture!.view : this.$mainAttachmentObject.texture!.view;
+            const mainStencilView = mainUseMsaa && this.$mainAttachmentObject.msaaStencil?.view
+                ? this.$mainAttachmentObject.msaaStencil.view
+                : this.$mainAttachmentObject.stencil.view;
+            // リゾルブ遅延: 書き込みパスでは解決しない
+            const mainResolveTarget = null;
+            if (mainUseMsaa) {
+                this.$mainAttachmentObject.msaaDirty = true;
             }
 
-            // MSAAテクスチャを使用するかどうか
-            const useMsaa = attachment?.msaa && attachment?.msaaTexture?.view;
-            const colorView = useMsaa ? attachment!.msaaTexture!.view : textureView;
-            const resolveTarget = useMsaa ? textureView : null;
+            const renderPassDescriptor = this.frameBufferManager.createStencilRenderPassDescriptor(
+                mainColorView,
+                mainStencilView,
+                "load",
+                "load",  // ステンシルは既存の値を保持（マスク情報）
+                mainResolveTarget
+            );
+            this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
+            this.renderPassIsInstanced = false;
+            // マスクテスト時はステンシル参照値を設定
+            if ($isMaskTestEnabled()) {
+                this.renderPassEncoder.setStencilReference($getMaskStencilReference());
+            }
+        } else if (!this.currentRenderTarget && this.$mainAttachmentObject) {
+            // メインアタッチメントへの通常描画（MSAA対応）
+            // 2パスステンシルフィルを使用するため、常にステンシル付きレンダーパスを作成
+            const mainUseMsaa = this.$mainAttachmentObject.msaa && this.$mainAttachmentObject.msaaTexture?.view;
+            const mainColorView = mainUseMsaa ? this.$mainAttachmentObject.msaaTexture!.view : this.$mainAttachmentObject.texture!.view;
+            // リゾルブ遅延: 書き込みパスでは解決しない
+            const mainResolveTarget = null;
+            if (mainUseMsaa) {
+                this.$mainAttachmentObject.msaaDirty = true;
+            }
 
-            // アトラスへの描画でステンシルが必要な場合はステンシル付きレンダーパスを作成
-            if (this.currentRenderTarget && attachment?.stencil?.view) {
-                // MSAAステンシルテクスチャを使用
-                const stencilView = useMsaa && attachment?.msaaStencil?.view
-                    ? attachment.msaaStencil.view
-                    : attachment.stencil.view;
-
-                // ステンシルは常にクリア（2パスフィル描画のため）
-                // 各描画ごとにステンシルを0からスタートする必要がある
-                const renderPassDescriptor = this.frameBufferManager.createStencilRenderPassDescriptor(
-                    colorView,
-                    stencilView,
-                    "load",
-                    "clear",  // ステンシルをクリア
-                    resolveTarget
-                );
-                this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-                this.renderPassIsInstanced = false;
-            } else if (!this.currentRenderTarget && ($isMaskTestEnabled() || $isMaskDrawing()) && this.$mainAttachmentObject?.stencil?.view) {
-                // マスク描画時またはマスクテスト有効時のメインアタッチメントへの描画（ステンシル付き）
-                // マスク描画時: ステンシルバッファにマスク形状を書き込む
-                // マスクテスト時: ステンシル値をテストしてマスク領域のみ描画
-                const mainUseMsaa = this.$mainAttachmentObject.msaa && this.$mainAttachmentObject.msaaTexture?.view;
-                const mainColorView = mainUseMsaa ? this.$mainAttachmentObject.msaaTexture!.view : this.$mainAttachmentObject.texture!.view;
+            if (this.$mainAttachmentObject.stencil?.view) {
+                // ステンシル付きレンダーパス（2パスステンシルフィル用）
                 const mainStencilView = mainUseMsaa && this.$mainAttachmentObject.msaaStencil?.view
                     ? this.$mainAttachmentObject.msaaStencil.view
                     : this.$mainAttachmentObject.stencil.view;
-                // リゾルブ遅延: 書き込みパスでは解決しない
-                const mainResolveTarget = null;
-                if (mainUseMsaa) {
-                    this.$mainAttachmentObject.msaaDirty = true;
-                }
 
                 const renderPassDescriptor = this.frameBufferManager.createStencilRenderPassDescriptor(
                     mainColorView,
                     mainStencilView,
                     "load",
-                    "load",  // ステンシルは既存の値を保持（マスク情報）
+                    "clear",  // ステンシルをクリア（各描画でステンシルを0からスタート）
                     mainResolveTarget
                 );
                 this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
                 this.renderPassIsInstanced = false;
-                // マスクテスト時はステンシル参照値を設定
-                if ($isMaskTestEnabled()) {
-                    this.renderPassEncoder.setStencilReference($getMaskStencilReference());
-                }
-            } else if (!this.currentRenderTarget && this.$mainAttachmentObject) {
-                // メインアタッチメントへの通常描画（MSAA対応）
-                // 2パスステンシルフィルを使用するため、常にステンシル付きレンダーパスを作成
-                const mainUseMsaa = this.$mainAttachmentObject.msaa && this.$mainAttachmentObject.msaaTexture?.view;
-                const mainColorView = mainUseMsaa ? this.$mainAttachmentObject.msaaTexture!.view : this.$mainAttachmentObject.texture!.view;
-                // リゾルブ遅延: 書き込みパスでは解決しない
-                const mainResolveTarget = null;
-                if (mainUseMsaa) {
-                    this.$mainAttachmentObject.msaaDirty = true;
-                }
-
-                if (this.$mainAttachmentObject.stencil?.view) {
-                    // ステンシル付きレンダーパス（2パスステンシルフィル用）
-                    const mainStencilView = mainUseMsaa && this.$mainAttachmentObject.msaaStencil?.view
-                        ? this.$mainAttachmentObject.msaaStencil.view
-                        : this.$mainAttachmentObject.stencil.view;
-
-                    const renderPassDescriptor = this.frameBufferManager.createStencilRenderPassDescriptor(
-                        mainColorView,
-                        mainStencilView,
-                        "load",
-                        "clear",  // ステンシルをクリア（各描画でステンシルを0からスタート）
-                        mainResolveTarget
-                    );
-                    this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-                    this.renderPassIsInstanced = false;
-                } else {
-                    // ステンシルなし（フォールバック）
-                    const renderPassDescriptor = this.frameBufferManager.createRenderPassDescriptor(
-                        mainColorView,
-                        0, 0, 0, 0,
-                        "load",
-                        mainResolveTarget
-                    );
-                    this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-                    this.renderPassIsInstanced = false;
-                }
             } else {
+                // ステンシルなし（フォールバック）
                 const renderPassDescriptor = this.frameBufferManager.createRenderPassDescriptor(
-                    colorView,
+                    mainColorView,
                     0, 0, 0, 0,
                     "load",
-                    resolveTarget
+                    mainResolveTarget
                 );
                 this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
                 this.renderPassIsInstanced = false;
             }
-        }
-
-        // ノードレンダリング中の場合、最初の描画前にノード領域をクリア
-        // renderPassEncoder作成後に呼び出す必要がある
-        if (this.currentRenderTarget) {
-            this.ensureNodeAreaCleared();
+        } else {
+            const renderPassDescriptor = this.frameBufferManager.createRenderPassDescriptor(
+                this.getCurrentTextureView(),
+                0, 0, 0, 0,
+                "load",
+                null
+            );
+            this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
+            this.renderPassIsInstanced = false;
         }
     }
 
@@ -1131,8 +1080,7 @@ export class Context
         const bindGroup = this.getOrCreateFillDynamicBindGroup();
 
         // アトラスへの描画（ステンシルあり）の場合は2パスステンシルフィル
-        const attachment = $getAtlasAttachmentObject();
-        if (this.currentRenderTarget && attachment?.stencil?.view) {
+        if (this.currentRenderTarget) {
             this.fillWithStencil(vertexBuffer, mesh.indexCount, bindGroup, uniformOffset);
         } else if (!this.currentRenderTarget && !this.inMaskMode && !$isMaskTestEnabled() && this.$mainAttachmentObject?.stencil?.view) {
             this.fillWithStencilMain(vertexBuffer, mesh.indexCount, bindGroup, uniformOffset);
@@ -1374,8 +1322,7 @@ export class Context
         );
         const bindGroup = this.getOrCreateFillDynamicBindGroup();
 
-        const attachment = $getAtlasAttachmentObject();
-        if (this.currentRenderTarget && attachment?.stencil?.view) {
+        if (this.currentRenderTarget) {
             this.fillWithStencil(vertexBuffer, mesh.indexCount, bindGroup, uniformOffset);
         } else if (!this.currentRenderTarget && !this.inMaskMode && !$isMaskTestEnabled() && this.$mainAttachmentObject?.stencil?.view) {
             this.fillWithStencilMain(vertexBuffer, mesh.indexCount, bindGroup, uniformOffset);
@@ -1480,13 +1427,10 @@ export class Context
 
         this.ensureFillRenderPass();
 
-        // アトラスのアタッチメントを取得（ステンシル判定で使用）
-        const atlasAttachment = $getAtlasAttachmentObject();
-
         // ステンシル付きレンダーパスかどうかを判定
         // - マスクモード時またはマスクテスト有効時（メインアタッチメントへの描画）
         // - アトラス描画時（ステンシル付きレンダーパス）
-        const useAtlasStencil = !!(this.currentRenderTarget && atlasAttachment?.stencil?.view);
+        const useAtlasStencil = this.currentRenderTarget !== null;
         const useMainStencil = !!((this.inMaskMode || $isMaskTestEnabled()) && this.$mainAttachmentObject?.stencil?.view && !this.currentRenderTarget);
         const useStencilPipeline = useAtlasStencil || useMainStencil;
 
@@ -1550,11 +1494,8 @@ export class Context
 
         this.ensureFillRenderPass();
 
-        // アトラスのアタッチメントを取得（ステンシル判定で使用）
-        const atlasAttachment = $getAtlasAttachmentObject();
-
         // レンダーパスがステンシルアタッチメントを持つ場合はステンシル互換パイプラインを使用
-        const useAtlasStencil = !!(this.currentRenderTarget && atlasAttachment?.stencil?.view);
+        const useAtlasStencil = this.currentRenderTarget !== null;
         const useMainStencil = !!(!this.currentRenderTarget && this.$mainAttachmentObject?.stencil?.view);
         const useStencilPipeline = useAtlasStencil || useMainStencil;
 
@@ -1616,11 +1557,8 @@ export class Context
 
         this.ensureFillRenderPass();
 
-        // アトラスのアタッチメントを取得（ステンシル判定で使用）
-        const atlasAttachment = $getAtlasAttachmentObject();
-
         // レンダーパスがステンシルアタッチメントを持つ場合はステンシル互換パイプラインを使用
-        const useAtlasStencil = !!(this.currentRenderTarget && atlasAttachment?.stencil?.view);
+        const useAtlasStencil = this.currentRenderTarget !== null;
         const useMainStencil = !!(!this.currentRenderTarget && this.$mainAttachmentObject?.stencil?.view);
         const useStencilPipeline = useAtlasStencil || useMainStencil;
 
@@ -1709,8 +1647,7 @@ export class Context
         // インスタンスバッチ用パスはステンシル構成が異なるため引き継がず閉じる
         if (this.renderPassEncoder && (this.renderPassIsInstanced
             || this.renderPassEncoder === this.cachedFilterPass)) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
             this.renderPassIsInstanced = false;
         }
 
@@ -1783,8 +1720,7 @@ export class Context
             const colorView = attachment_object.msaa && attachment_object.msaaTexture?.view
                 ? attachment_object.msaaTexture.view : attachment_object.texture?.view;
             if (this.cachedFilterPassColorView !== colorView) {
-                this.renderPassEncoder.end();
-                this.renderPassEncoder = null;
+                this.closeRenderPass();
             }
         }
         this.frameBufferManager.setCurrentAttachment(attachment_object);
@@ -1834,186 +1770,106 @@ export class Context
     }
 
     /**
-     * @description 共有MSAAスクラッチが別ページの内容を保持している場合、対象アトラスの解決済みテクスチャから復元
-     *              Restore the shared MSAA scratch from the target atlas when it holds another page
+     * @description 開いている描画パスを閉じる。アトラスの作業面に描いていたときは、描いた範囲をアトラスへ写す
+     *              End the open render pass. When it was drawing in the atlas tile, copy the drawn regions to the atlas
      *
-     * @param  {IAttachmentObject} attachment - 描画対象のアトラス / Target atlas attachment
      * @return {void}
      */
-    private prepareAtlasScratch (attachment: IAttachmentObject): void
+    private closeRenderPass (): void
     {
-        if (!needsAtlasRestore(this.device, attachment)) {
+        if (!this.renderPassEncoder) {
             return;
         }
-        if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+
+        const tile = this.atlasTile;
+        this.renderPassEncoder.end();
+        this.renderPassEncoder = null;
+        this.atlasTile = null;
+
+        if (tile && this.commandEncoder) {
+            $flushAtlasTile(this.commandEncoder, tile);
         }
-        this.nodeRenderPassAtlasIndex = -1;
-        this.ensureCommandEncoder();
-        restoreAtlas(this.device, this.commandEncoder!, attachment);
     }
 
     /**
-     * @description 指定のノード範囲で描画を開始（アトラステクスチャへの描画）
-     *              Begin rendering for the specified node region (drawing to atlas texture)
-     *              2パスステンシルフィル対応: ステンシルバッファ付きレンダーパスを使用
+     * @description アトラスへ書くノードを描くパスと、その中の位置を用意する。
+     *              続けて描くノードは、入りきる限り同じパスにまとめる
+     *              Prepare the pass that draws a node for the atlas, and its place there.
+     *              Consecutive nodes share one pass as long as they fit
+     *
+     * @param  {IAttachmentObject} attachment - 書き込み先のアトラス / Destination atlas
+     * @param  {Node}              node       - 描画対象ノード / Target node
+     * @param  {boolean}           stencil    - ステンシルを使うかどうか / Whether the pass has a stencil
+     * @return {void}
+     */
+    private openAtlasNode (attachment: IAttachmentObject, node: Node, stencil: boolean = true): void
+    {
+        const texture = attachment.texture!.resource;
+
+        let slot = this.renderPassEncoder && this.atlasTile
+            ? $placeAtlasNode(texture, attachment.width, attachment.height, node)
+            : null;
+
+        if (!slot) {
+            this.closeRenderPass();
+            this.ensureCommandEncoder();
+
+            const tile = $openAtlasTile(this.device, node, Math.max(attachment.width, attachment.height));
+            $tileColorAttachment.view          = tile.colorView;
+            $tileColorAttachment.resolveTarget = tile.resolvedView;
+            $tileStencilAttachment.view        = tile.stencilView;
+            $tileDescriptor.depthStencilAttachment = stencil ? $tileStencilAttachment : undefined;
+
+            this.renderPassEncoder     = this.commandEncoder!.beginRenderPass($tileDescriptor);
+            this.renderPassIsInstanced = false;
+            this.atlasTile = tile;
+
+            slot = $placeAtlasNode(texture, attachment.width, attachment.height, node);
+        }
+
+        this.atlasSlot = slot;
+    }
+
+    /**
+     * @description 指定のノード範囲で描画を開始。アトラスには直接描かず、小さな作業面に描いて後で写す
+     *              Begin rendering for the specified node region, in a small tile copied to the atlas later
      *
      * @param  {Node} node - 描画対象ノード / Target node for rendering
      * @return {void}
      */
     beginNodeRendering (node: Node): void
     {
-        // ノード領域クリアフラグをリセット
-        this.nodeAreaCleared = false;
-
         // フレームが開始されていない場合は開始
         if (!this.frameStarted) {
             this.beginFrame();
         }
 
-        // アトラステクスチャの該当箇所をレンダーターゲットに設定
         const attachment = $getAtlasAttachmentObjectByIndex(node.index) || $getAtlasAttachmentObject();
-        if (attachment && attachment.texture) {
-            this.prepareAtlasScratch(attachment);
-
-            // 同一アトラスへの連続描画ならレンダーパスを再利用
-            if (this.renderPassEncoder && this.nodeRenderPassAtlasIndex === node.index) {
-                // レンダーパスを再利用 — シザーレクトのみ更新
-                this.currentRenderTarget = attachment.texture.view;
-                this.viewportWidth = attachment.width;
-                this.viewportHeight = attachment.height;
-            } else {
-                // アトラスが変わった or パスがない → 新規作成
-                if (this.renderPassEncoder) {
-                    this.renderPassEncoder.end();
-                    this.renderPassEncoder = null;
-                }
-
-                this.currentRenderTarget = attachment.texture.view;
-                this.viewportWidth = attachment.width;
-                this.viewportHeight = attachment.height;
-
-                this.ensureCommandEncoder();
-
-                const useMsaa = attachment.msaa && attachment.msaaTexture?.view;
-                const colorView = useMsaa ? attachment.msaaTexture!.view : attachment.texture.view;
-                const resolveTarget = useMsaa ? attachment.texture.view : null;
-
-                if (attachment.stencil?.view) {
-                    const stencilView = useMsaa && attachment.msaaStencil?.view
-                        ? attachment.msaaStencil.view
-                        : attachment.stencil.view;
-
-                    const renderPassDescriptor = this.frameBufferManager.createStencilRenderPassDescriptor(
-                        colorView,
-                        stencilView,
-                        "load",
-                        "load",
-                        resolveTarget
-                    );
-                    this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-                    this.renderPassIsInstanced = false;
-                } else {
-                    const renderPassDescriptor = this.frameBufferManager.createRenderPassDescriptor(
-                        colorView,
-                        0, 0, 0, 0,
-                        "load",
-                        resolveTarget
-                    );
-                    this.renderPassEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-                    this.renderPassIsInstanced = false;
-                }
-
-                this.nodeRenderPassAtlasIndex = node.index;
-            }
-
-            // シザーレクトで描画範囲を制限
-            let scissorX = Math.max(0, node.x);
-            let scissorY = Math.max(0, node.y);
-            let scissorW = Math.min(node.w, attachment.width - scissorX);
-            let scissorH = Math.min(node.h, attachment.height - scissorY);
-
-            scissorX = Math.min(scissorX, attachment.width);
-            scissorY = Math.min(scissorY, attachment.height);
-            scissorW = Math.max(0, Math.min(scissorW, attachment.width - scissorX));
-            scissorH = Math.max(0, Math.min(scissorH, attachment.height - scissorY));
-
-            this.$scissorRect.x = scissorX;
-            this.$scissorRect.y = scissorY;
-            this.$scissorRect.w = scissorW;
-            this.$scissorRect.h = scissorH;
-            this.currentNodeScissor = this.$scissorRect;
-
-            if (scissorW > 0 && scissorH > 0) {
-                const clearW = Math.min(scissorW + 1, attachment.width - scissorX);
-                const clearH = Math.min(scissorH + 1, attachment.height - scissorY);
-                this.renderPassEncoder.setScissorRect(scissorX, scissorY, clearW, clearH);
-            }
-        }
-    }
-
-    /**
-     * @description ノード領域がまだクリアされていない場合にクリアを実行
-     *              Clear the node area if it has not been cleared yet
-     *              最初の描画操作（fill, gradientFill, gradientStroke等）で呼び出される
-     *
-     * @return {void}
-     */
-    private ensureNodeAreaCleared (): void
-    {
-        if (this.nodeAreaCleared) { return }
-        this.nodeAreaCleared = true;
-        this.clearNodeArea();
-    }
-
-    /**
-     * @description ノード領域をクリア（透明色 + ステンシル=0）
-     *              Clear the node area (transparent color + stencil=0)
-     *              WebGL版の gl.clear(COLOR_BUFFER_BIT | STENCIL_BUFFER_BIT) と同等
-     *
-     * @return {void}
-     */
-    private clearNodeArea (): void
-    {
-        if (!this.renderPassEncoder) {
+        if (!attachment || !attachment.texture) {
             return;
         }
 
-        // ノードクリア用パイプラインを取得
-        const clearPipeline = this.pipelineManager.getPipeline("node_clear_atlas");
-        if (!clearPipeline) {
+        this.openAtlasNode(attachment, node);
+
+        const slot = this.atlasSlot;
+        const tile = this.atlasTile;
+        if (!slot || !tile) {
             return;
         }
 
-        // 初回のみ頂点バッファを作成、以降はキャッシュを再利用
-        // clearFrameBuffers()で破棄されないよう、BufferManagerのMapに登録せず直接作成
-        if (!this.nodeClearQuadBuffer) {
-            const buf = this.device.createBuffer({
-                "size": $QUAD_VERTICES.byteLength,
-                "usage": GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-                "mappedAtCreation": true
-            });
-            new Float32Array(buf.getMappedRange()).set($QUAD_VERTICES);
-            buf.unmap();
-            this.nodeClearQuadBuffer = buf;
-        }
-        const vertexBuffer = this.nodeClearQuadBuffer;
+        this.currentRenderTarget = attachment.texture.view;
+        this.viewportWidth  = tile.size;
+        this.viewportHeight = tile.size;
 
-        // クリア描画を実行（シザーは+1pxで設定済み）
-        this.renderPassEncoder.setPipeline(clearPipeline);
-        this.renderPassEncoder.setVertexBuffer(0, vertexBuffer);
-        this.renderPassEncoder.draw(6);
+        // 呼び出し側はアトラスの座標で行列を設定する。Y は下端が原点なので、高さの差も合わせる
+        // Callers set the matrix in atlas coordinates. Y starts at the bottom, so the heights differ too
+        this.atlasOffsetX = slot.x - node.x;
+        this.atlasOffsetY = tile.size - slot.y - (attachment.height - node.y);
 
-        // WebGL版と同じ: クリア後にシザーを元のサイズに戻す
-        if (this.currentNodeScissor) {
-            this.renderPassEncoder.setScissorRect(
-                this.currentNodeScissor.x,
-                this.currentNodeScissor.y,
-                this.currentNodeScissor.w,
-                this.currentNodeScissor.h
-            );
-        }
+        // シザーレクトで描画範囲を制限
+        const width  = Math.max(0, Math.min(node.w, attachment.width  - node.x));
+        const height = Math.max(0, Math.min(node.h, attachment.height - node.y));
+        this.renderPassEncoder!.setScissorRect(slot.x, slot.y, width, height);
     }
 
     /**
@@ -2030,8 +1886,9 @@ export class Context
         // メインテクスチャに戻す
         this.currentRenderTarget = null;
 
-        // ノードシザー範囲をクリア
-        this.currentNodeScissor = null;
+        this.atlasSlot    = null;
+        this.atlasOffsetX = 0;
+        this.atlasOffsetY = 0;
 
         // ビューポートをキャンバスサイズに戻す
         this.viewportWidth = this.canvasContext.canvas.width;
@@ -2132,8 +1989,7 @@ export class Context
 
         // 開いているパスがあれば終了(以降のリゾルブ専用パスと並行できないため)
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
             this.renderPassIsInstanced = false;
         }
 
@@ -2155,10 +2011,8 @@ export class Context
         // ただし自前のインスタンスバッチ用パスは、状態が一致すればusecase側で再利用する
         // (パス終了ごとの全画面MSAAリゾルブとロード/ストア往復を削減)
         if (this.renderPassEncoder && !this.renderPassIsInstanced) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
-        this.nodeRenderPassAtlasIndex = -1;
 
         // コマンドエンコーダーを確保
         this.ensureCommandEncoder();
@@ -2226,8 +2080,7 @@ export class Context
         // 背景テクスチャを読む前に書き込みパスを終了する。
         // 全画面resolveの要否はUseCaseで判定（対応するMSAA背景は領域内で解決）。
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
             this.renderPassIsInstanced = false;
         }
         // コマンドエンコーダーを確保
@@ -2276,97 +2129,38 @@ export class Context
         const attachment = $getAtlasAttachmentObjectByIndex(node.index) || $getAtlasAttachmentObject();
         if (!attachment || !attachment.texture) { return }
 
-        const width = node.w;
-        const height = node.h;
-
-        // MSAA のアトラスでは、beginNodeRendering() が開いた同じアトラスのパスにそのまま描く。
-        // パスを閉じるたびにアトラス全体がリゾルブされる（シザーはリゾルブ範囲を狭めない）ため、
-        // ビットマップごとにパスを閉じると、初めて表示する枚数だけ全面リゾルブが走って止まる。
-        // 続くノードも同じパスを使い、リゾルブはパスを閉じる時の 1 回にまとまる
-        // On an MSAA atlas, draw into the pass beginNodeRendering() opened for the same atlas.
-        // Ending a pass resolves the whole atlas (the scissor does not limit the resolve), so
-        // ending it per bitmap costs one full resolve per newly shown bitmap.
-        if (attachment.msaa && attachment.msaaTexture?.view
-            && this.renderPassEncoder
-            && this.renderPassEncoder !== this.cachedFilterPass
-            && node.index >= 0
-            && this.nodeRenderPassAtlasIndex === node.index
-            && this.currentNodeScissor
-            && this.currentRenderTarget === attachment.texture.view
-        ) {
-            this.ensureNodeAreaCleared();
-            this.drawPixelsToMsaa(attachment, node, pixels, width, height);
+        // beginNodeRendering() が開いた作業面のパスにそのまま描き、パスは閉じない
+        // Draw into the tile pass beginNodeRendering() opened, and keep it open
+        if (this.atlasSlot && this.atlasTile) {
+            this.drawPixelsToTile(pixels, node.w, node.h);
             return;
         }
 
-        // レンダーパスがアクティブな場合はマージンクリアしてから終了
-        if (this.renderPassEncoder) {
-            if (this.renderPassEncoder !== this.cachedFilterPass) {
-                this.ensureNodeAreaCleared();
-            }
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
-        }
-        // commandEncoderはsubmitしない — drawPixelsToMsaa()内で同じエンコーダを再利用
-        // writeTexture()はキュー操作でありエンコーダ不要
-        this.nodeRenderPassAtlasIndex = -1;
-
-        // MSAAが有効な場合は一時テクスチャ経由でMSAAテクスチャに直接描画
-        // MSAAが無効な場合は従来通りresolve targetに直接書き込み
-        if (attachment.msaa && attachment.msaaTexture?.view) {
-            this.drawPixelsToMsaa(attachment, node, pixels, width, height);
-        } else {
-            const rowBytes = width * 4;
-            this.device.queue.writeTexture(
-                {
-                    "texture": attachment.texture.resource,
-                    "origin": { "x": node.x, "y": node.y, "z": 0 }
-                },
-                pixels as unknown as ArrayBufferView<ArrayBuffer>,
-                {
-                    "bytesPerRow": rowBytes,
-                    "rowsPerImage": height,
-                    "offset": 0
-                },
-                {
-                    "width": width,
-                    "height": height,
-                    "depthOrArrayLayers": 1
-                }
-            );
-        }
+        this.beginNodeRendering(node);
+        this.drawPixelsToTile(pixels, node.w, node.h);
+        this.endNodeRendering();
     }
 
     /**
-     * @description 一時テクスチャ経由でピクセルデータをMSAAテクスチャに描画
-     *              Draw pixel data to MSAA texture via a temporary texture
+     * @description 一時テクスチャ経由で、ピクセルデータを作業面のノードの位置に描画
+     *              Draw pixel data at the node's place in the tile via a temporary texture
      *
-     * @param  {IAttachmentObject} attachment - アタッチメントオブジェクト / Attachment object
-     * @param  {Node}              node       - 描画対象ノード / Target node
-     * @param  {Uint8Array}        pixels     - ピクセルデータ / Pixel data
-     * @param  {number}            width      - 幅 / Width
-     * @param  {number}            height     - 高さ / Height
+     * @param  {Uint8Array} pixels - ピクセルデータ / Pixel data
+     * @param  {number}     width  - 幅 / Width
+     * @param  {number}     height - 高さ / Height
      * @return {void}
      */
-    private drawPixelsToMsaa (
-        attachment: IAttachmentObject,
-        node: Node,
-        pixels: Uint8Array,
-        width: number,
-        height: number
-    ): void
+    private drawPixelsToTile (pixels: Uint8Array, width: number, height: number): void
     {
-        this.prepareAtlasScratch(attachment);
         // 一時テクスチャをプールから取得
         const tempTexture = $acquireRenderTexture(this.device, width, height);
 
         // ピクセルデータを一時テクスチャに書き込む
-        const rowBytes = width * 4;
         this.device.queue.writeTexture(
             { "texture": tempTexture },
             pixels as unknown as ArrayBufferView<ArrayBuffer>,
             {
-                "bytesPerRow": rowBytes,
+                "bytesPerRow": width * 4,
                 "rowsPerImage": height
             },
             {
@@ -2375,72 +2169,54 @@ export class Context
             }
         );
 
-        const pipeline = this.pipelineManager.getPipeline("bitmap_render_msaa");
-        if (!pipeline) {
-            $releaseRenderTexture(tempTexture);
-            return;
-        }
+        this.drawTextureToTile(tempTexture, width, height);
+    }
 
+    /**
+     * @description 一時テクスチャを、開いている作業面のノードの位置に描画
+     *              Draw a temporary texture at the node's place in the open tile
+     *
+     * @param  {GPUTexture} texture - 一時テクスチャ (フレームの終わりにプールへ返す) / Temporary texture, returned to the pool at the end of the frame
+     * @param  {number}     width   - 幅 / Width
+     * @param  {number}     height  - 高さ / Height
+     * @return {void}
+     */
+    private drawTextureToTile (texture: GPUTexture, width: number, height: number): void
+    {
+        const pipeline = this.pipelineManager.getPipeline("bitmap_render_msaa");
         const bindGroupLayout = this.pipelineManager.getBindGroupLayout("positioned_texture");
-        if (!bindGroupLayout) {
-            $releaseRenderTexture(tempTexture);
+        const renderPass = this.renderPassEncoder;
+        const slot = this.atlasSlot;
+        const tile = this.atlasTile;
+        if (!pipeline || !bindGroupLayout || !renderPass || !slot || !tile) {
+            $releaseRenderTexture(texture);
             return;
         }
 
         const uniformData = this.$uniformData8;
-        uniformData[0] = node.x;
-        uniformData[1] = node.y;
+        uniformData[0] = slot.x;
+        uniformData[1] = slot.y;
         uniformData[2] = width;
         uniformData[3] = height;
-        uniformData[4] = attachment.width;
-        uniformData[5] = attachment.height;
+        uniformData[4] = tile.size;
+        uniformData[5] = tile.size;
         uniformData[6] = 0.0;
         uniformData[7] = 0.0;
-        const uniformBuffer = this.bufferManager.acquireAndWriteUniformBuffer(uniformData);
 
-        const sampler = this.textureManager.createSampler("linear_sampler", true);
-        const tempTextureView = $getOrCreateView(tempTexture);
+        ($entries3[0].resource as GPUBufferBinding).buffer = this.bufferManager.acquireAndWriteUniformBuffer(uniformData);
+        $entries3[1].resource = this.textureManager.createSampler("linear_sampler", true);
+        $entries3[2].resource = $getOrCreateView(texture);
 
-        ($entries3[0].resource as GPUBufferBinding).buffer = uniformBuffer;
-        $entries3[1].resource = sampler;
-        $entries3[2].resource = tempTextureView;
-        const bindGroup = this.device.createBindGroup({
+        renderPass.setPipeline(pipeline);
+        renderPass.setBindGroup(0, this.device.createBindGroup({
             "layout": bindGroupLayout,
             "entries": $entries3
-        });
-
-        // フレームエンコーダーを使用してMSAAテクスチャに描画
-        this.ensureCommandEncoder();
-        $msaaColorAttachment.view = attachment.msaaTexture!.view;
-        // アトラスへの書き込みは従来通りパス終了時に解決する
-        // (アトラスの解決済みテクスチャはインスタンス描画が毎バッチ参照するため遅延できない)
-        $msaaColorAttachment.resolveTarget = attachment.texture!.view;
-
-        const stencilView = attachment.msaaStencil?.view;
-        if (stencilView) {
-            $msaaStencilAttachment.view = stencilView;
-            $msaaDescriptor.depthStencilAttachment = $msaaStencilAttachment;
-        } else {
-            $msaaDescriptor.depthStencilAttachment = undefined;
-        }
-
-        // 開いているノードパス（同じアトラス・MSAA）があればそこに描き、パスは閉じない。
-        // 一時テクスチャはフレーム終了（提出後）までプールに戻らないので、提出前の writeTexture と競合しない
-        // Draw into the open node pass when there is one and keep it open. The temporary texture
-        // stays out of the pool until the frame is submitted, so its writeTexture cannot race.
-        const renderPass = this.renderPassEncoder
-            || this.commandEncoder!.beginRenderPass($msaaDescriptor);
-        renderPass.setViewport(0, 0, attachment.width, attachment.height, 0, 1);
-        renderPass.setScissorRect(node.x, node.y, width, height);
-        renderPass.setPipeline(pipeline);
-        renderPass.setBindGroup(0, bindGroup);
+        }));
         renderPass.draw(6);
-        if (!this.renderPassEncoder) {
-            renderPass.end();
-        }
 
-        // endFrame()でプールに返却
-        this.pooledRenderTextures.push(tempTexture);
+        // 提出するまでプールに戻さないので、提出前の書き込みと競合しない。endFrame()でプールに返却
+        // Kept out of the pool until the frame is submitted, so uploads before the submission cannot race
+        this.pooledRenderTextures.push(texture);
     }
 
     /**
@@ -2462,38 +2238,17 @@ export class Context
         const attachment = $getAtlasAttachmentObjectByIndex(node.index) || $getAtlasAttachmentObject();
         if (!attachment || !attachment.texture) { return }
 
-        const width = node.w;
-        const height = node.h;
-
-        // Clear and upload in the same node pass. Uploaded temporary textures
-        // remain owned by this frame until submission, including consecutive nodes.
-        const reuseNodePass = this.renderPassEncoder
-            && this.renderPassEncoder !== this.cachedFilterPass
-            && node.index >= 0
-            && this.nodeRenderPassAtlasIndex === node.index
-            && this.currentNodeScissor
-            && this.currentRenderTarget === attachment.texture.view;
-        if (reuseNodePass) {
-            this.ensureNodeAreaCleared();
-        } else if (this.renderPassEncoder) {
-            if (this.renderPassEncoder !== this.cachedFilterPass) {
-                this.ensureNodeAreaCleared();
-            }
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
-        }
-        // commandEncoderはsubmitしない — drawElementToMsaa()/drawElementToTexture()内で同じエンコーダを再利用
-        // copyExternalImageToTexture()はキュー操作でありエンコーダ不要
-        if (!reuseNodePass) {
-            this.nodeRenderPassAtlasIndex = -1;
+        const opened = !!(this.atlasSlot && this.atlasTile);
+        if (!opened) {
+            this.beginNodeRendering(node);
         }
 
-        // MSAAが有効な場合は一時テクスチャ経由でMSAAテクスチャに直接描画
-        // MSAAが無効な場合もシェーダー経由で描画（WebGLと同じ処理フロー）
-        if (attachment.msaa && attachment.msaaTexture?.view) {
-            this.drawElementToMsaa(attachment, node, element, width, height, flip_y);
-        } else {
-            this.drawElementToTexture(attachment, node, element, width, height, flip_y);
+        const texture = $acquireRenderTexture(this.device, node.w, node.h);
+        this.uploadElementTexture(element, texture, node.w, node.h, flip_y);
+        this.drawTextureToTile(texture, node.w, node.h);
+
+        if (!opened) {
+            this.endNodeRendering();
         }
     }
 
@@ -2514,174 +2269,6 @@ export class Context
             { "texture": texture, "premultipliedAlpha": true },
             { width, height }
         );
-    }
-
-    /** Draw to the MSAA atlas through a frame-owned temporary image texture. */
-    private drawElementToMsaa (
-        attachment: IAttachmentObject,
-        node: Node,
-        element: OffscreenCanvas | ImageBitmap,
-        width: number,
-        height: number,
-        flip_y: boolean
-    ): void
-    {
-        this.prepareAtlasScratch(attachment);
-        // 一時テクスチャをプールから取得
-        const tempTexture = $acquireRenderTexture(this.device, width, height);
-
-        const pipeline = this.pipelineManager.getPipeline("bitmap_render_msaa");
-        if (!pipeline) {
-            $releaseRenderTexture(tempTexture);
-            return;
-        }
-
-        const bindGroupLayout = this.pipelineManager.getBindGroupLayout("positioned_texture");
-        if (!bindGroupLayout) {
-            $releaseRenderTexture(tempTexture);
-            return;
-        }
-
-        this.uploadElementTexture(element, tempTexture, width, height, flip_y);
-
-        const uniformData = this.$uniformData8;
-        uniformData[0] = node.x;
-        uniformData[1] = node.y;
-        uniformData[2] = width;
-        uniformData[3] = height;
-        uniformData[4] = attachment.width;
-        uniformData[5] = attachment.height;
-        uniformData[6] = 0.0;
-        uniformData[7] = 0.0;
-        const uniformBuffer = this.bufferManager.acquireAndWriteUniformBuffer(uniformData);
-
-        const sampler = this.textureManager.createSampler("linear_sampler", true);
-        const tempTextureView = $getOrCreateView(tempTexture);
-
-        ($entries3[0].resource as GPUBufferBinding).buffer = uniformBuffer;
-        $entries3[1].resource = sampler;
-        $entries3[2].resource = tempTextureView;
-        const bindGroup = this.device.createBindGroup({
-            "layout": bindGroupLayout,
-            "entries": $entries3
-        });
-
-        // フレームエンコーダーを使用してMSAAテクスチャに描画
-        this.ensureCommandEncoder();
-        $msaaColorAttachment.view = attachment.msaaTexture!.view;
-        // アトラスへの書き込みは従来通りパス終了時に解決する
-        // (アトラスの解決済みテクスチャはインスタンス描画が毎バッチ参照するため遅延できない)
-        $msaaColorAttachment.resolveTarget = attachment.texture!.view;
-
-        const stencilView = attachment.msaaStencil?.view;
-        if (stencilView) {
-            $msaaStencilAttachment.view = stencilView;
-            $msaaDescriptor.depthStencilAttachment = $msaaStencilAttachment;
-        } else {
-            $msaaDescriptor.depthStencilAttachment = undefined;
-        }
-
-        const renderPass = this.renderPassEncoder
-            || this.commandEncoder!.beginRenderPass($msaaDescriptor);
-        renderPass.setViewport(0, 0, attachment.width, attachment.height, 0, 1);
-        renderPass.setScissorRect(node.x, node.y, width, height);
-        renderPass.setPipeline(pipeline);
-        renderPass.setBindGroup(0, bindGroup);
-        renderPass.draw(6);
-        if (!this.renderPassEncoder) {
-            renderPass.end();
-        }
-
-        // endFrame()でプールに返却
-        this.pooledRenderTextures.push(tempTexture);
-    }
-
-    /**
-     * @description 一時テクスチャ経由で通常テクスチャに描画（非MSAA版）
-     *              Draw to a regular texture via a temporary texture (non-MSAA version)
-     *
-     * @param  {IAttachmentObject}             attachment - アタッチメントオブジェクト / Attachment object
-     * @param  {Node}                          node       - 描画対象ノード / Target node
-     * @param  {OffscreenCanvas | ImageBitmap} element    - 描画要素 / Element to draw
-     * @param  {number}                        width      - 幅 / Width
-     * @param  {number}                        height     - 高さ / Height
-     * @param  {boolean}                       flip_y     - Y軸反転フラグ / Y-axis flip flag
-     * @return {void}
-     */
-    private drawElementToTexture (
-        attachment: IAttachmentObject,
-        node: Node,
-        element: OffscreenCanvas | ImageBitmap,
-        width: number,
-        height: number,
-        flip_y: boolean
-    ): void
-    {
-        // 一時テクスチャをプールから取得
-        const tempTexture = $acquireRenderTexture(this.device, width, height);
-
-        const pipeline = this.pipelineManager.getPipeline("bitmap_render");
-        if (!pipeline) {
-            $releaseRenderTexture(tempTexture);
-            return;
-        }
-
-        const bindGroupLayout = this.pipelineManager.getBindGroupLayout("positioned_texture");
-        if (!bindGroupLayout) {
-            $releaseRenderTexture(tempTexture);
-            return;
-        }
-
-        this.uploadElementTexture(element, tempTexture, width, height, flip_y);
-
-        const uniformData = this.$uniformData8;
-        uniformData[0] = node.x;
-        uniformData[1] = node.y;
-        uniformData[2] = width;
-        uniformData[3] = height;
-        uniformData[4] = attachment.width;
-        uniformData[5] = attachment.height;
-        uniformData[6] = 0.0;
-        uniformData[7] = 0.0;
-        const uniformBuffer = this.bufferManager.acquireAndWriteUniformBuffer(uniformData);
-
-        const sampler = this.textureManager.createSampler("linear_sampler", true);
-        const tempTextureView = $getOrCreateView(tempTexture);
-
-        ($entries3[0].resource as GPUBufferBinding).buffer = uniformBuffer;
-        $entries3[1].resource = sampler;
-        $entries3[2].resource = tempTextureView;
-        const bindGroup = this.device.createBindGroup({
-            "layout": bindGroupLayout,
-            "entries": $entries3
-        });
-
-        // フレームエンコーダーを使用して通常テクスチャに描画
-        this.ensureCommandEncoder();
-        $msaaColorAttachment.view = attachment.texture!.view;
-        $msaaColorAttachment.resolveTarget = undefined;
-
-        const stencilView = attachment.stencil?.view;
-        if (stencilView) {
-            $msaaStencilAttachment.view = stencilView;
-            $msaaDescriptor.depthStencilAttachment = $msaaStencilAttachment;
-        } else {
-            $msaaDescriptor.depthStencilAttachment = undefined;
-        }
-
-        const renderPass = this.renderPassEncoder
-            || this.commandEncoder!.beginRenderPass($msaaDescriptor);
-        renderPass.setViewport(0, 0, attachment.width, attachment.height, 0, 1);
-        renderPass.setScissorRect(node.x, node.y, width, height);
-        renderPass.setPipeline(pipeline);
-        renderPass.setBindGroup(0, bindGroup);
-        renderPass.draw(6);
-        if (!this.renderPassEncoder) {
-            renderPass.end();
-        }
-
-        // endFrame()でプールに返却
-        this.pooledRenderTextures.push(tempTexture);
     }
 
     /**
@@ -2724,10 +2311,8 @@ export class Context
 
         // 既存のレンダーパスを終了（アトラスパス統合をリセット）
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
-        this.nodeRenderPassAtlasIndex = -1;
 
         // コマンドエンコーダーを確保
         this.ensureCommandEncoder();
@@ -2777,8 +2362,7 @@ export class Context
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         const mainAttachment = this.$mainAttachmentObject as IAttachmentObject;
@@ -2835,8 +2419,7 @@ export class Context
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         this.ensureCommandEncoder();
@@ -2904,8 +2487,7 @@ export class Context
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         // bgra8unormのtemp FBOを作成（全パイプラインが互換）
@@ -2932,8 +2514,7 @@ export class Context
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         this.ensureCommandEncoder();
@@ -2974,13 +2555,8 @@ export class Context
         if (!atlas || !atlas.texture || !temp_attachment.texture) {
             return;
         }
-        this.prepareAtlasScratch(atlas);
 
-        // アトラスはrgba8unormフォーマット（FrameBufferManagerCreateAttachmentUseCase参照）
-        // atlas_*テクスチャはcopyExternalImageToTextureとの互換性のためrgba8unormで作成される
-        const useMsaa = atlas.msaa && atlas.msaaTexture?.view;
-        const pipelineName = useMsaa ? "texture_copy_rgba8_msaa" : "texture_copy_rgba8";
-        const pipeline = this.pipelineManager.getPipeline(pipelineName);
+        const pipeline = this.pipelineManager.getPipeline("texture_copy_rgba8_msaa");
         const bindGroupLayout = this.pipelineManager.getBindGroupLayout("texture_copy");
         if (!pipeline || !bindGroupLayout) {
             return;
@@ -3021,27 +2597,22 @@ export class Context
             $atlasNodeCopyBindGroups.set(srcView, bindGroup);
         }
 
-        // アトラスのノード領域にレンダーパスを作成
-        const colorView = useMsaa ? atlas.msaaTexture!.view : atlas.texture.view;
-        const resolveTarget = useMsaa ? atlas.texture.view : null;
+        // このパイプラインはステンシルを持たないので、専用のパスで作業面に描いてアトラスへ写す
+        // The pipeline has no stencil, so draw into the tile with a pass of its own, then copy to the atlas
+        this.closeRenderPass();
+        this.openAtlasNode(atlas, node, false);
 
-        const renderPassDescriptor = this.frameBufferManager.createRenderPassDescriptor(
-            colorView, 0, 0, 0, 0, "load", resolveTarget
-        );
-
-        const passEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-
-        // ビューポートとシザーでノード領域に制限
-        passEncoder.setViewport(node.x, node.y, node.w, node.h, 0, 1);
-        passEncoder.setScissorRect(node.x, node.y, node.w, node.h);
-
-        passEncoder.setPipeline(pipeline);
-        passEncoder.setBindGroup(0, bindGroup);
-        passEncoder.draw(6, 1, 0, 0);
-        passEncoder.end();
-
-        // アトラスレンダーパスインデックスをリセット（次のbeginNodeRenderingで新規作成させる）
-        this.nodeRenderPassAtlasIndex = -1;
+        const slot = this.atlasSlot;
+        const passEncoder = this.renderPassEncoder as GPURenderPassEncoder | null;
+        if (slot && passEncoder) {
+            passEncoder.setViewport(slot.x, slot.y, node.w, node.h, 0, 1);
+            passEncoder.setScissorRect(slot.x, slot.y, node.w, node.h);
+            passEncoder.setPipeline(pipeline);
+            passEncoder.setBindGroup(0, bindGroup);
+            passEncoder.draw(6, 1, 0, 0);
+        }
+        this.closeRenderPass();
+        this.atlasSlot = null;
     }
 
     /**
@@ -3086,8 +2657,7 @@ export class Context
         }
 
         if (this.renderPassEncoder && this.renderPassEncoder !== this.cachedFilterPass) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
             this.renderPassIsInstanced = false;
         }
 
@@ -3165,8 +2735,7 @@ export class Context
             // CT reads/writes a separate attachment and cannot be encoded inside
             // the open output pass. Keep the original CT/output draw order.
             if (this.renderPassEncoder) {
-                this.renderPassEncoder.end();
-                this.renderPassEncoder = null;
+                this.closeRenderPass();
                 this.renderPassIsInstanced = false;
             }
             ctAttachment = this.frameBufferManager.createTemporaryAttachment(
@@ -3289,7 +2858,6 @@ export class Context
             this.cachedFilterPass = passEncoder;
             this.cachedFilterPassColorView = colorView;
             this.renderPassIsInstanced = false;
-            this.nodeRenderPassAtlasIndex = -1;
         }
         passEncoder.setPipeline(pipeline);
         passEncoder.setBindGroup(0, bindGroup);
@@ -3326,8 +2894,7 @@ export class Context
         filter_bounds: Float32Array
     ): void {
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
             this.renderPassIsInstanced = false;
         }
 
@@ -3466,10 +3033,10 @@ export class Context
 
         // 開いているRenderPassEncoderがあれば終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
+        $endAtlasTileFrame();
         this.externalImageUploadBatch?.flush();
 
         // DynamicUniformAllocatorのステージングバッファをGPUに一括書き込み
@@ -3521,10 +3088,10 @@ export class Context
         // 次のフレーム用にクリア
         this.commandEncoder = null;
         this.renderPassEncoder = null;
+        this.atlasTile = null;
         this.cachedFilterPass = null;
         this.cachedFilterPassColorView = null;
         this.currentRenderTarget = null;
-        this.nodeRenderPassAtlasIndex = -1;
 
         // テクスチャ参照をクリア（次フレームで新しく取得）
         this.mainTexture = null;
@@ -3551,7 +3118,9 @@ export class Context
         this.beginPath();
         this.$stack.length = 0;
         this.currentRenderTarget = null;
-        this.currentNodeScissor  = null;
+        this.atlasSlot    = null;
+        this.atlasOffsetX = 0;
+        this.atlasOffsetY = 0;
         this.inMaskMode          = false;
 
         // 確保したまま使われなかったノードを返す
@@ -3562,8 +3131,7 @@ export class Context
         try {
 
             if (this.renderPassEncoder) {
-                this.renderPassEncoder.end();
-                this.renderPassEncoder = null;
+                this.closeRenderPass();
             }
             this.renderPassIsInstanced = false;
 
@@ -3596,9 +3164,9 @@ export class Context
             this.frameStarted             = false;
             this.commandEncoder           = null;
             this.renderPassEncoder        = null;
+            this.atlasTile                = null;
             this.cachedFilterPass         = null;
             this.cachedFilterPassColorView = null;
-            this.nodeRenderPassAtlasIndex = -1;
             this.mainTexture              = null;
             this.mainTextureView          = null;
         }
@@ -3750,8 +3318,7 @@ export class Context
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         // コマンドエンコーダーを確保
@@ -3847,8 +3414,7 @@ export class Context
 
         // 描画を完了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
             this.renderPassIsInstanced = false;
         }
 
@@ -3976,8 +3542,7 @@ export class Context
 
         // 既存のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         // フレームが開始されていない場合は開始
@@ -4069,8 +3634,7 @@ export class Context
 
         // マスク描画用のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         maskEndMaskService();
@@ -4098,8 +3662,7 @@ export class Context
 
         // 現在のレンダーパスを終了
         if (this.renderPassEncoder) {
-            this.renderPassEncoder.end();
-            this.renderPassEncoder = null;
+            this.closeRenderPass();
         }
 
         // コマンドエンコーダーを確保

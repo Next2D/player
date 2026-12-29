@@ -147,7 +147,6 @@ export class PipelineManager
         this.createGradientPipeline();
         this.createBitmapFillPipeline();
         this.createBlendPipeline();
-        this.createNodeClearPipeline();
         this.prewarmGradientVariants();
     }
 
@@ -203,7 +202,7 @@ export class PipelineManager
         ...["", "_add", "_screen", "_alpha", "_erase"].flatMap((suffix) =>
             ["", "_msaa"].map((msaa) => [`cached_ct${suffix}${msaa}`, "cached_ct"] as [string, string])),
         ["positioned_texture", "texture_copy"], ["positioned_texture_rgba", "texture_copy"],
-        ["bitmap_render_msaa", "texture_copy"], ["bitmap_render", "texture_copy"],
+        ["bitmap_render_msaa", "texture_copy"],
         ["texture_scale", "texture_copy"], ["texture_scale_blend", "texture_copy"],
         ["bitmap_sync", "bitmap_sync"],
         ["color_matrix_filter", "filter"], ["bevel_base", "filter"],
@@ -2525,53 +2524,6 @@ export class PipelineManager
             }
         });
         this.pipelines.set("bitmap_render_msaa", pipelineMsaa);
-        const pipelineNonMsaa = this.device.createRenderPipeline({
-            "layout": pipelineLayout,
-            "vertex": {
-                "module": vertexShaderModule,
-                "entryPoint": "main",
-                "buffers": []
-            },
-            "fragment": {
-                "module": fragmentShaderModule,
-                "entryPoint": "main",
-                "targets": [{
-                    "format": "rgba8unorm",
-                    "blend": {
-                        "color": {
-                            "srcFactor": "one",
-                            "dstFactor": "zero",
-                            "operation": "add"
-                        },
-                        "alpha": {
-                            "srcFactor": "one",
-                            "dstFactor": "zero",
-                            "operation": "add"
-                        }
-                    }
-                }]
-            },
-            "primitive": {
-                "topology": "triangle-list",
-                "cullMode": "none"
-            },
-            "depthStencil": {
-                "format": "stencil8",
-                "stencilFront": {
-                    "compare": "always",
-                    "failOp": "keep",
-                    "depthFailOp": "keep",
-                    "passOp": "keep"
-                },
-                "stencilBack": {
-                    "compare": "always",
-                    "failOp": "keep",
-                    "depthFailOp": "keep",
-                    "passOp": "keep"
-                }
-            }
-        });
-        this.pipelines.set("bitmap_render", pipelineNonMsaa);
     }
 
     /**
@@ -3314,77 +3266,6 @@ export class PipelineManager
             layout = this.bindGroupLayouts.get(name);
         }
         return layout;
-    }
-
-    /**
-     * @description ノードクリア用パイプラインを作成する（カラーとステンシルの同時クリア）
-     *              Create node clear pipeline for simultaneous color and stencil clear
-     */
-    private createNodeClearPipeline(): void
-    {
-        const vertexBufferLayout: GPUVertexBufferLayout = {
-            "arrayStride": 2 * 4,
-            "attributes": [
-                {
-                    "shaderLocation": 0,
-                    "offset": 0,
-                    "format": "float32x2"
-                }
-            ]
-        };
-        const nodeClearPipeline = this.device.createRenderPipeline({
-            "layout": "auto",
-            "vertex": {
-                "module": this.getOrCreateShaderModule("nodeClearVertex", ShaderSource.getNodeClearVertexShader()),
-                "entryPoint": "main",
-                "buffers": [vertexBufferLayout]
-            },
-            "fragment": {
-                "module": this.getOrCreateShaderModule("nodeClearFragment", ShaderSource.getNodeClearFragmentShader()),
-                "entryPoint": "main",
-                "targets": [{
-                    "format": "rgba8unorm",
-                    "blend": {
-                        "color": {
-                            "srcFactor": "one",
-                            "dstFactor": "zero",
-                            "operation": "add"
-                        },
-                        "alpha": {
-                            "srcFactor": "one",
-                            "dstFactor": "zero",
-                            "operation": "add"
-                        }
-                    },
-                    "writeMask": GPUColorWrite.ALL
-                }]
-            },
-            "primitive": {
-                "topology": "triangle-list",
-                "cullMode": "none"
-            },
-            "depthStencil": {
-                "format": "stencil8",
-                "stencilFront": {
-                    "compare": "always",
-                    "failOp": "zero",
-                    "depthFailOp": "zero",
-                    "passOp": "zero"
-                },
-                "stencilBack": {
-                    "compare": "always",
-                    "failOp": "zero",
-                    "depthFailOp": "zero",
-                    "passOp": "zero"
-                },
-                "stencilReadMask": 0xFF,
-                "stencilWriteMask": 0xFF
-            },
-            "multisample": {
-                "count": this.sampleCount
-            }
-        });
-        this.pipelines.set("node_clear_atlas", nodeClearPipeline);
     }
 
     /**

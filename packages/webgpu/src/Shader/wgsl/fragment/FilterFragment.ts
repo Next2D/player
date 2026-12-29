@@ -190,20 +190,6 @@ fn main(input: VertexOutput) -> @location(0) vec4<f32> {
 `;
 
 /**
- * @description ノードクリア用フラグメントシェーダー（透明色出力）
- *              Node clear fragment shader that outputs transparent color
- *
- * @type {string}
- * @constant
- */
-export const NodeClearFragment = /* wgsl */`
-@fragment
-fn main() -> @location(0) vec4<f32> {
-    return vec4<f32>(0.0, 0.0, 0.0, 0.0);
-}
-`;
-
-/**
  * @description 位置指定テクスチャサンプリング用フラグメントシェーダー
  *              Positioned texture sampling fragment shader
  *
