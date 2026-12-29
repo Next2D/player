@@ -2,6 +2,7 @@ import type { Node } from "@next2d/texture-packer";
 import type { ITextureObject } from "../../interface/ITextureObject";
 import { execute as variantsBlendInstanceShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendInstanceShaderService";
 import { execute as variantsBlendDrawShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendDrawShaderService";
+import { execute as blendSwitchInstanceBatchService } from "../service/BlendSwitchInstanceBatchService";
 import { $getFloat32Array6, $RENDER_MAX_SIZE } from "../../WebGLUtil";
 import { $setActiveAtlasIndex } from "../../AtlasManager";
 import { execute as frameBufferManagerGetTextureFromNodeUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromNodeUseCase";
@@ -22,11 +23,9 @@ import {
     $viewportWidth
 } from "../../WebGLUtil";
 import {
-    $currentBlendMode,
     $setCurrentBlendMode
 } from "../../Blend";
 import {
-    $currentAtlasIndex,
     $setCurrentAtlasIndex
 } from "../../AtlasManager";
 import { renderQueue } from "@next2d/render-queue";
@@ -75,24 +74,7 @@ export const execute = (
         case "erase":
         case "copy":
             {
-                // アトラスはTEXTURE_2D_ARRAY化され、レイヤー番号をインスタンス属性で
-                // 渡すため、ページ切替ではバッチを分断しない。ブレンドモード変更時のみflushする。
-                if ($currentBlendMode !== $context.globalCompositeOperation) {
-
-                    const currentOperation = $context.globalCompositeOperation;
-                    $context.globalCompositeOperation = $currentBlendMode;
-                    $context.drawArraysInstanced();
-
-                    // ブレンドモードをセット
-                    $context.globalCompositeOperation = currentOperation;
-                    $setCurrentBlendMode($context.globalCompositeOperation);
-                }
-
-                // indexをセット(他経路のアタッチメント参照用に維持)
-                if ($currentAtlasIndex !== node.index) {
-                    $setCurrentAtlasIndex(node.index);
-                    $setActiveAtlasIndex(node.index);
-                }
+                blendSwitchInstanceBatchService($context.globalCompositeOperation, node.index);
 
                 // 描画するまで配列に変数を保持
                 const shaderInstancedManager = variantsBlendInstanceShaderService();

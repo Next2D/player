@@ -5,6 +5,7 @@ import { execute as shapeRenderUseCase } from "../../Shape/usecase/ShapeRenderUs
 import { execute as shapeClipRenderUseCase } from "../../Shape/usecase/ShapeClipRenderUseCase";
 import { execute as textFieldRenderUseCase } from "../../TextField/usecase/TextFieldRenderUseCase";
 import { execute as videoRenderUseCase } from "../../Video/usecase/VideoRenderUseCase";
+import { execute as displayObjectContainerRecordRenderUseCase } from "./DisplayObjectContainerRecordRenderUseCase";
 import { execute as displayObjectContainerClipRenderUseCase } from "./DisplayObjectContainerClipRenderUseCase";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectReportErrorService } from "../../DisplayObject/service/DisplayObjectReportErrorService";
@@ -357,6 +358,12 @@ export const execute = (
 
             case 0x03: // video
                 index = videoRenderUseCase(render_queue, index, image_bitmaps);
+                break;
+
+            case 0x04: // 中身が前と同じ入れ物 / container with the same content as before
+                index = displayObjectContainerRecordRenderUseCase(
+                    render_queue, index, image_bitmaps, execute
+                );
                 break;
 
             default:

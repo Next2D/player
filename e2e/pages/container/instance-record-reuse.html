@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Instance Record Reuse</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    import { $player } from "/packages/core/src/index.ts";
+
+    // 動かない入れ物を、前の描画結果を使い回して描いてから、?op= の変更をする。
+    // &off を付けると、同じ操作を、使い回さずに行う。どちらも同じ絵にならなければならない
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const op = params.get("op");
+        const off = params.has("off");
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite } = next2d.display;
+        const { TextField } = next2d.text;
+        const { BlurFilter } = next2d.filters;
+
+        const add = (parent, idx) => {
+            const shape = new Shape();
+            const g = shape.graphics.beginFill(idx * 1234567 % 0xffffff);
+            idx % 2 ? g.drawCircle(9, 9, 6 + idx % 4) : g.drawRect(0, 0, 14 + idx % 5, 12);
+            g.endFill();
+            shape.x = idx % 6 * 22;
+            shape.y = (idx / 6 | 0) * 18;
+            shape.alpha = 1 - idx % 3 * 0.2;
+            shape.rotation = idx % 4 * 10;
+            return parent.addChild(shape);
+        };
+
+        // 入れ子の入れ物を 6 つ並べる
+        const map = root.addChild(new Sprite());
+        const boxes = [];
+        for (let idx = 0; idx < 6; ++idx) {
+            const box = map.addChild(new Sprite());
+            box.x = 10 + idx % 3 * 155;
+            box.y = 10 + (idx / 3 | 0) * 145;
+            const inner = box.addChild(new Sprite());
+            for (let i = 0; i < 24; ++i) {
+                add(i < 12 ? box : inner, idx * 24 + i);
+            }
+            const text = box.addChild(new TextField());
+            text.text = `box ${idx}`;
+            text.y = 80;
+            boxes.push({ box, inner, text });
+        }
+        // 変わらないあいだも描画が続くように、毎フレーム動かすもの
+        const mover = root.addChild(new Shape());
+        mover.graphics.beginFill(0xff0000).drawRect(0, 0, 20, 20).endFill();
+        mover.y = 295;
+
+        const ops = {
+            "none": () => {},
+            "move": () => { boxes[1].inner.getChildAt(3).x += 30 },
+            "move-parent": () => { map.x = 15; map.scaleX = 0.9 },
+            "order": () => { boxes[2].box.addChildAt(boxes[2].inner, 5) },
+            "hide": () => { boxes[0].inner.visible = false },
+            "alpha": () => { boxes[3].box.alpha = 0.4 },
+            "remove": () => { boxes[4].inner.removeChildAt(2); boxes[4].box.removeChild(boxes[4].text) },
+            "add": () => { add(boxes[4].inner, 500).x = 60 },
+            "redraw": () => { boxes[1].box.getChildAt(2).graphics.clear().beginFill(0x000000).drawRect(0, 0, 40, 9).endFill() },
+            "text": () => { boxes[5].text.text = "changed text" },
+            "text-size": () => { boxes[5].text.width = 60; boxes[5].text.background = true },
+            "shape-add": () => { boxes[1].box.getChildAt(1).blendMode = "add" },
+            "shape-first-multiply": () => { boxes[1].inner.getChildAt(0).blendMode = "multiply"; map.setChildIndex(boxes[1].box, 0) },
+            "shape-multiply": () => { boxes[1].inner.getChildAt(4).blendMode = "multiply" },
+            "box-screen": () => { boxes[2].box.blendMode = "screen" },
+            "box-layer-move": () => { map.blendMode = "layer"; map.x = 8 },
+            "shape-filter": () => { boxes[0].inner.getChildAt(0).filters = [new BlurFilter(6, 6, 1)] },
+            "box-filter": () => { boxes[0].box.filters = [new BlurFilter(4, 4, 1)] },
+            "map-filter": () => { map.filters = [new BlurFilter(2, 2, 1)] },
+            "mask": () => {
+                const mask = new Shape();
+                mask.graphics.beginFill(0).drawCircle(60, 50, 40).endFill();
+                mask.x = boxes[3].box.x; mask.y = boxes[3].box.y;
+                boxes[3].box.mask = mask;
+            },
+            "cache-clear": () => { $player.cacheClear(); root.changed = true },
+            "cache-as-bitmap": () => { boxes[5].box.cacheAsBitmap = new next2d.geom.Matrix(1, 0, 0, 1, 0, 0) },
+            // 最後の状態は none と同じ。途中で消えていたり、単独で描かれたりする
+            "blink": async (frames) => { map.visible = false; await frames(5); map.visible = true },
+            "capture": async (frames) => {
+                for (let idx = 0; idx < 3; ++idx) {
+                    await next2d.captureToCanvas(map, { "matrix": new next2d.geom.Matrix(0.5, 0, 0, 0.5, 0, 0) });
+                    await frames(3);
+                }
+            }
+        };
+
+        let reused = false;
+        const frames = async (count) => {
+            for (let idx = 0; idx < count; ++idx) {
+                mover.x = idx * 7 % 400;
+                if (off) {
+                    // 覚えた描画データを捨てて、毎回作り直させる
+                    for (const { box, inner } of boxes) {
+                        map.$renderRecordValid = box.$renderRecordValid = inner.$renderRecordValid = false;
+                    }
+                }
+                reused ||= map.$renderRecordValid;
+                await new Promise((resolve) => { requestAnimationFrame(resolve) });
+            }
+        };
+        await frames(40);
+        window.reused = reused;
+        await ops[op](frames);
+        await frames(40);
+        mover.x = 0;
+        window.settle = () => frames(30).then(() => { mover.x = 0 });
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

@@ -29,6 +29,8 @@ import {
     $getBoundsArray,
     $poolBoundsArray,
     $RENDERER_CONTAINER_TYPE,
+    $RENDERER_RECORD_TYPE,
+    $RENDER_RECORD_ID_MIN_LENGTH,
     $getFloat32Array8,
     $getFloat32Array6,
     $poolFloat32Array6,
@@ -111,6 +113,11 @@ export const execute = <P extends DisplayObjectContainer>(
             && displayObjectContainerRenderRecordIsSameAssignedService(display_object_container)
         ) {
             const length = display_object_container.$renderRecordLength;
+            if (length >= $RENDER_RECORD_ID_MIN_LENGTH) {
+                // 番号を付けて、Worker でも前の結果を使い回せるようにする
+                // Attach the id so that the worker can reuse its previous result too
+                renderQueue.push4(1, $RENDERER_RECORD_TYPE, display_object_container.$renderRecordId, length);
+            }
             const offset = renderQueue.offset;
             if (renderQueue.buffer.length < offset + length) {
                 renderQueue.resize(length);

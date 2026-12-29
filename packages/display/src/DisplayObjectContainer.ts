@@ -127,6 +127,16 @@ export class DisplayObjectContainer extends InteractiveObject
     public $renderRecordLength: number;
 
     /**
+     * @description $renderRecord の番号。覚え直すたびに変わる
+     *              The id of $renderRecord, changed whenever it is stored again
+     *
+     * @type {number}
+     * @default 0
+     * @protected
+     */
+    public $renderRecordId: number;
+
+    /**
      * @description 描画データを作ったときの入力の値。
      *              The input values the render record was made with.
      *
@@ -241,6 +251,7 @@ export class DisplayObjectContainer extends InteractiveObject
 
         this.$renderRecord        = null;
         this.$renderRecordLength  = 0;
+        this.$renderRecordId      = 0;
         this.$renderRecordInput   = null;
         this.$renderRecordAssigned = null;
         this.$renderRecordAssignedInput = null;

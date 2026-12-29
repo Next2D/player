@@ -1,5 +1,6 @@
 import { $cacheStore } from "@next2d/cache";
 import { $context } from "../../RendererUtil";
+import { $clearInstanceRecords } from "../../DisplayObjectContainer/service/DisplayObjectContainerInstanceRecordService";
 
 /**
  * @description 描画キャッシュをすべて削除し、キャッシュが持つアトラスの領域やテクスチャも解放する。
@@ -20,4 +21,5 @@ export const execute = (): void =>
     });
 
     $cacheStore.reset();
+    $clearInstanceRecords();
 };
