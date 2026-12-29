@@ -337,6 +337,10 @@ export class PathCommand
             // 始点に戻る直線
             if (this.$currentX !== this.$startX || this.$currentY !== this.$startY) {
                 this.$currentPath.push(this.$startX, this.$startY, false);
+
+                // 続きは始点から描く
+                this.$currentX = this.$startX;
+                this.$currentY = this.$startY;
             }
         }
     }

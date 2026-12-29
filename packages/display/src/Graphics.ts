@@ -8,6 +8,7 @@ import type { Matrix } from "@next2d/geom";
 import { GraphicsBitmapFill } from "./GraphicsBitmapFill";
 import { GraphicsGradientFill } from "./GraphicsGradientFill";
 import { execute as graphicsCalcStrokeBoundsUseCase } from "./Graphics/usecase/GraphicsCalcStrokeBoundsUseCase";
+import { execute as graphicsCalcFillBoundsService } from "./Graphics/service/GraphicsCalcFillBoundsService";
 import { execute as graphicsCalcBoundsUseCase } from "./Graphics/usecase/GraphicsCalcBoundsUseCase";
 import {
     $MOVE_TO,
@@ -655,17 +656,13 @@ export class Graphics
         // 塗りより前に描いた線は、塗りより先に描く
         this._$flushLine();
 
-        if (!this._$fills) {
-            this._$fills = $getArray();
-        }
-
         // start
         this._$maxAlpha       = 1;
         this._$hasFillEnabled = true;
         this._$isBeginning    = true;
 
         // beginPath
-        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$beginFillPath();
 
         this._$fillType   = Graphics.BITMAP_FILL;
         this._$fillBitmap = new GraphicsBitmapFill(
@@ -700,10 +697,6 @@ export class Graphics
         // 塗りより前に描いた線は、塗りより先に描く
         this._$flushLine();
 
-        if (!this._$fills) {
-            this._$fills = $getArray();
-        }
-
         // valid
         if (typeof color === "string") {
             color = $convertColorStringToNumber(color);
@@ -718,7 +711,7 @@ export class Graphics
         this._$isBeginning    = true;
 
         // beginPath
-        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$beginFillPath();
 
         this._$fillType = Graphics.FILL_STYLE;
 
@@ -767,10 +760,6 @@ export class Graphics
         // 塗りより前に描いた線は、塗りより先に描く
         this._$flushLine();
 
-        if (!this._$fills) {
-            this._$fills = $getArray();
-        }
-
         // setup
         for (let idx: number = 0; idx < alphas.length; ++idx) {
             this._$maxAlpha = Math.max(this._$maxAlpha, alphas[idx]);
@@ -779,7 +768,7 @@ export class Graphics
         this._$isBeginning    = true;
 
         // beginPath
-        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$beginFillPath();
 
         this._$fillType     = Graphics.GRADIENT_FILL;
         this._$fillGradient = new GraphicsGradientFill(
@@ -1037,9 +1026,17 @@ export class Graphics
         // marge path
         graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
+            if (this._$fills.length === 1) {
+                this._$startPath(this._$fills);
+                this._$fillMoveIndex = 1;
+            }
             this._$fills.push($CUBIC, control_x1, control_y1, control_x2, control_y2, anchor_x, anchor_y);
         }
         if (this._$hasLineEnabled && this._$lines) {
+            if (this._$lines.length === 1) {
+                this._$startPath(this._$lines);
+                this._$lineMoveIndex = 1;
+            }
             this._$lines.push($CUBIC, control_x1, control_y1, control_x2, control_y2, anchor_x, anchor_y);
         }
 
@@ -1121,9 +1118,17 @@ export class Graphics
         // marge path
         graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
+            if (this._$fills.length === 1) {
+                this._$startPath(this._$fills);
+                this._$fillMoveIndex = 1;
+            }
             this._$fills.push($CURVE_TO, control_x, control_y, anchor_x, anchor_y);
         }
         if (this._$hasLineEnabled && this._$lines) {
+            if (this._$lines.length === 1) {
+                this._$startPath(this._$lines);
+                this._$lineMoveIndex = 1;
+            }
             this._$lines.push($CURVE_TO, control_x, control_y, anchor_x, anchor_y);
         }
 
@@ -1169,6 +1174,10 @@ export class Graphics
             Graphics.MOVE_TO, x + radius, y,
             Graphics.ARC, x, y, radius
         );
+        if (this._$hasFillEnabled && this._$fills) {
+            // 積んだ MOVE_TO (3 個) と ARC (4 個) の先頭
+            this._$fillMoveIndex = this._$fills.length - 7;
+        }
 
         this._$positionX = x;
         this._$positionY = y;
@@ -1253,14 +1262,13 @@ export class Graphics
             this.$recodes = $getArray();
         }
 
-        if (this._$fills[2] !== this._$fills[this._$fills.length - 2]
-            || this._$fills[3] !== this._$fills[this._$fills.length - 1]
+        // 最後の図形を、その図形の始点へ戻して閉じる
+        const startX = this._$fills[this._$fillMoveIndex + 1];
+        const startY = this._$fills[this._$fillMoveIndex + 2];
+        if (startX !== this._$fills[this._$fills.length - 2]
+            || startY !== this._$fills[this._$fills.length - 1]
         ) {
-            this._$fills.push(
-                Graphics.LINE_TO,
-                this._$fills[2],
-                this._$fills[3]
-            );
+            this._$fills.push(Graphics.LINE_TO, startX, startY);
         }
         this.$recodes.push(...this._$fills);
 
@@ -1345,6 +1353,43 @@ export class Graphics
         this._$hasLineEnabled = false;
 
         return this;
+    }
+
+    /**
+     * @description 塗りのパスを空の状態から始める
+     *              Starts the fill path from an empty state
+     *
+     * @return {void}
+     * @method
+     * @private
+     */
+    private _$beginFillPath (): void
+    {
+        // 描くものが無いまま終わった塗りは確定されずに残るので、捨ててから始める
+        if (this._$fills) {
+            this._$fills.length = 0;
+        } else {
+            this._$fills = $getArray();
+        }
+        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$fillMoveIndex = -1;
+    }
+
+    /**
+     * @description 移動せずに描き始めたパスに、現在の描画位置を始点として積む。
+     *              パスの要素が 1 個 (BEGIN_PATH だけ) のときに、描画命令を積む前に呼ぶ。
+     *              Pushes the current drawing position as the start point of a path that begins without
+     *              a move. Called before a command is pushed while the path holds BEGIN_PATH only.
+     *
+     * @param  {array} path
+     * @return {void}
+     * @method
+     * @private
+     */
+    private _$startPath (path: any[]): void
+    {
+        path.push($MOVE_TO, this._$positionX, this._$positionY);
+        graphicsCalcFillBoundsService(this, this._$positionX, this._$positionY);
     }
 
     /**
@@ -1515,17 +1560,13 @@ export class Graphics
             return this;
         }
 
-        if (!this._$lines) {
-            this._$lines = $getArray();
-        }
+        // ここまでに描いた線は、今の種類のまま確定する
+        this._$flushLine();
 
         // start
         this._$maxAlpha       = 1;
         this._$hasLineEnabled = true;
         this._$isBeginning    = true;
-
-        // beginPath
-        this._$lines.push(Graphics.BEGIN_PATH);
 
         this._$lineType   = Graphics.BITMAP_STROKE;
         this._$lineBitmap = new GraphicsBitmapFill(
@@ -1564,17 +1605,13 @@ export class Graphics
             return this;
         }
 
-        if (!this._$lines) {
-            this._$lines = $getArray();
-        }
+        // ここまでに描いた線は、今の種類のまま確定する
+        this._$flushLine();
 
         // setup
         for (let idx: number = 0; idx < alphas.length; ++idx) {
             this._$maxAlpha = Math.max(this._$maxAlpha, alphas[idx]);
         }
-
-        // beginPath
-        this._$lines.push(Graphics.BEGIN_PATH);
 
         this._$lineType     = Graphics.GRADIENT_STROKE;
         this._$lineGradient = new GraphicsGradientFill(
@@ -1718,9 +1755,17 @@ export class Graphics
         // marge path
         graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
+            if (this._$fills.length === 1) {
+                this._$startPath(this._$fills);
+                this._$fillMoveIndex = 1;
+            }
             this._$fills.push($LINE_TO, x, y);
         }
         if (this._$hasLineEnabled && this._$lines) {
+            if (this._$lines.length === 1) {
+                this._$startPath(this._$lines);
+                this._$lineMoveIndex = 1;
+            }
             this._$lines.push($LINE_TO, x, y);
         }
 

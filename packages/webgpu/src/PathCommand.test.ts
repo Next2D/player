@@ -238,6 +238,20 @@ describe("PathCommand", () =>
 
             expect(lengthAfter).toBe(lengthBefore);
         });
+
+        it("閉じた後は、始点から続きを描く", () =>
+        {
+            pathCommand.moveTo(0, 0);
+            pathCommand.lineTo(100, 0);
+            pathCommand.lineTo(100, 100);
+            pathCommand.closePath();
+            // 閉じる前の最後の点と同じ点への線も、省かない
+            pathCommand.lineTo(100, 100);
+
+            expect(pathCommand.getVerticesForStroke()[0]).toEqual([
+                0, 0, false, 100, 0, false, 100, 100, false, 0, 0, false, 100, 100, false
+            ]);
+        });
     });
 
     describe("getVerticesForStroke", () =>
