@@ -15,6 +15,7 @@ import { execute as textureManagerGetMainTextureFromBoundsUseCase } from "../../
 import { execute as textureManagerReleaseTextureObjectUseCase } from "../../TextureManager/usecase/TextureManagerReleaseTextureObjectUseCase";
 import { execute as textureManagerBind0UseCase } from "../../TextureManager/usecase/TextureManagerBind0UseCase";
 import { execute as textureManagerBind01UseCase } from "../../TextureManager/usecase/TextureManagerBind01UseCase";
+import { execute as blendClipComplexItemService } from "../service/BlendClipComplexItemService";
 import { execute as blendResetService } from "../service/BlendResetService";
 import { $context } from "../../WebGLUtil";
 import {
@@ -28,25 +29,32 @@ import {
  *              Takes the image out of the atlas, redrawing it at the displayed size when transformed
  *
  * @param  {IComplexBlendItem} item
+ * @param  {IComplexBlendItem} area - 描く範囲。描画先より大きいときは切り詰めてある / Area to draw, clipped when larger than the destination
  * @return {ITextureObject}
  * @method
  * @private
  */
-const $createSource = (item: IComplexBlendItem): ITextureObject =>
+const $createSource = (item: IComplexBlendItem, area: IComplexBlendItem): ITextureObject =>
 {
-    const { node, matrix, width, height } = item;
+    const { node, matrix } = item;
 
     const textureObject = frameBufferManagerGetTextureFromNodeUseCase(node);
-    if (matrix[0] === 1 && matrix[1] === 0 && matrix[3] === 0 && matrix[4] === 1) {
+    const isIdentity = matrix[0] === 1 && matrix[1] === 0 && matrix[3] === 0 && matrix[4] === 1;
+    if (isIdentity && item === area) {
         return textureObject;
     }
 
-    const attachmentObject = frameBufferManagerGetAttachmentObjectUseCase(width, height, false);
+    // 伸縮や回転があるときは、範囲の中央に合わせて描く
+    // With scaling or rotation, the content is centered in the area
+    const offsetX = isIdentity ? 0 : item.width  / 2 - (matrix[0] * node.w + matrix[3] * node.h) / 2;
+    const offsetY = isIdentity ? 0 : item.height / 2 - (matrix[1] * node.w + matrix[4] * node.h) / 2;
+
+    const attachmentObject = frameBufferManagerGetAttachmentObjectUseCase(area.width, area.height, false);
     $context.bind(attachmentObject);
     $context.setTransform(
         matrix[0], matrix[1], matrix[3], matrix[4],
-        width  / 2 - (matrix[0] * node.w + matrix[3] * node.h) / 2,
-        height / 2 - (matrix[1] * node.w + matrix[4] * node.h) / 2
+        offsetX + item.x - area.x,
+        offsetY + item.y - area.y
     );
 
     const shaderManager = variantsBlendMatrixTextureShaderService();
@@ -101,15 +109,22 @@ export const execute = (): void =>
 
         blendResetService();
 
-        const results: IAttachmentObject[] = [];
+        const results: { "attachment": IAttachmentObject; "x": number; "y": number }[] = [];
         for (let idx = 0; idx < items.length; ++idx) {
 
             const item = items[idx];
-            const { color, width, height } = item;
+            const area = blendClipComplexItemService(
+                item, mainAttachmentObject.width, mainAttachmentObject.height
+            );
+            const { x, y, width, height } = area;
+            if (!width || !height) {
+                continue;
+            }
 
-            const srcTextureObject = $createSource(item);
+            const { color } = item;
+            const srcTextureObject = $createSource(item, area);
             const dstTextureObject = frameBufferManagerCopyTextureRegionUseCase(
-                mainTextureObject, item.x, item.y, width, height
+                mainTextureObject, x, y, width, height
             );
 
             const attachmentObject = frameBufferManagerGetAttachmentObjectUseCase(width, height, false);
@@ -122,7 +137,7 @@ export const execute = (): void =>
                 color[0], color[1], color[2], color[3], color[4], color[5], color[6], 0
             );
             shaderManagerDrawTextureUseCase(shaderManager);
-            results.push(attachmentObject);
+            results.push({ "attachment": attachmentObject, x, y });
 
             textureManagerReleaseTextureObjectUseCase(srcTextureObject);
             textureManagerReleaseTextureObjectUseCase(dstTextureObject);
@@ -130,11 +145,12 @@ export const execute = (): void =>
 
         $context.bind(mainAttachmentObject);
         for (let idx = 0; idx < results.length; ++idx) {
-            $context.setTransform(1, 0, 0, 1, items[idx].x, items[idx].y);
+            const { attachment, x, y } = results[idx];
+            $context.setTransform(1, 0, 0, 1, x, y);
             frameBufferManagerTransferTextureFromRectUseCase(
-                results[idx].texture as ITextureObject
+                attachment.texture as ITextureObject
             );
-            frameBufferManagerReleaseAttachmentObjectUseCase(results[idx]);
+            frameBufferManagerReleaseAttachmentObjectUseCase(attachment);
         }
     }
 

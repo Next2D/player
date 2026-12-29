@@ -168,13 +168,21 @@ export const execute = (
 
         const heightX = matrix[3] * node.h;
         const heightY = matrix[4] * node.h;
-        const dstX = rect[0];
-        const dstY = rect[1];
-        const blendWidth = rect[2] - dstX;
-        const blendHeight = rect[3] - dstY;
+
+        // 描画先より大きいものは、見える範囲だけを合成する。大きさそのままでは、テクスチャの上限を超えて
+        // 作れないことがあり、そうなるとこのフレームの描画がすべて失われる
+        // Blend only the visible part of an item larger than the destination. At its full size the texture may
+        // exceed the limit, and then everything drawn in this frame is lost
+        const isClipped = rect[2] - rect[0] > main_attachment.width || rect[3] - rect[1] > main_attachment.height;
+        const dstX = isClipped ? Math.max(0, rect[0]) : rect[0];
+        const dstY = isClipped ? Math.max(0, rect[1]) : rect[1];
+        const dstBottom = isClipped ? Math.min(main_attachment.height, rect[3]) : rect[3];
+        const blendWidth = (isClipped ? Math.min(main_attachment.width, rect[2]) : rect[2]) - dstX;
+        const blendHeight = dstBottom - dstY;
 
         if (dstX >= main_attachment.width || dstY >= main_attachment.height
             || dstX + blendWidth <= 0 || dstY + blendHeight <= 0
+            || blendWidth <= 0 || blendHeight <= 0
         ) {
             continue;
         }
@@ -265,7 +273,9 @@ export const execute = (
             command_encoder.copyTextureToTexture(
                 {
                     "texture": nodeAtlas.texture.resource,
-                    "origin": { "x": node.x, "y": node.y, "z": 0 }
+                    // アトラスの中身は上下が逆なので、縦は下端から数える
+                    // Atlas content is upside down, so count from the bottom edge
+                    "origin": { "x": node.x + dstX - rect[0], "y": node.y + rect[3] - dstBottom, "z": 0 }
                 },
                 {
                     "texture": srcAttachment.texture!.resource,
