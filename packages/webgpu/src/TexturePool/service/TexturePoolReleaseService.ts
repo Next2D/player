@@ -7,7 +7,8 @@ import type { IPooledTexture, ITexturePoolBuckets } from "../../interface/IPoole
  * @param  {ITexturePoolBuckets} buckets - テクスチャプールバケット
  * @param  {GPUTexture} texture - 返却するテクスチャ
  * @param  {number} current_frame - 現在のフレーム番号
- * @return {void}
+ * @return {boolean} プールのテクスチャなら true。プールの外で作ったものは false (呼び出し側で破棄する)
+ *                   true when the texture belongs to the pool, false otherwise (the caller destroys it)
  * @method
  * @protected
  */
@@ -16,12 +17,12 @@ export const execute = (
     texture: GPUTexture,
     current_frame: number,
     entries?: WeakMap<GPUTexture, IPooledTexture>
-): void => {
+): boolean => {
     const entry = entries?.get(texture);
     if (entry) {
         entry.inUse = false;
         entry.lastUsedFrame = current_frame;
-        return;
+        return true;
     }
     for (const bucket of buckets.values()) {
         for (let i = 0; i < bucket.length; i++) {
@@ -29,8 +30,10 @@ export const execute = (
                 bucket[i].inUse = false;
                 bucket[i].lastUsedFrame = current_frame;
                 entries?.set(texture, bucket[i]);
-                return;
+                return true;
             }
         }
     }
+
+    return false;
 };

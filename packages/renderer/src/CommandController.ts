@@ -3,8 +3,8 @@ import { execute as commandInitializeContextService } from "./Command/service/Co
 import { execute as commandResizeService } from "./Command/service/CommandResizeService";
 import { execute as commandRenderUseCase } from "./Command/usecase/CommandRenderUseCase";
 import { execute as commandRemoveCacheService } from "./Command/service/CommandRemoveCacheService";
+import { execute as commandClearCacheService } from "./Command/service/CommandClearCacheService";
 import { execute as commandCaptureUseCase } from "./Command/usecase/CommandCaptureUseCase";
-import { $cacheStore } from "@next2d/cache";
 import { $context } from "./RendererUtil";
 import { RenderFrameLimiter } from "./RenderFrameLimiter";
 import { execute as displayObjectReportErrorService } from "./DisplayObject/service/DisplayObjectReportErrorService";
@@ -157,7 +157,11 @@ export class CommandController
                     break;
 
                 case "cacheClear":
-                    $cacheStore.reset();
+                    try {
+                        commandClearCacheService();
+                    } catch (error) {
+                        this.recover(error, false);
+                    }
                     break;
 
                 case "capture":

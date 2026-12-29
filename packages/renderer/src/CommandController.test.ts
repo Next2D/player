@@ -12,7 +12,7 @@ vi.mock("./Command/service/CommandResizeService", () => ({ execute: mocks.resize
 vi.mock("./Command/service/CommandRemoveCacheService", () => ({ execute: mocks.remove }));
 vi.mock("./Command/usecase/CommandRenderUseCase", () => ({ execute: mocks.render }));
 vi.mock("./Command/usecase/CommandCaptureUseCase", () => ({ execute: mocks.capture }));
-vi.mock("@next2d/cache", () => ({ $cacheStore: { reset: mocks.clear } }));
+vi.mock("./Command/service/CommandClearCacheService", () => ({ execute: mocks.clear }));
 
 const frame = (): IMessage => ({ command: "render", buffer: new Float32Array([1, 2, 3]), length: 2, bgColor: 0, bgAlpha: 0 });
 const deferred = () => {

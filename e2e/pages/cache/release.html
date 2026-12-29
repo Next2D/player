@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Cache Release</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    import { $player } from "/packages/core/src/index.ts";
+
+    // ?type=filter フィルターを付けた図形と入れ物 / ?type=shape アトラスの広い範囲を使う図形
+    // ?type=layer フィルターを付けた入れ物の中で、図形を動かす / ?type=nested-layer それを入れ子にする
+    // ?type=two-layers 大きさの違う入れ物を 2 つ並べる
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite } = next2d.display;
+        const { BlurFilter } = next2d.filters;
+
+        const type = new URLSearchParams(location.search).get("type");
+        if (type === "layer" || type === "two-layers" || type === "nested-layer") {
+            const shape = new Shape();
+            shape.graphics.beginFill(0x3366cc).drawRect(0, 0, 50, 50).endFill();
+            const back = new Shape();
+            back.graphics.beginFill(0xcc6633).drawRect(0, 0, 200, 200).endFill();
+
+            const sprite = new Sprite();
+            sprite.addChild(back);
+            sprite.addChild(shape);
+            sprite.filters = [new BlurFilter(4, 4, 1)];
+            if (type === "nested-layer") {
+                const parent = root.addChild(new Sprite());
+                parent.addChild(sprite);
+                parent.filters = [new BlurFilter(8, 8, 1)];
+            } else {
+                root.addChild(sprite);
+            }
+
+            let other = null;
+            if (type === "two-layers") {
+                const parent = root.addChild(new Sprite());
+                parent.x = 250;
+                parent.filters = [new BlurFilter(4, 4, 1)];
+                const wide = new Shape();
+                wide.graphics.beginFill(0x33cc66).drawRect(0, 0, 150, 120).endFill();
+                parent.addChild(wide);
+                other = new Shape();
+                other.graphics.beginFill(0x3366cc).drawRect(0, 0, 30, 30).endFill();
+                parent.addChild(other);
+            }
+
+            // 入れ物の大きさは変えずに、中の図形だけを毎フレーム動かす
+            window.move = async (times) => {
+                for (let idx = 0; idx < times; ++idx) {
+                    shape.x = 10 + idx % 100;
+                    if (other) {
+                        other.x = 10 + idx % 100;
+                    }
+                    await new Promise((resolve) => { requestAnimationFrame(resolve) });
+                }
+            };
+        } else if (type === "filter") {
+            for (let idx = 0; idx < 6; ++idx) {
+                const shape = new Shape();
+                shape.graphics.beginFill(0x3366cc).drawRect(0, 0, 50, 50).endFill();
+                shape.x = 20 + idx * 75;
+                shape.y = 40;
+                shape.filters = [new BlurFilter(8 + idx, 8, 1)];
+                if (idx % 2) {
+                    const sprite = root.addChild(new Sprite());
+                    sprite.addChild(shape);
+                    sprite.filters = [new BlurFilter(4, 4 + idx, 1)];
+                } else {
+                    root.addChild(shape);
+                }
+            }
+        } else {
+            for (let idx = 0; idx < 3; ++idx) {
+                const shape = new Shape();
+                shape.graphics.beginFill(0x3366cc).drawCircle(500, 500, 400 + idx * 40).endFill();
+                shape.x = -300 + idx * 40;
+                root.addChild(shape);
+            }
+        }
+
+        window.clearCache = () => {
+            $player.cacheClear();
+            root.changed = true;
+            root.x = root.x ? 0 : 1;
+        };
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

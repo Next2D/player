@@ -356,8 +356,10 @@ export class FrameBufferManager
     flushPendingReleases(): void
     {
         for (const att of this.pendingReleases) {
-            if (att.texture) {
-                this.texturePool.release(att.texture.resource);
+            // 入れ物のレイヤーのように、プールを通さずに作ったテクスチャは破棄する
+            // Textures made outside the pool, such as container layers, are destroyed
+            if (att.texture && !this.texturePool.release(att.texture.resource)) {
+                att.texture.resource.destroy();
             }
             if (att.msaaTexture) {
                 att.msaaTexture.resource.destroy();
