@@ -34,9 +34,11 @@ export const execute = (
             );
         }
         attachment_object.texture = null;
-        stencilBufferObjectReleaseColorBufferObjectUseCase(
-            attachment_object.stencil as IStencilBufferObject
-        );
+        if (attachment_object.stencil) {
+            stencilBufferObjectReleaseColorBufferObjectUseCase(
+                attachment_object.stencil as IStencilBufferObject
+            );
+        }
         attachment_object.stencil = null;
     }
 

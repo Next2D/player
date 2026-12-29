@@ -1,7 +1,6 @@
 import type { IAttachmentObject } from "../../interface/IAttachmentObject";
 import type { IColorBufferObject } from "../../interface/IColorBufferObject";
 import type { ITextureObject } from "../../interface/ITextureObject";
-import type { IStencilBufferObject } from "../../interface/IStencilBufferObject";
 import { $gl } from "../../WebGLUtil";
 import { execute as textureManagerBind0UseCase } from "../../TextureManager/usecase/TextureManagerBind0UseCase";
 import { execute as textureManagerBindService } from "../../TextureManager/service/TextureManagerBindService";
@@ -68,7 +67,9 @@ export const execute = (attachment_object: IAttachmentObject): void =>
         textureManagerBindService(0, $gl.TEXTURE0, null);
     }
 
-    const stencil = (attachment_object.stencil as IStencilBufferObject).resource;
+    // フィルターなどの一時的な描画先は、ステンシルを使わないので付けない
+    // Temporary targets such as filters never use the stencil, so nothing is attached
+    const stencil = attachment_object.stencil ? attachment_object.stencil.resource : null;
     if ($attachedStencil !== stencil) {
         $setAttachedStencil(stencil);
         $gl.framebufferRenderbuffer(
