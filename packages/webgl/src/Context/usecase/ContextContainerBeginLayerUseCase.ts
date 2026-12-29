@@ -32,7 +32,7 @@ export const execute = (width: number, height: number): void => {
     $pushMaskState();
 
     // メインと同じサイズの一時アタッチメントを作成
-    const layerAttachment = frameBufferManagerGetAttachmentObjectUseCase(width, height, false);
+    const layerAttachment = frameBufferManagerGetAttachmentObjectUseCase(width, height, false, true);
 
     // 一時アタッチメントをmainに設定
     $context.$mainAttachmentObject = layerAttachment;

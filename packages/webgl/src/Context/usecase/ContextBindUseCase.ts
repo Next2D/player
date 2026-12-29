@@ -49,14 +49,16 @@ export const $bindPhysical = (
     // カラーバッファorステンシルバッファが、未初期化の場合はクリアする
     const object = attachment_object.msaa
         ? attachment_object.color as IColorBufferObject
-        : attachment_object.stencil as IStencilBufferObject;
+        : attachment_object.stencil as IStencilBufferObject | null;
 
     // 再利用のオブジェクトの場合は、描画情報をクリアする
     // テクスチャプールから再利用されたテクスチャ(dirty)もステイル内容を含むためクリア対象
     // clearColorは初期化時に(0,0,0,0)で固定済みのためそのまま使用
     const texture = attachment_object.texture;
-    if (object.dirty || texture && texture.dirty) {
-        object.dirty = false;
+    if (object && object.dirty || texture && texture.dirty) {
+        if (object) {
+            object.dirty = false;
+        }
         if (texture) {
             texture.dirty = false;
         }
