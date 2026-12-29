@@ -138,8 +138,8 @@ describe("DisplayObjectContainerRenderUseCase.js test", () => {
         data.push(-10, -10, 110, 110);
         // matrix (6)
         data.push(1, 0, 0, 1, 0, 0);
-        // layerScaleX, layerScaleY (2)
-        data.push(1, 1);
+        // 縮めて作った結果を引き伸ばす倍率
+        data.push(2.5);
         // colorTransform (8)
         data.push(1, 1, 1, 1, 0, 0, 0, 0);
 
@@ -147,6 +147,7 @@ describe("DisplayObjectContainerRenderUseCase.js test", () => {
         const result = execute(renderQueue, 0, null);
 
         expect($context.containerDrawCachedFilter).toHaveBeenCalledTimes(1);
+        expect(vi.mocked($context.containerDrawCachedFilter).mock.calls[0].at(-1)).toBe(2.5);
         expect(result).toBe(data.length);
     });
 

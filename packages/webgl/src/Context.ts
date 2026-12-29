@@ -106,6 +106,8 @@ import {
 import {
     $RENDER_MAX_SIZE,
     $setRenderMaxSize,
+    $setMaxTextureSize,
+    $maxTextureSize,
     $setWebGL2RenderingContext,
     $setSamples,
     $getFloat32Array9,
@@ -160,7 +162,11 @@ export class Context
             flushTextUploads();
             frameBufferManagerTransferAtlasTextureService();
         });
-        $setRenderMaxSize(gl.getParameter(gl.MAX_TEXTURE_SIZE));
+        const maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+        $setRenderMaxSize(maxTextureSize);
+        // レイヤーはステンシルやマルチサンプルのレンダーバッファも同じ大きさで持つ
+        // A layer also holds stencil and multisample renderbuffers of the same size
+        $setMaxTextureSize(Math.min(maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || maxTextureSize));
         $setSamples(samples);
         $setDevicePixelRatio(device_pixel_ratio);
 
@@ -535,6 +541,19 @@ export class Context
     }
 
     /**
+     * @description 描画先にできるテクスチャの一辺の上限 (px)
+     *              Maximum side length (px) of a texture that can be rendered to
+     *
+     * @return {number}
+     * @readonly
+     * @public
+     */
+    get maxTextureSize (): number
+    {
+        return $maxTextureSize;
+    }
+
+    /**
      * @description アトラスに確保できるノードの一辺の上限 (px)
      *              Maximum side length (px) of a node allocated in the atlas
      *
@@ -839,8 +858,7 @@ export class Context
         filter_params: Float32Array | null,
         unique_key: string,
         filter_key: string,
-        layer_scale_x: number = 1,
-        layer_scale_y: number = 1
+        scale: number = 1
     ): void {
         if ($attachmentDeferred) {
             contextSyncAttachmentUseCase(this);
@@ -850,7 +868,7 @@ export class Context
             blend_mode, matrix, color_transform,
             use_filter, filter_bounds, filter_params,
             unique_key, filter_key,
-            layer_scale_x, layer_scale_y
+            scale
         );
     }
 
@@ -884,7 +902,8 @@ export class Context
         color_transform: Float32Array,
         filter_bounds: Float32Array,
         unique_key: string,
-        filter_key: string
+        filter_key: string,
+        scale: number = 1
     ): void {
         if ($attachmentDeferred) {
             contextSyncAttachmentUseCase(this);
@@ -892,7 +911,7 @@ export class Context
 
         contextContainerDrawCachedFilterUseCase(
             blend_mode, matrix, color_transform,
-            filter_bounds, unique_key, filter_key
+            filter_bounds, unique_key, filter_key, scale
         );
     }
 

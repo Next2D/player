@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Oversized Container</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 画面よりずっと大きい (テクスチャの上限も超える) 入れ物に、フィルターやブレンドを付ける。
+    // 中身は、画面を埋める大きな図形と、画面の中に見える小さな図形
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const size   = +(params.get("size") || 20000);
+        const filter = params.get("filter");
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite } = next2d.display;
+        const { ColorMatrixFilter, GlowFilter } = next2d.filters;
+
+        const back = new Shape();
+        back.graphics
+            .beginFill(0xffff00).drawRect(0, 0, 240, 320).endFill()
+            .beginFill(0x00ffff).drawRect(240, 0, 240, 320).endFill();
+        root.addChild(back);
+
+        const rect = (color, x, y, width, height) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(color).drawRect(0, 0, width, height).endFill();
+            shape.x = x;
+            shape.y = y;
+            return shape;
+        };
+
+        // 入れ物の (右の辺, 上から半分) が、画面の (360, 160) に来る
+        const target = new Sprite();
+        const inner = target.addChild(new Sprite());
+        inner.addChild(rect(0xff80ff, 0, 0, size, size / 2));
+        inner.addChild(rect(0x80ff80, 0, size / 2, size, size / 2));
+        const mark = inner.addChild(rect(0x4060c0, size - 200, size / 2 - 40, 140, 80));
+
+        const radian = +(params.get("rotation") || 0) * Math.PI / 180;
+        target.rotation = +(params.get("rotation") || 0);
+        const y = size / 2;
+        target.x = 360 - (size * Math.cos(radian) - y * Math.sin(radian));
+        target.y = 160 - (size * Math.sin(radian) + y * Math.cos(radian));
+        target.alpha = +(params.get("alpha") || 1);
+        target.blendMode = params.get("blend") || "normal";
+        if (filter === "color") {
+            target.filters = [new ColorMatrixFilter([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0])];
+        } else if (filter === "glow") {
+            target.filters = [new GlowFilter(0xc00000, 1, 32, 32, 8, 1)];
+        }
+        if (params.has("innerblend")) {
+            inner.blendMode = "layer";
+        }
+
+        const parent = params.has("nest") ? root.addChild(new Sprite()) : root;
+        if (params.get("nest") === "layer") {
+            parent.blendMode = "layer";
+        }
+        parent.addChild(target);
+
+        const after = rect(0x28b43c, 420, 260, 40, 40);
+        root.addChild(after);
+
+        window.moveTarget = (x) => { target.x += x };
+        window.moveMark = (x) => { mark.x += x };
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

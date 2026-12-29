@@ -16,6 +16,8 @@ import { execute as displayObjectIsMaskReflectedInDisplayUseCase } from "../../D
 import { execute as displayObjectContainerGenerateClipQueueUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerGenerateClipQueueUseCase";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
 import { execute as displayObjectContainerGetLayerBoundsUseCase } from "./DisplayObjectContainerGetLayerBoundsUseCase";
+import { execute as displayObjectContainerClipLayerBoundsService } from "../service/DisplayObjectContainerClipLayerBoundsService";
+import { execute as displayObjectContainerFitLayerScaleService } from "../service/DisplayObjectContainerFitLayerScaleService";
 import { execute as displayObjectContainerGetLayerScaleUseCase } from "./DisplayObjectContainerGetLayerScaleUseCase";
 import { execute as displayObjectContainerCalcBoundsMatrixUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerCalcBoundsMatrixUseCase";
 import { execute as displayObjectContainerRenderRecordIsSameAssignedService } from "../service/DisplayObjectContainerRenderRecordIsSameAssignedService";
@@ -543,18 +545,33 @@ export const execute = <P extends DisplayObjectContainer>(
                     display_object_container.$layerScaleY = layerScaleY;
                 }
 
-                const layerWidth  = Math.ceil(Math.abs(layerBounds[2] - layerBounds[0]) * layerScaleX);
-                const layerHeight = Math.ceil(Math.abs(layerBounds[3] - layerBounds[1]) * layerScaleY);
+                const fullWidth  = Math.abs(layerBounds[2] - layerBounds[0]) * layerScaleX;
+                const fullHeight = Math.abs(layerBounds[3] - layerBounds[1]) * layerScaleY;
 
-                if (filterCache && !updated) {
+                // テクスチャの上限を超える大きさは、縮めて描いてフィルターをかけ、重ねるときに引き伸ばす。
+                // 使い回すときは、結果を作ったときの縮小率を使う
+                // Beyond the texture limit, draw and filter at a reduced size and stretch the result when compositing.
+                // A reused result keeps the ratio it was made with
+                const useCache = filterCache && !updated;
+                if (!useCache) {
+                    display_object_container.$layerRatio = displayObjectContainerFitLayerScaleService(
+                        fullWidth, fullHeight, bounds, tMatrix, stage.$maxTextureSize
+                    );
+                }
+                const ratio = display_object_container.$layerRatio;
+                const layerWidth  = Math.ceil(fullWidth  * ratio);
+                const layerHeight = Math.ceil(fullHeight * ratio);
+
+                if (useCache) {
 
                     // キャッシュがあって、変更がなければキャッシュを使用
-                    renderQueue.push27(1,
+                    renderQueue.push26(1,
                         layerWidth, layerHeight,
                         1, 1, display_object_container.instanceId, filterKey,
                         bounds[0], bounds[1], bounds[2], bounds[3],
-                        tMatrix[0], tMatrix[1], tMatrix[2], tMatrix[3], layerBounds[0], layerBounds[1],
-                        layerScaleX, layerScaleY,
+                        tMatrix[0] * ratio, tMatrix[1] * ratio, tMatrix[2] * ratio, tMatrix[3] * ratio,
+                        layerBounds[0], layerBounds[1],
+                        1 / ratio,
                         tColorTransform[0], tColorTransform[1], tColorTransform[2], tColorTransform[3],
                         tColorTransform[4], tColorTransform[5], tColorTransform[6], tColorTransform[7]
                     );
@@ -578,28 +595,30 @@ export const execute = <P extends DisplayObjectContainer>(
                 // 不要。push してしまうと、Worker が同フレームで作成した新キャッシュを
                 // 次フレーム冒頭で wipe してしまい、その次の HIT で無描画になる。
 
-                renderQueue.push28(
+                renderQueue.push27(
                     1,
                     layerWidth, layerHeight,
                     1, 0, display_object_container.instanceId, filterKey,
                     bounds[0], bounds[1], bounds[2], bounds[3],
-                    tMatrix[0], tMatrix[1], tMatrix[2], tMatrix[3], layerBounds[0], layerBounds[1],
-                    layerScaleX, layerScaleY,
+                    tMatrix[0] * ratio, tMatrix[1] * ratio, tMatrix[2] * ratio, tMatrix[3] * ratio,
+                    layerBounds[0], layerBounds[1],
+                    1 / ratio,
                     tColorTransform[0], tColorTransform[1], tColorTransform[2], tColorTransform[3],
                     tColorTransform[4], tColorTransform[5], tColorTransform[6], tColorTransform[7],
                     paramsLength
                 );
                 $pushFilterBuffers(filters, display_object_container);
 
-                // 子に渡すtMatrixは layerScale 倍で scale して、layer 内の
-                // 拡張座標系で描画させる。layer自体は compose時に 1/layerScaleで
-                // 縮小合成され最終的に元サイズで表示される。
-                const fa0 = tMatrix[0] * layerScaleX;
-                const fa1 = tMatrix[1] * layerScaleX;
-                const fa2 = tMatrix[2] * layerScaleY;
-                const fa3 = tMatrix[3] * layerScaleY;
-                const faTx = (tMatrix[4] - layerBounds[0]) * layerScaleX;
-                const faTy = (tMatrix[5] - layerBounds[1]) * layerScaleY;
+                // 子は、レイヤーの解像度 (layerScale と縮小率) に合わせた座標で描く
+                // Children are drawn in the coordinates of the layer resolution (layerScale and the ratio)
+                const childScaleX = layerScaleX * ratio;
+                const childScaleY = layerScaleY * ratio;
+                const fa0 = tMatrix[0] * childScaleX;
+                const fa1 = tMatrix[1] * childScaleX;
+                const fa2 = tMatrix[2] * childScaleY;
+                const fa3 = tMatrix[3] * childScaleY;
+                const faTx = (tMatrix[4] - layerBounds[0]) * childScaleX;
+                const faTy = (tMatrix[5] - layerBounds[1]) * childScaleY;
 
                 if (tMatrix !== matrix) {
                     Matrix.release(tMatrix);
@@ -632,6 +651,11 @@ export const execute = <P extends DisplayObjectContainer>(
                         matrix, true
                     );
 
+                    // 描画先より大きいときは、見える範囲だけのレイヤーにする
+                    // When larger than the destination, make a layer of the visible part only
+                    const isClipped = displayObjectContainerClipLayerBoundsService(
+                        layerBounds, renderer_width, renderer_height
+                    );
                     if ($isEmptyLayer(layerBounds)) {
                         renderQueue.offset = startOffset;
                         renderQueue.push1(0);
@@ -670,7 +694,8 @@ export const execute = <P extends DisplayObjectContainer>(
                         Matrix.release(tMatrix);
                     }
                     tMatrix = $getFloat32Array6(a0, a1, a2, a3, adjustedTx1, adjustedTy1);
-                    renderer_width = renderer_height = $LAYER_VIEW_SIZE;
+                    renderer_width  = isClipped ? Math.ceil(layerBounds[2] - layerXMin) : $LAYER_VIEW_SIZE;
+                    renderer_height = isClipped ? Math.ceil(layerBounds[3] - layerYMin) : $LAYER_VIEW_SIZE;
                     $poolBoundsArray(layerBounds);
 
                     if (tColorTransform !== color_transform) {
@@ -690,6 +715,11 @@ export const execute = <P extends DisplayObjectContainer>(
                     matrix, true
                 );
 
+                // 描画先より大きいときは、見える範囲だけのレイヤーにする
+                // When larger than the destination, make a layer of the visible part only
+                const isClipped = displayObjectContainerClipLayerBoundsService(
+                    layerBounds, renderer_width, renderer_height
+                );
                 if ($isEmptyLayer(layerBounds)) {
                     renderQueue.offset = startOffset;
                     renderQueue.push1(0);
@@ -727,7 +757,8 @@ export const execute = <P extends DisplayObjectContainer>(
                     Matrix.release(tMatrix);
                 }
                 tMatrix = $getFloat32Array6(b0, b1, b2, b3, adjustedTx2, adjustedTy2);
-                renderer_width = renderer_height = $LAYER_VIEW_SIZE;
+                renderer_width  = isClipped ? Math.ceil(layerBounds[2] - layerXMin2) : $LAYER_VIEW_SIZE;
+                renderer_height = isClipped ? Math.ceil(layerBounds[3] - layerYMin2) : $LAYER_VIEW_SIZE;
                 $poolBoundsArray(layerBounds);
 
                 if (tColorTransform !== color_transform) {

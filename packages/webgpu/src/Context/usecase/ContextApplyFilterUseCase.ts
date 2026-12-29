@@ -21,6 +21,7 @@ import { execute as filterApplyConvolutionFilterUseCase } from "../../Filter/Con
 import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/GradientBevelFilter/FilterApplyGradientBevelFilterUseCase";
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/FilterApplyGradientGlowFilterUseCase";
 import { execute as filterApplyDisplacementMapFilterUseCase } from "../../Filter/DisplacementMapFilter/FilterApplyDisplacementMapFilterUseCase";
+import { execute as filterStretchToViewUseCase } from "../../Filter/usecase/FilterStretchToViewUseCase";
 import { execute as blendApplyComplexBlendUseCase } from "../../Blend/usecase/BlendApplyComplexBlendUseCase";
 import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
 import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
@@ -627,72 +628,6 @@ export const isSameFilterSource = (
 };
 
 /**
- * @description 縮めてかけたフィルターの結果のうち、描画先に見える範囲だけを、表示の大きさに引き伸ばして返します。
- *              表示の大きさのテクスチャは上限を超えるので、全体は作りません。見える範囲が無ければ null です。
- *              Stretches the part of a reduced filter result that is visible in the destination to the displayed size.
- *              The whole is never made, as a texture of that size exceeds the limit. Returns null when nothing is visible.
- *
- * @param {ILocalFilterConfig} config フィルター設定 / Filter configuration
- * @param {IAttachmentObject} attachment フィルターの結果 / Filter result
- * @param {number} scale 引き伸ばす倍率 / Stretch scale
- * @param {number} x 描画先での左端 / Left edge in the destination
- * @param {number} y 描画先での上端 / Top edge in the destination
- * @return {object | null}
- */
-const $stretchToView = (
-    config: ILocalFilterConfig,
-    attachment: IAttachmentObject,
-    scale: number,
-    x: number,
-    y: number
-): { "attachment": IAttachmentObject, "x": number, "y": number } | null => {
-    const mainAttachment = config.mainAttachment || config.frameBufferManager.getAttachment("main");
-    const pipeline = config.pipelineManager.getPipeline("texture_scale");
-    const bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_scale");
-    if (!mainAttachment || !pipeline || !bindGroupLayout || !attachment.texture) {
-        return null;
-    }
-
-    const xMin = Math.max(0, Math.floor(x));
-    const yMin = Math.max(0, Math.floor(y));
-    const width  = Math.min(mainAttachment.width,  Math.ceil(x + attachment.width  * scale)) - xMin;
-    const height = Math.min(mainAttachment.height, Math.ceil(y + attachment.height * scale)) - yMin;
-    if (!(width > 0 && height > 0)) {
-        return null;
-    }
-
-    const view = config.frameBufferManager.createTemporaryAttachment(width, height);
-
-    // matrix (6) + srcSize (2) + dstSize (2) + padding (2)
-    $uniform12.fill(0);
-    $uniform12[0] = $uniform12[3] = scale;
-    $uniform12[4] = x - xMin;
-    $uniform12[5] = y - yMin;
-    $uniform12[6] = attachment.width;
-    $uniform12[7] = attachment.height;
-    $uniform12[8] = width;
-    $uniform12[9] = height;
-
-    $entries3[0].resource = config.bufferManager.allocateUniformBinding($uniform12);
-    $entries3[1].resource = config.textureManager.createSampler("filter_scale_sampler", true);
-    $entries3[2].resource = attachment.texture.view;
-    const bindGroup = config.device.createBindGroup({
-        "layout": bindGroupLayout,
-        "entries": $entries3
-    });
-
-    const passEncoder = config.commandEncoder.beginRenderPass(
-        config.frameBufferManager.createRenderPassDescriptor(view.texture!.view, 0, 0, 0, 0, "clear")
-    );
-    passEncoder.setPipeline(pipeline);
-    passEncoder.setBindGroup(0, bindGroup);
-    passEncoder.draw(6, 1, 0, 0);
-    passEncoder.end();
-
-    return { "attachment": view, "x": xMin, "y": yMin };
-};
-
-/**
  * @description フィルター結果に色変換をかけて、描画先に合成する。渡された結果は解放しない
  *              Applies the color transform to a filter result and composites it. The result is not released
  * @param {IAttachmentObject} filter_attachment フィルター結果 / Filter result
@@ -733,7 +668,10 @@ export const drawFilterResult = (
     // A result made at a reduced size is stretched back, only where visible, before compositing
     const view = scale === 1
         ? { "attachment": filter_attachment, x, y }
-        : $stretchToView(config, filter_attachment, scale, x, y);
+        : filterStretchToViewUseCase(
+            config, config.mainAttachment || config.frameBufferManager.getAttachment("main"),
+            filter_attachment, scale, x, y
+        );
     if (!view) {
         return;
     }

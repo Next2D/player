@@ -107,6 +107,9 @@ $rendererWorker.addEventListener("message", (event: MessageEvent): void =>
 {
     if (event.data.message === "renderFlowControl") {
         $limitRenderQueue = Boolean(event.data.enabled);
+        if (event.data.maxTextureSize > 0) {
+            stage.$maxTextureSize = event.data.maxTextureSize;
+        }
         if ($resolveRendererReady) {
             $resolveRendererReady();
         }

@@ -18,10 +18,8 @@ import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/G
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/usecase/FilterApplyGradientGlowFilterUseCase";
 import { $offset } from "../../Filter";
 import { $cacheStore } from "@next2d/cache";
-import {
-    $context,
-    $devicePixelRatio
-} from "../../WebGLUtil";
+import { execute as contextContainerDrawFilterResultUseCase } from "./ContextContainerDrawFilterResultUseCase";
+import { $context } from "../../WebGLUtil";
 
 /**
  * @description ColorMatrixFilter用の再利用可能なバッファ
@@ -44,6 +42,7 @@ const $colorMatrixBuffer: Float32Array = new Float32Array(20);
  * @param  {Float32Array | null} filter_params
  * @param  {string} unique_key
  * @param  {string} filter_key
+ * @param  {number} [scale=1] - 縮めて描いたレイヤーのフィルター結果を引き伸ばす倍率 / Stretch for the filter result of a reduced layer
  * @return {void}
  * @method
  * @public
@@ -57,10 +56,7 @@ export const execute = (
     filter_params: Float32Array | null,
     unique_key: string,
     filter_key: string,
-    // layer_scale は display 側で layer サイズに反映済み。
-    // compose時は layer 全体を等倍でmainに貼るので直接は参照しない。
-    _layer_scale_x: number = 1,
-    _layer_scale_y: number = 1
+    scale: number = 1
 ): void => {
 
     // 一時アタッチメントへの描画をフラッシュ
@@ -251,18 +247,8 @@ export const execute = (
 
         // フィルター結果をメインに描画
         if (textureObject) {
-            const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
-            const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
-            const devicePixelRatio = $devicePixelRatio;
-            const boundsXMin = filter_bounds[0] * (scaleX / devicePixelRatio);
-            const boundsYMin = filter_bounds[1] * (scaleY / devicePixelRatio);
-
-            $context.reset();
-            $context.globalCompositeOperation = blend_mode;
-            blendDrawFilterToMainUseCase(
-                textureObject, color_transform as Float32Array,
-                boundsXMin + matrix[4],
-                boundsYMin + matrix[5]
+            contextContainerDrawFilterResultUseCase(
+                textureObject, blend_mode, matrix, color_transform as Float32Array, filter_bounds, scale
             );
         }
 

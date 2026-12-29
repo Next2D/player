@@ -97,6 +97,16 @@ export class DisplayObjectContainer extends InteractiveObject
     public $layerScaleY: number;
 
     /**
+     * @description filterレイヤーをテクスチャの上限に収めるためにかけた縮小率。上限に収まるときは 1。
+     *              The ratio applied to fit the filter layer within the texture limit, or 1 when it fits.
+     *
+     * @type {number}
+     * @default 1
+     * @public
+     */
+    public $layerRatio: number;
+
+    /**
      * @description コンテナの機能を所持しているかを返却
      *              Returns whether the display object has container functionality.
      *
@@ -248,6 +258,7 @@ export class DisplayObjectContainer extends InteractiveObject
         this.$container  = null;
         this.$layerScaleX = -1;
         this.$layerScaleY = -1;
+        this.$layerRatio  = 1;
 
         this.$renderRecord        = null;
         this.$renderRecordLength  = 0;
