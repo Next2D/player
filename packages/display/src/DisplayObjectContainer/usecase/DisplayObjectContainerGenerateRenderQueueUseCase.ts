@@ -113,7 +113,7 @@ export const execute = <P extends DisplayObjectContainer>(
     // 中身が変わらず、入力も前と同じで、中のキャッシュも残っていれば、覚えた描画データを中身ごと写す
     // If nothing inside changed, the inputs are the same and the caches inside remain,
     // copy the stored render record of the whole subtree
-    if (display_object_container.changed) {
+    if (display_object_container.$changed) {
         // 変わった入れ物の記録は古い。ここで捨てないと、captureToCanvas のように単独で描いて
         // changed が下りたあと、次の描画で古い記録を写してしまう
         // The record of a changed container is out of date. Unless it is dropped here, generating the
@@ -497,9 +497,13 @@ export const execute = <P extends DisplayObjectContainer>(
             const useFilfer = paramsLength > 0;
             if (useFilfer) {
 
-                // 子の変更があった場合は親のフラグが立っているので更新
+                // 中身が変わったときだけ作り直す。位置・透明度・ブレンドは、結果を重ねるときにかかる。
+                // マスクは別の入れ物に置かれていることがあり、その変更はこの入れ物に伝わらない
+                // Redraw only when the picture inside changed. The position, alpha and blend mode apply when the result
+                // is composited. A mask may live in another container, whose changes do not reach this one
                 if (!updated) {
-                    updated = display_object_container.changed;
+                    updated = display_object_container.$contentChanged
+                        || Boolean(display_object_container.mask && display_object_container.mask.$changed);
                 }
 
                 const layerBounds = displayObjectContainerGetLayerBoundsUseCase(
@@ -601,6 +605,7 @@ export const execute = <P extends DisplayObjectContainer>(
                     Matrix.release(tMatrix);
                 }
                 tMatrix = $getFloat32Array6(fa0, fa1, fa2, fa3, faTx, faTy);
+                display_object_container.$contentChanged = false;
                 renderer_width = renderer_height = $LAYER_VIEW_SIZE;
 
                 if (tColorTransform !== color_transform) {
@@ -781,7 +786,7 @@ export const execute = <P extends DisplayObjectContainer>(
             }
         }
 
-        maskDisplayObject.changed = false;
+        maskDisplayObject.$changed = false;
     } else {
         renderQueue.push1(0);
     }
@@ -820,7 +825,7 @@ export const execute = <P extends DisplayObjectContainer>(
         // マスクオブジェクトは描画しない（hidden=0）
         if (child.isMask) {
             renderQueue.push1(0);
-            child.changed = false;
+            child.$changed = false;
             continue;
         }
 
@@ -838,7 +843,7 @@ export const execute = <P extends DisplayObjectContainer>(
 
         if (child.clipDepth && !childClipDepth) {
             renderQueue.push1(0);
-            child.changed = false;
+            child.$changed = false;
             continue;
         }
 
@@ -857,7 +862,7 @@ export const execute = <P extends DisplayObjectContainer>(
             renderQueue.push1(+canRenderMask);
 
             if (!bounds) {
-                child.changed = false;
+                child.$changed = false;
                 continue;
             }
 
@@ -882,7 +887,7 @@ export const execute = <P extends DisplayObjectContainer>(
                     break;
             }
 
-            child.changed = false;
+            child.$changed = false;
             continue;
         }
 
@@ -892,7 +897,7 @@ export const execute = <P extends DisplayObjectContainer>(
             && (child.isContainerEnabled || child.isShape || child.isText || child.isVideo || child.isShapeBatch)
         ) {
             renderQueue.push1(0);
-            child.changed = false;
+            child.$changed = false;
             continue;
         }
 
@@ -903,7 +908,7 @@ export const execute = <P extends DisplayObjectContainer>(
         switch (true) {
 
             case child.isContainerEnabled: // 0x00
-                if (child.changed) {
+                if (child.$changed) {
                     // 変わった入れ物は覚えない。祖先も変わっているので、使い回すための記録も要らない。
                     // 次に作るときは、すぐに覚えられるか調べ直す
                     // A changed container is not stored, and its ancestors changed too, so no bookkeeping is needed.
@@ -1018,7 +1023,7 @@ export const execute = <P extends DisplayObjectContainer>(
 
         }
 
-        child.changed = false;
+        child.$changed = false;
     }
 
     if (tColorTransform !== color_transform) {

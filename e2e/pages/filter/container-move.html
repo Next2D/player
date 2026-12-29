@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Moving Filtered Containers</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // フィルター付きの入れ物を動かす。中身が変わらなければ前の結果を使い回せるが、変わったら作り直す。
+    // &redraw を付けると、見えない所で中身を動かして毎フレーム作り直させる。どちらも同じ絵になること
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const change = params.get("change");
+        const redraw = params.has("redraw");
+        const count  = +(params.get("count") || 6);
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#e8d8c0" });
+        const { Shape, Sprite } = next2d.display;
+        const { TextField } = next2d.text;
+        const { GlowFilter, DropShadowFilter } = next2d.filters;
+        const { ColorTransform } = next2d.geom;
+
+        const createRect = (color, x, y, width, height) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(color).drawRect(0, 0, width, height).endFill();
+            shape.x = x;
+            shape.y = y;
+            return shape;
+        };
+
+        const boxes = [];
+        const hidden = [];
+        for (let idx = 0; idx < count; ++idx) {
+            const box = root.addChild(new Sprite());
+            // 条件を揃えるため、どちらにも置く。動かすのは redraw のときだけ
+            const cover = box.addChild(createRect(0xff0000, 10, 10, 10, 10));
+            if (redraw) {
+                hidden.push(cover);
+            }
+            const back  = box.addChild(createRect(0x3060a0 + idx * 0x201000, 0, 0, 70, 50));
+            const inner = box.addChild(new Sprite());
+            const deep  = inner.addChild(createRect(0xffe040, 10, 10, 20, 20));
+            const text  = box.addChild(new TextField());
+            text.text = `box ${idx}`;
+            text.x = 30;
+            text.y = 25;
+            text.width = 40;
+            text.height = 20;
+            box.filters = [idx % 2
+                ? new GlowFilter(0xff0000, 1, 6, 6)
+                : new DropShadowFilter(4, 45, 0, 1, 4, 4)];
+            const mask = createRect(0, 5, 5, 45, 35);
+            if (change === "mask") {
+                box.mask = mask;
+            }
+            boxes.push({ box, back, inner, deep, text, mask });
+        }
+
+        const place = (frame) => {
+            for (let idx = 0; idx < count; ++idx) {
+                const { box } = boxes[idx];
+                box.x = 20 + idx % 3 * 145 + frame * 0.75;
+                box.y = 30 + (idx / 3 | 0) % 2 * 130 + frame * 0.5;
+            }
+            for (const shape of hidden) {
+                shape.x = 10 + (29 - frame % 30) % 5;
+            }
+        };
+
+        // 動かすのと同じフレームで、中身や見た目を変える
+        const changes = {
+            "color": ({ back }) => { back.graphics.clear().beginFill(0x20a060).drawRect(0, 0, 70, 50).endFill() },
+            "deep": ({ deep }) => { deep.x = 35 },
+            "text": ({ text }) => { text.text = "changed" },
+            "add": ({ box }) => { box.addChild(createRect(0x800080, 40, 5, 20, 15)) },
+            "remove": ({ inner }) => { inner.remove() },
+            "order": ({ box, back }) => { box.setChildIndex(back, box.numChildren - 1) },
+            "visible": ({ inner }) => { inner.visible = false },
+            "filter": ({ box }) => { box.filters = [new GlowFilter(0x00ff00, 1, 12, 12)] },
+            "filter-value": ({ box }) => { box.filters[0].blurX = 14 },
+            "scale": ({ box }) => { box.scaleX = 1.1 },
+            "rotation": ({ box }) => { box.rotation = 8 },
+            "alpha": ({ box }) => { box.alpha = 0.5 },
+            "blend": ({ box }) => { box.blendMode = "multiply" },
+            "transform": ({ box }) => { box.colorTransform = new ColorTransform(0.5, 1, 0.8, 1, 40, 0, 0, 0) },
+            "mask": ({ mask }) => { mask.x = 20 }
+        };
+
+        const next = () => new Promise((resolve) => { requestAnimationFrame(resolve) });
+        for (let frame = 0; frame < 30; ++frame) {
+            place(frame);
+            if (frame === 20 && changes[change]) {
+                boxes.forEach(changes[change]);
+            }
+            await next();
+        }
+        window.move = async (length) => {
+            for (let frame = 0; frame < length; ++frame) {
+                place(frame);
+                await next();
+            }
+        };
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>
