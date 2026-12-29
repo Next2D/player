@@ -6,6 +6,9 @@ import {
     $appendInstances
 } from "@next2d/render-queue";
 import { $currentBlendMode } from "./Blend";
+import { execute as blendFlushBatchService } from "./Blend/service/BlendFlushBatchService";
+import { execute as blendDrawComplexQueueUseCase } from "./Blend/usecase/BlendDrawComplexQueueUseCase";
+import { $complexBlendQueue } from "./Blend/ComplexBlendQueue";
 import { execute as blendSwitchInstanceBatchService } from "./Blend/service/BlendSwitchInstanceBatchService";
 import { execute as variantsBlendInstanceShaderService } from "./Shader/Variants/Blend/service/VariantsBlendInstanceShaderService";
 import {
@@ -655,6 +658,7 @@ export class Context
         }
         flushTextUploads();
         blnedDrawArraysInstancedUseCase();
+        blendDrawComplexQueueUseCase();
     }
 
     /**
@@ -665,6 +669,11 @@ export class Context
      */
     beginInstanceRecord (): void
     {
+        // 前にためたブレンドと重なって途中で描き出すと、写し取れなくなるので、先に済ませる
+        // Drawing queued blends in the middle would spoil the recording, so finish them first
+        if ($complexBlendQueue.length) {
+            blendFlushBatchService();
+        }
         $beginInstanceRecording();
     }
 
@@ -700,6 +709,11 @@ export class Context
             return false;
         }
         if (record.count) {
+            // 写したデータの位置は調べないので、たまっているブレンドを先に描いて順番を守る
+            // The recorded positions are not checked, so draw queued blends first to keep the order
+            if ($complexBlendQueue.length) {
+                blendFlushBatchService();
+            }
             blendSwitchInstanceBatchService(record.blendMode as IBlendMode, record.atlasIndex);
             $appendInstances(record.data);
             variantsBlendInstanceShaderService().count += record.count;

@@ -19,7 +19,7 @@ const open = async (page: Page, query: string): Promise<string> =>
     return previous;
 };
 
-/** 20 フレームのあいだに、Worker が WebGPU の描画パスを開いた回数 */
+/** 20 フレームのあいだに、Worker が描画先を切り替えた回数 (WebGPU は描画パス、WebGL は bindFramebuffer) */
 const countPasses = async (page: Page): Promise<number> =>
 {
     const workers = page.workers();
@@ -30,6 +30,14 @@ const countPasses = async (page: Page): Promise<number> =>
         if (prototype) {
             const original = prototype.beginRenderPass;
             prototype.beginRenderPass = function (...args: unknown[]): unknown {
+                ++scope.passes;
+                return original.apply(this, args);
+            };
+        }
+        const gl = scope.WebGL2RenderingContext?.prototype;
+        if (gl) {
+            const original = gl.bindFramebuffer;
+            gl.bindFramebuffer = function (...args: unknown[]): unknown {
                 ++scope.passes;
                 return original.apply(this, args);
             };
@@ -51,8 +59,7 @@ for (const scene of ["sparse", "dense", "modes", "mixed", "layer", "mask", "reco
     });
 }
 
-test("重ならないブレンドは、まとめて描く", async ({ page }, testInfo) => {
-    test.skip(testInfo.project.name !== "webgpu", "描画パスは WebGPU だけにある");
+test("重ならないブレンドは、まとめて描く", async ({ page }) => {
     await open(page, "scene=sparse&split");
     const split = await countPasses(page);
     await open(page, "scene=sparse");

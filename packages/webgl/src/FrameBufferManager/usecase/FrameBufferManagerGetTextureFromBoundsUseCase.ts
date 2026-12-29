@@ -1,13 +1,7 @@
 import type { ITextureObject } from "../../interface/ITextureObject";
 import type { IAttachmentObject } from "../../interface/IAttachmentObject";
-import { execute as variantsBlendTextureShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendTextureShaderService";
-import { execute as shaderManagerSetTextureUniformService } from "../../Shader/ShaderManager/service/ShaderManagerSetTextureUniformService";
-import { execute as frameBufferManagerGetAttachmentObjectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetAttachmentObjectUseCase";
-import { execute as shaderManagerDrawTextureUseCase } from "../../Shader/ShaderManager/usecase/ShaderManagerDrawTextureUseCase";
-import { execute as frameBufferManagerReleaseAttachmentObjectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerReleaseAttachmentObjectUseCase";
-import { execute as textureManagerBind0UseCase } from "../../TextureManager/usecase/TextureManagerBind0UseCase";
 import { execute as textureManagerGetMainTextureFromBoundsUseCase } from "../../TextureManager/usecase/TextureManagerGetMainTextureFromBoundsUseCase";
-import { execute as blendResetService } from "../../Blend/service/BlendResetService";
+import { execute as frameBufferManagerCopyTextureRegionUseCase } from "./FrameBufferManagerCopyTextureRegionUseCase";
 import { $context } from "../../WebGLUtil";
 
 /**
@@ -33,25 +27,9 @@ export const execute = (
 
     const mainTextureObject = textureManagerGetMainTextureFromBoundsUseCase(x, y, width, height);
 
-    const attachmentObject = frameBufferManagerGetAttachmentObjectUseCase(width, height, false);
-    $context.bind(attachmentObject);
-
-    $context.save();
-    $context.setTransform(1, 0, 0, 1, -x, -y);
-
-    const shaderManager = variantsBlendTextureShaderService();
-    shaderManagerSetTextureUniformService(
-        shaderManager, mainTextureObject.width, mainTextureObject.height
+    const textureObject = frameBufferManagerCopyTextureRegionUseCase(
+        mainTextureObject, x, y, width, height
     );
-
-    blendResetService();
-    textureManagerBind0UseCase(mainTextureObject);
-    shaderManagerDrawTextureUseCase(shaderManager);
-
-    const textureObject = attachmentObject.texture as ITextureObject;
-
-    $context.restore();
-    frameBufferManagerReleaseAttachmentObjectUseCase(attachmentObject, false);
 
     if (currentAttachmentObject) {
         $context.bind(currentAttachmentObject);

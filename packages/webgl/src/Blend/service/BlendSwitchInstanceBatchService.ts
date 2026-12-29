@@ -1,5 +1,5 @@
 import type { IBlendMode } from "../../interface/IBlendMode";
-import { $context } from "../../WebGLUtil";
+import { execute as blendFlushBatchService } from "./BlendFlushBatchService";
 import {
     $currentBlendMode,
     $setCurrentBlendMode
@@ -9,10 +9,6 @@ import {
     $setCurrentAtlasIndex,
     $setActiveAtlasIndex
 } from "../../AtlasManager";
-import {
-    $canRestartInstanceRecording,
-    $beginInstanceRecording
-} from "@next2d/render-queue";
 
 /**
  * @description インスタンスを追加する前に、ブレンドモードとアトラスのページを切り替えます。
@@ -31,20 +27,8 @@ import {
 export const execute = (blend_mode: IBlendMode, atlas_index: number): void =>
 {
     if ($currentBlendMode !== blend_mode) {
-
-        const canRestart = $canRestartInstanceRecording();
-
-        const currentOperation = $context.globalCompositeOperation;
-        $context.globalCompositeOperation = $currentBlendMode;
-        $context.drawArraysInstanced();
-
-        // ブレンドモードをセット
-        $context.globalCompositeOperation = currentOperation;
+        blendFlushBatchService();
         $setCurrentBlendMode(blend_mode);
-
-        if (canRestart) {
-            $beginInstanceRecording();
-        }
     }
 
     // indexをセット(他経路のアタッチメント参照用に維持)

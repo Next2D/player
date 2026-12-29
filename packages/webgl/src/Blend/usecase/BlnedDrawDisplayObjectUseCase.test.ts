@@ -1,11 +1,10 @@
 import { execute } from "./BlnedDrawDisplayObjectUseCase";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import type { Node } from "@next2d/texture-packer";
-import type { IAttachmentObject } from "../../interface/IAttachmentObject";
 import * as BlendModule from "../../Blend";
 import * as AtlasManagerModule from "../../AtlasManager";
 import { renderQueue } from "@next2d/render-queue";
-import { execute as setColorUniform } from "../../Shader/ShaderManager/service/ShaderManagerSetBlendWithColorTransformUniformService";
+import { $complexBlendQueue, $clearComplexBlendQueue } from "../ComplexBlendQueue";
 
 vi.mock("../../Blend", async (importOriginal) => {
     const mod = await importOriginal<typeof import("../../Blend")>();
@@ -29,46 +28,6 @@ vi.mock("../../AtlasManager", async (importOriginal) => {
 vi.mock("../../Shader/Variants/Blend/service/VariantsBlendInstanceShaderService", () => ({
     execute: vi.fn(() => ({ count: 0 }))
 }));
-vi.mock("../../Shader/Variants/Blend/service/VariantsBlendDrawShaderService", () => ({
-    execute: vi.fn(() => ({}))
-}));
-vi.mock("../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromNodeUseCase", () => ({
-    execute: vi.fn(() => ({ width: 100, height: 100 }))
-}));
-vi.mock("../../TextureManager/usecase/TextureManagerReleaseTextureObjectUseCase", () => ({
-    execute: vi.fn()
-}));
-vi.mock("../../TextureManager/usecase/TextureManagerBind0UseCase", () => ({
-    execute: vi.fn()
-}));
-vi.mock("../../TextureManager/usecase/TextureManagerBind01UseCase", () => ({
-    execute: vi.fn()
-}));
-vi.mock("../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromBoundsUseCase", () => ({
-    execute: vi.fn(() => ({ width: 100, height: 100 }))
-}));
-vi.mock("../../FrameBufferManager/usecase/FrameBufferManagerReleaseAttachmentObjectUseCase", () => ({
-    execute: vi.fn()
-}));
-vi.mock("../../FrameBufferManager/usecase/FrameBufferManagerGetAttachmentObjectUseCase", () => ({
-    execute: vi.fn(() => ({ texture: { width: 100, height: 100 } }))
-}));
-vi.mock("../../Shader/ShaderManager/usecase/ShaderManagerDrawTextureUseCase", () => ({
-    execute: vi.fn()
-}));
-vi.mock("../../FrameBufferManager/usecase/FrameBufferManagerTransferTextureFromRectUseCase", () => ({
-    execute: vi.fn()
-}));
-vi.mock("../../Shader/ShaderManager/service/ShaderManagerSetBlendWithColorTransformUniformService", () => ({
-    execute: vi.fn()
-}));
-vi.mock("../../Shader/Variants/Blend/service/VariantsBlendMatrixTextureShaderService", () => ({
-    execute: vi.fn(() => ({}))
-}));
-vi.mock("../../Shader/ShaderManager/service/ShaderManagerSetMatrixTextureUniformService", () => ({
-    execute: vi.fn()
-}));
-
 vi.mock("../../WebGLUtil.ts", async (importOriginal) => {
     const mod = await importOriginal<typeof import("../../WebGLUtil.ts")>();
     return {
@@ -130,6 +89,7 @@ describe("BlnedDrawDisplayObjectUseCase method test", () => {
         (BlendModule as any).$currentBlendMode = "normal";
         (AtlasManagerModule as any).$currentAtlasIndex = 0;
 
+        $clearComplexBlendQueue();
         renderQueue.length = 0;
         renderQueue.pushDisplayObjectBuffer = vi.fn();
     });
@@ -216,14 +176,66 @@ describe("BlnedDrawDisplayObjectUseCase method test", () => {
         expect(renderQueue.pushDisplayObjectBuffer).toHaveBeenCalled();
     });
 
-    it("should handle multiply blend mode with complex processing", () => {
+    it("queues a backdrop-reading blend instead of drawing it immediately", () => {
         $context.globalCompositeOperation = "multiply";
-        const currentAttachment = {} as IAttachmentObject;
-        $context.currentAttachmentObject = currentAttachment;
+        $context.$matrix = new Float32Array([1, 0, 0, 0, 1, 0, 20, 30, 1]);
 
+        execute(mockNode, 20, 30, 120, 130, mockColorTransform);
+
+        expect($context.drawArraysInstanced).not.toHaveBeenCalled();
+        expect(renderQueue.pushDisplayObjectBuffer).not.toHaveBeenCalled();
+        expect($complexBlendQueue.length).toBe(1);
+        expect($complexBlendQueue[0]).toMatchObject({
+            "blendMode": "multiply", "x": 20, "y": 30, "width": 100, "height": 100
+        });
+        expect([...$complexBlendQueue[0].rect]).toEqual([19, 29, 121, 131]);
+    });
+
+    it("does not follow later changes of the matrix", () => {
+        $context.globalCompositeOperation = "multiply";
+        execute(mockNode, 0, 0, 100, 100, mockColorTransform);
+        $context.$matrix[0] = 9;
+        expect($complexBlendQueue[0].matrix[0]).toBe(1);
+    });
+
+    it("keeps queueing while the blends do not overlap, and flushes once they do", () => {
+        $context.globalCompositeOperation = "multiply";
+        execute(mockNode, 0, 0, 100, 100, mockColorTransform);
+        $context.$matrix = new Float32Array([1, 0, 0, 0, 1, 0, 200, 0, 1]);
+        execute(mockNode, 200, 0, 300, 100, mockColorTransform);
+        expect($complexBlendQueue.length).toBe(2);
+        expect($context.drawArraysInstanced).not.toHaveBeenCalled();
+
+        $context.$matrix = new Float32Array([1, 0, 0, 0, 1, 0, 250, 0, 1]);
+        execute(mockNode, 250, 0, 350, 100, mockColorTransform);
+        expect($context.drawArraysInstanced).toHaveBeenCalledTimes(1);
+    });
+
+    it("flushes when the queue is full", () => {
+        $context.globalCompositeOperation = "multiply";
+        for (let idx = 0; idx < 64; ++idx) {
+            $context.$matrix = new Float32Array([1, 0, 0, 0, 1, 0, idx * 200, 0, 1]);
+            execute(mockNode, 0, 0, 100, 100, mockColorTransform);
+        }
+        expect($context.drawArraysInstanced).not.toHaveBeenCalled();
+        $context.$matrix = new Float32Array([1, 0, 0, 0, 1, 0, 64 * 200, 0, 1]);
+        execute(mockNode, 0, 0, 100, 100, mockColorTransform);
+        expect($context.drawArraysInstanced).toHaveBeenCalledTimes(1);
+    });
+
+    it("flushes before a normal instance only when it overlaps a queued blend", () => {
+        $context.globalCompositeOperation = "multiply";
         execute(mockNode, 0, 0, 100, 100, mockColorTransform);
 
-        expect($context.drawArraysInstanced).toHaveBeenCalled();
+        $context.globalCompositeOperation = "normal";
+        $context.$matrix = new Float32Array([1, 0, 0, 0, 1, 0, 200, 0, 1]);
+        execute(mockNode, 200, 0, 300, 100, mockColorTransform);
+        expect($context.drawArraysInstanced).not.toHaveBeenCalled();
+
+        // 負の倍率で左へ伸び、たまっているブレンドに届く
+        $context.$matrix = new Float32Array([-1.5, 0, 0, 0, 1, 0, 200, 0, 1]);
+        execute(mockNode, 50, 0, 200, 100, mockColorTransform);
+        expect($context.drawArraysInstanced).toHaveBeenCalledTimes(1);
     });
 
     it("should handle color transform with offset values", () => {
@@ -235,36 +247,17 @@ describe("BlnedDrawDisplayObjectUseCase method test", () => {
         expect(renderQueue.pushDisplayObjectBuffer).toHaveBeenCalled();
     });
 
-    it("should handle transformed matrix", () => {
+    it("centers scaled and rotated content in the area", () => {
         $context.globalCompositeOperation = "multiply";
-        $context.$matrix = new Float32Array([2, 0, 0, 0, 2, 0, 50, 50, 1]);
+        $context.$matrix = new Float32Array([2, 0, 0, 0, 2, 0, 50, 60, 1]);
+        execute(mockNode, 50, 60, 250, 260, mockColorTransform);
+        expect($complexBlendQueue[0]).toMatchObject({ "x": 50, "y": 60, "width": 200, "height": 200 });
 
-        execute(mockNode, 0, 0, 200, 200, mockColorTransform);
-
-        expect($context.drawArraysInstanced).toHaveBeenCalled();
-    });
-
-    it("should handle rotated matrix", () => {
-        $context.globalCompositeOperation = "multiply";
-        const angle = Math.PI / 4;
-        $context.$matrix = new Float32Array([
-            Math.cos(angle), Math.sin(angle), 0,
-            -Math.sin(angle), Math.cos(angle), 0,
-            0, 0, 1
-        ]);
-
-        execute(mockNode, 0, 0, 150, 150, mockColorTransform);
-
-        expect($context.drawArraysInstanced).toHaveBeenCalled();
-    });
-
-    it("should restore context after complex blend mode", () => {
-        $context.globalCompositeOperation = "multiply";
-        $context.$matrix = new Float32Array([2, 0, 0, 0, 2, 0, 0, 0, 1]);
-
-        execute(mockNode, 0, 0, 200, 200, mockColorTransform);
-
-        expect($context.drawArraysInstanced).toHaveBeenCalled();
+        // 90 度の回転: 絵は基準点の左へ伸びる
+        $clearComplexBlendQueue();
+        $context.$matrix = new Float32Array([0, 1, 0, -1, 0, 0, 300, 0, 1]);
+        execute(mockNode, 200, 0, 300, 100, mockColorTransform);
+        expect($complexBlendQueue[0]).toMatchObject({ "x": 200, "y": 0, "width": 100, "height": 100 });
     });
 
     it.each(["normal", "layer", "add", "screen", "alpha", "erase", "copy", "multiply"])(
@@ -276,15 +269,14 @@ describe("BlnedDrawDisplayObjectUseCase method test", () => {
             source.set(colors, 9);
             $context.globalCompositeOperation = mode;
             $context.globalAlpha = 0.375;
-            vi.mocked(setColorUniform).mockClear();
             execute(mockNode, 0, 0, 100, 100, colors);
             const expected = mode === "multiply"
-                ? [...vi.mocked(setColorUniform).mock.calls[0]].slice(1)
+                ? $complexBlendQueue[0].color
                 : [...vi.mocked(renderQueue.pushDisplayObjectBuffer).mock.calls[0]];
             const subarray = vi.spyOn(source, "subarray");
             execute(mockNode, 0, 0, 100, 100, source, 9);
             const actual = mode === "multiply"
-                ? vi.mocked(setColorUniform).mock.calls[1].slice(1)
+                ? $complexBlendQueue[$complexBlendQueue.length - 1].color
                 : vi.mocked(renderQueue.pushDisplayObjectBuffer).mock.calls[1];
             expect(actual).toEqual(expected);
             expect(subarray).not.toHaveBeenCalled();
