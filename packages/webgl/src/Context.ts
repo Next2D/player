@@ -1,3 +1,13 @@
+import type { IInstanceRecord } from "@next2d/render-queue";
+import {
+    $beginInstanceRecording,
+    $breakInstanceRecording,
+    $endInstanceRecording,
+    $appendInstances
+} from "@next2d/render-queue";
+import { $currentBlendMode } from "./Blend";
+import { execute as blendSwitchInstanceBatchService } from "./Blend/service/BlendSwitchInstanceBatchService";
+import { execute as variantsBlendInstanceShaderService } from "./Shader/Variants/Blend/service/VariantsBlendInstanceShaderService";
 import {
     $nativeShape,
     $nativePathActive,
@@ -78,7 +88,8 @@ import {
     $setAtlasPageDirty,
     $rootNodes,
     $setActiveAtlasIndex,
-    $setAtlasOwnerChangeHandler
+    $setAtlasOwnerChangeHandler,
+    $currentAtlasIndex
 } from "./AtlasManager";
 import { execute as frameBufferManagerTransferAtlasTextureService } from "./FrameBufferManager/service/FrameBufferManagerTransferAtlasTextureService";
 import {
@@ -97,7 +108,9 @@ import {
     $getFloat32Array9,
     $getArray,
     $setContext,
-    $setDevicePixelRatio
+    $setDevicePixelRatio,
+    $viewportWidth,
+    $viewportHeight
 } from "./WebGLUtil";
 
 export class Context
@@ -629,11 +642,63 @@ export class Context
 
     drawArraysInstanced (): void
     {
+        $breakInstanceRecording();
+
         if ($attachmentDeferred) {
             contextSyncAttachmentUseCase(this);
         }
         flushTextUploads();
         blnedDrawArraysInstancedUseCase();
+    }
+
+    /**
+     * @description これから追加するインスタンスを、使い回すために写し取り始める
+     *              Starts recording the instances added from now on, to reuse them
+     *
+     * @return {void}
+     */
+    beginInstanceRecord (): void
+    {
+        $beginInstanceRecording();
+    }
+
+    /**
+     * @description 写し取りを終える。インスタンスだけでは同じ絵にならないときは null を返す
+     *              Ends recording. Returns null when the instances alone do not give the same result
+     *
+     * @return {IInstanceRecord | null}
+     */
+    endInstanceRecord (): IInstanceRecord | null
+    {
+        const data = $endInstanceRecording();
+        return data ? {
+            data,
+            "count": data.length / 22,
+            "blendMode": $currentBlendMode,
+            "atlasIndex": $currentAtlasIndex,
+            "viewportWidth": $viewportWidth,
+            "viewportHeight": $viewportHeight
+        } : null;
+    }
+
+    /**
+     * @description 写し取ったインスタンスを追加する。描画先の大きさが違うときは追加せずに false を返す
+     *              Appends the recorded instances. Returns false without appending when the target size differs
+     *
+     * @param  {IInstanceRecord} record
+     * @return {boolean}
+     */
+    drawInstanceRecord (record: IInstanceRecord): boolean
+    {
+        if (record.viewportWidth !== $viewportWidth || record.viewportHeight !== $viewportHeight) {
+            return false;
+        }
+        if (record.count) {
+            blendSwitchInstanceBatchService(record.blendMode as IBlendMode, record.atlasIndex);
+            $appendInstances(record.data);
+            variantsBlendInstanceShaderService().count += record.count;
+        }
+        return true;
     }
 
     clearArraysInstanced (): void

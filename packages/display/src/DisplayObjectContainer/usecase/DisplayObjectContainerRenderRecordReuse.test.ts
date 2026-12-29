@@ -32,11 +32,41 @@ const wrapped = (width: number, height: number, rgb: number): Sprite =>
  * 描画データを作り、その中身を返す
  * Generates the render queue and returns a copy of it
  */
-const generate = (): number[] =>
+const generateRaw = (): number[] =>
 {
     renderQueue.offset = 0;
     stage.$generateRenderQueue(stage, [], matrix, color);
     return Array.from(renderQueue.buffer.subarray(0, renderQueue.offset));
+};
+
+/**
+ * 写したデータの前に付く目印 (1, 4, 番号, 長さ) の位置を返す
+ * Returns the positions of the marks (1, 4, id, length) put before copied records
+ */
+const findMarks = (queue: number[]): number[] =>
+{
+    const marks: number[] = [];
+    for (let idx = 0; idx < queue.length - 5; ++idx) {
+        if (queue[idx] === 1 && queue[idx + 1] === 4 && queue[idx + 2] > 0
+            && queue[idx + 3] >= 256 && queue[idx + 4] === 1 && queue[idx + 5] === 0
+        ) {
+            marks.push(idx);
+        }
+    }
+    return marks;
+};
+
+/**
+ * 目印を除いた描画データを返す
+ * Generates the render queue without the marks
+ */
+const generate = (): number[] =>
+{
+    const queue = generateRaw();
+    for (const mark of findMarks(queue).reverse()) {
+        queue.splice(mark, 4);
+    }
+    return queue;
 };
 
 /**
@@ -113,6 +143,33 @@ describe("DisplayObjectContainer render record reuse test", () =>
 
         const copied = generate();
         expect(copied).toEqual(generateWithoutReuse());
+    });
+
+    it("puts the same id before a copied record while nothing changes, and a new id after a change", () =>
+    {
+        for (let idx = 0; idx < 4; ++idx) {
+            generateRaw();
+        }
+        const first = generateRaw();
+        const marks = findMarks(first);
+        expect(marks).toHaveLength(1);
+        expect(first[marks[0] + 2]).toBe(root.$renderRecordId);
+        expect(first[marks[0] + 3]).toBe(root.$renderRecordLength);
+        expect(first.length).toBeGreaterThanOrEqual(marks[0] + 4 + root.$renderRecordLength);
+        expect(generateRaw()).toEqual(first);
+
+        // 変えたあとは、覚え直すまで目印を付けない
+        // After a change, no mark is put until the record is stored again
+        const id = root.$renderRecordId;
+        buildings[0].x = 3;
+        expect(findMarks(generateRaw())).toHaveLength(0);
+        for (let idx = 0; idx < 40; ++idx) {
+            generateRaw();
+        }
+        const settled = generateRaw();
+        const next = findMarks(settled);
+        expect(next).toHaveLength(1);
+        expect(settled[next[0] + 2]).not.toBe(id);
     });
 
     it("reflects a change deep inside a stored container", () =>

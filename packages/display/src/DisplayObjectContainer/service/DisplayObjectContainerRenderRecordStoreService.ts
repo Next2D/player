@@ -4,7 +4,8 @@ import { execute as displayObjectContainerRenderRecordIsSameInputService } from 
 import { execute as displayObjectContainerRenderRecordStoreInputService } from "./DisplayObjectContainerRenderRecordStoreInputService";
 import {
     $renderRecordState,
-    $RENDER_RECORD_BACKOFF
+    $RENDER_RECORD_BACKOFF,
+    $RENDER_RECORD_ID_LIMIT
 } from "../../DisplayObjectUtil";
 
 /**
@@ -98,6 +99,7 @@ export const execute = <P extends DisplayObjectContainer>(
     }
     record.set(renderQueue.buffer.subarray(record_start, renderQueue.offset));
     display_object_container.$renderRecordLength = length;
+    display_object_container.$renderRecordId = $renderRecordState.id = ($renderRecordState.id + 1) % $RENDER_RECORD_ID_LIMIT;
 
     // 写すときにキャッシュが残っているか調べるため、中の Shape を覚える
     // Keep the Shapes inside, to check that their caches remain when copying

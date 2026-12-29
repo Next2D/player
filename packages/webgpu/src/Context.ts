@@ -1,3 +1,11 @@
+import type { IInstanceRecord } from "@next2d/render-queue";
+import {
+    $beginInstanceRecording,
+    $breakInstanceRecording,
+    $endInstanceRecording,
+    $appendInstances
+} from "@next2d/render-queue";
+import { $currentBlendMode } from "./Blend";
 import type { IAttachmentObject } from "./interface/IAttachmentObject";
 import type { IAtlasTile, IAtlasSlot } from "./AtlasTile";
 import {
@@ -26,9 +34,10 @@ import {
     $setActiveAtlasIndex,
     $setAtlasCreator,
     $getAtlasAttachmentObject,
-    $getAtlasAttachmentObjectByIndex
+    $getAtlasAttachmentObjectByIndex,
+    $getCurrentAtlasIndex
 } from "./AtlasManager";
-import { addDisplayObjectToInstanceArray, getInstancedShaderManager, getComplexBlendQueue } from "./Blend/BlendInstancedManager";
+import { addDisplayObjectToInstanceArray, switchInstanceBatch, getInstancedShaderManager, getComplexBlendQueue } from "./Blend/BlendInstancedManager";
 import { execute as maskBeginMaskService } from "./Mask/service/MaskBeginMaskService";
 import { execute as maskFillStencilService } from "./Mask/service/MaskFillStencilService";
 import { execute as maskUnionMaskService } from "./Mask/service/MaskUnionMaskService";
@@ -2002,6 +2011,8 @@ export class Context
 
     drawArraysInstanced (): void
     {
+        $breakInstanceRecording();
+
         // フレームが開始されていない場合は開始
         if (!this.frameStarted) {
             this.beginFrame();
@@ -2096,6 +2107,56 @@ export class Context
             this.pipelineManager,
             this.bufferManager
         );
+    }
+
+    /**
+     * @description これから追加するインスタンスを、使い回すために写し取り始める
+     *              Starts recording the instances added from now on, to reuse them
+     *
+     * @return {void}
+     */
+    beginInstanceRecord (): void
+    {
+        $beginInstanceRecording();
+    }
+
+    /**
+     * @description 写し取りを終える。インスタンスだけでは同じ絵にならないときは null を返す
+     *              Ends recording. Returns null when the instances alone do not give the same result
+     *
+     * @return {IInstanceRecord | null}
+     */
+    endInstanceRecord (): IInstanceRecord | null
+    {
+        const data = $endInstanceRecording();
+        return data ? {
+            data,
+            "count": data.length / 24,
+            "blendMode": $currentBlendMode,
+            "atlasIndex": $getCurrentAtlasIndex(),
+            "viewportWidth": this.viewportWidth,
+            "viewportHeight": this.viewportHeight
+        } : null;
+    }
+
+    /**
+     * @description 写し取ったインスタンスを追加する。描画先の大きさが違うときは追加せずに false を返す
+     *              Appends the recorded instances. Returns false without appending when the target size differs
+     *
+     * @param  {IInstanceRecord} record
+     * @return {boolean}
+     */
+    drawInstanceRecord (record: IInstanceRecord): boolean
+    {
+        if (record.viewportWidth !== this.viewportWidth || record.viewportHeight !== this.viewportHeight) {
+            return false;
+        }
+        if (record.count) {
+            switchInstanceBatch(record.blendMode, record.atlasIndex);
+            $appendInstances(record.data);
+            getInstancedShaderManager().count += record.count;
+        }
+        return true;
     }
 
     /**
@@ -2644,6 +2705,10 @@ export class Context
         if (!cachedAttachment || !cachedAttachment.texture) {
             return;
         }
+
+        // drawArraysInstanced() を通らないことがあるので、ここで写し取りを止める
+        // This may not go through drawArraysInstanced(), so stop recording here
+        $breakInstanceRecording();
 
         // Pending ordinary/complex draws are an ordering boundary. With no queued
         // work, only our own cached-output pass may survive this call.

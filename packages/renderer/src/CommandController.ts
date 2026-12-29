@@ -1,4 +1,5 @@
 import type { IMessage } from "./interface/IMessage";
+import { $clearInstanceRecords } from "./DisplayObjectContainer/service/DisplayObjectContainerInstanceRecordService";
 import { execute as commandInitializeContextService } from "./Command/service/CommandInitializeContextService";
 import { execute as commandResizeService } from "./Command/service/CommandResizeService";
 import { execute as commandRenderUseCase } from "./Command/usecase/CommandRenderUseCase";
@@ -239,6 +240,7 @@ export class CommandController
     private recover (error: unknown, present: boolean): void
     {
         displayObjectReportErrorService(error);
+        $clearInstanceRecords();
         try {
             $context.recoverFrame(present);
         } catch (recover_error) {

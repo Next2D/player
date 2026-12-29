@@ -45,6 +45,7 @@ export const $changeFrame: { "value": number } = { "value": 0 };
  *              hitShapes: 作った描画データに含まれる、描画キャッシュを使う Shape と文字の一覧。
  *                         入れ物が写すときに、キャッシュが残っているかを調べるために覚える。
  *              assigned: Matrix か ColorTransform を外から渡されたものの一覧。写す前に値を比べるために覚える。
+ *              id: 最後に付けた番号。覚え直すたびに新しい番号にするので、番号が同じなら描画データも同じ。
  *
  *              The state of render record reuse.
  *              block: incremented whenever something that cannot be reused (video, a regenerated Shape or text,
@@ -55,15 +56,17 @@ export const $changeFrame: { "value": number } = { "value": 0 };
  *                         can check their caches remain before copying.
  *              assigned: the objects given a Matrix or ColorTransform from outside, whose values are compared
  *                        before copying.
+ *              id: the last id given. A new one is given whenever a record is stored, so the same id means the same record.
  *
  * @type {object}
  * @private
  */
-export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": IRenderCacheHolder[]; "assigned": DisplayObject[] } = {
+export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": IRenderCacheHolder[]; "assigned": DisplayObject[]; "id": number } = {
     "block": 0,
     "reused": false,
     "hitShapes": [],
-    "assigned": []
+    "assigned": [],
+    "id": 0
 };
 
 /**
@@ -93,6 +96,33 @@ export const $RENDERER_TEXT_TYPE: number = 0x02;
  * @const
  */
 export const $RENDERER_VIDEO_TYPE: number = 0x03;
+
+/**
+ * @description 中身が前と同じ入れ物。後ろに番号と長さ、入れ物の描画データが続く
+ *              A container with the same content as before, followed by its id, length and render record
+ *
+ * @type {number}
+ * @const
+ */
+export const $RENDERER_RECORD_TYPE: number = 0x04;
+
+/**
+ * @description この要素数より短い入れ物には番号を付けない (覚える手間のほうが大きいため)
+ *              Containers with shorter data get no id, as keeping them costs more than it saves
+ *
+ * @type {number}
+ * @const
+ */
+export const $RENDER_RECORD_ID_MIN_LENGTH: number = 256;
+
+/**
+ * @description 描画データに付ける番号の上限。Float32 で正確に表せる整数の範囲
+ *              Upper limit of the ids, within the integers a Float32 represents exactly
+ *
+ * @type {number}
+ * @const
+ */
+export const $RENDER_RECORD_ID_LIMIT: number = 0x1000000;
 
 /**
  * @typs {Float32Array}

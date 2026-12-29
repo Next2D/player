@@ -3,7 +3,11 @@ import type { IComplexBlendItem } from "../interface/IComplexBlendItem";
 import { ShaderInstancedManager } from "../Shader/ShaderInstancedManager";
 import { $currentBlendMode, $setCurrentBlendMode } from "../Blend";
 import { $getCurrentAtlasIndex, $setCurrentAtlasIndex, $setActiveAtlasIndex } from "../AtlasManager";
-import { renderQueue } from "@next2d/render-queue";
+import {
+    renderQueue,
+    $canRestartInstanceRecording,
+    $beginInstanceRecording
+} from "@next2d/render-queue";
 import { $context } from "../WebGPUUtil";
 
 /**
@@ -83,6 +87,36 @@ export const getInstancedShaderManager = (): ShaderInstancedManager =>
 };
 
 /**
+ * @description インスタンスを追加する前に、ブレンドモードとアトラスのページを切り替える。
+ *              どちらかが変わるときは、それまでのバッチを描き出す
+ *              Switches the blend mode and the atlas page before adding an instance,
+ *              drawing the pending batch when either changes
+ * @param {string} blend_mode - ブレンドモード名 / Blend mode name
+ * @param {number} atlas_index - アトラスのページ番号 / Atlas page index
+ * @return {void}
+ */
+export const switchInstanceBatch = (blend_mode: string, atlas_index: number): void =>
+{
+    if ($currentBlendMode === blend_mode && $getCurrentAtlasIndex() === atlas_index) {
+        return ;
+    }
+
+    if ($context) {
+        const canRestart = $canRestartInstanceRecording();
+        $setActiveAtlasIndex($getCurrentAtlasIndex());
+        $context.drawArraysInstanced();
+        if (canRestart) {
+            $beginInstanceRecording();
+        }
+    }
+
+    // 新しいブレンドモードとアトラスインデックスをセット
+    $setCurrentBlendMode(blend_mode as any);
+    $setCurrentAtlasIndex(atlas_index);
+    $setActiveAtlasIndex(atlas_index);
+};
+
+/**
  * @description DisplayObject単体の描画をインスタンス配列に追加する
  *              Adds a single DisplayObject's draw data to the instanced array
  * @param {Node} node - テクスチャアトラスノード / Texture atlas node
@@ -127,19 +161,7 @@ export const addDisplayObjectToInstanceArray = (
     const ct7 = 0;
 
     if ($SIMPLE_BLEND_MODES.has(blend_mode)) {
-        // ブレンドモードまたはアトラスインデックスが変わった場合
-        if ($currentBlendMode !== blend_mode || $getCurrentAtlasIndex() !== node.index) {
-            // 異なるブレンドモード/アトラスになるので、切り替え前にバッチを描画
-            if ($context) {
-                $setActiveAtlasIndex($getCurrentAtlasIndex());
-                $context.drawArraysInstanced();
-            }
-
-            // 新しいブレンドモードとアトラスインデックスをセット
-            $setCurrentBlendMode(blend_mode as any);
-            $setCurrentAtlasIndex(node.index);
-            $setActiveAtlasIndex(node.index);
-        }
+        switchInstanceBatch(blend_mode, node.index);
 
         // インスタンスデータを配列に追加
         const shaderManager = getInstancedShaderManager();
