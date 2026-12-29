@@ -627,6 +627,72 @@ export const isSameFilterSource = (
 };
 
 /**
+ * @description 縮めてかけたフィルターの結果のうち、描画先に見える範囲だけを、表示の大きさに引き伸ばして返します。
+ *              表示の大きさのテクスチャは上限を超えるので、全体は作りません。見える範囲が無ければ null です。
+ *              Stretches the part of a reduced filter result that is visible in the destination to the displayed size.
+ *              The whole is never made, as a texture of that size exceeds the limit. Returns null when nothing is visible.
+ *
+ * @param {ILocalFilterConfig} config フィルター設定 / Filter configuration
+ * @param {IAttachmentObject} attachment フィルターの結果 / Filter result
+ * @param {number} scale 引き伸ばす倍率 / Stretch scale
+ * @param {number} x 描画先での左端 / Left edge in the destination
+ * @param {number} y 描画先での上端 / Top edge in the destination
+ * @return {object | null}
+ */
+const $stretchToView = (
+    config: ILocalFilterConfig,
+    attachment: IAttachmentObject,
+    scale: number,
+    x: number,
+    y: number
+): { "attachment": IAttachmentObject, "x": number, "y": number } | null => {
+    const mainAttachment = config.mainAttachment || config.frameBufferManager.getAttachment("main");
+    const pipeline = config.pipelineManager.getPipeline("texture_scale");
+    const bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_scale");
+    if (!mainAttachment || !pipeline || !bindGroupLayout || !attachment.texture) {
+        return null;
+    }
+
+    const xMin = Math.max(0, Math.floor(x));
+    const yMin = Math.max(0, Math.floor(y));
+    const width  = Math.min(mainAttachment.width,  Math.ceil(x + attachment.width  * scale)) - xMin;
+    const height = Math.min(mainAttachment.height, Math.ceil(y + attachment.height * scale)) - yMin;
+    if (!(width > 0 && height > 0)) {
+        return null;
+    }
+
+    const view = config.frameBufferManager.createTemporaryAttachment(width, height);
+
+    // matrix (6) + srcSize (2) + dstSize (2) + padding (2)
+    $uniform12.fill(0);
+    $uniform12[0] = $uniform12[3] = scale;
+    $uniform12[4] = x - xMin;
+    $uniform12[5] = y - yMin;
+    $uniform12[6] = attachment.width;
+    $uniform12[7] = attachment.height;
+    $uniform12[8] = width;
+    $uniform12[9] = height;
+
+    $entries3[0].resource = config.bufferManager.allocateUniformBinding($uniform12);
+    $entries3[1].resource = config.textureManager.createSampler("filter_scale_sampler", true);
+    $entries3[2].resource = attachment.texture.view;
+    const bindGroup = config.device.createBindGroup({
+        "layout": bindGroupLayout,
+        "entries": $entries3
+    });
+
+    const passEncoder = config.commandEncoder.beginRenderPass(
+        config.frameBufferManager.createRenderPassDescriptor(view.texture!.view, 0, 0, 0, 0, "clear")
+    );
+    passEncoder.setPipeline(pipeline);
+    passEncoder.setBindGroup(0, bindGroup);
+    passEncoder.draw(6, 1, 0, 0);
+    passEncoder.end();
+
+    return { "attachment": view, "x": xMin, "y": yMin };
+};
+
+/**
  * @description フィルター結果に色変換をかけて、描画先に合成する。渡された結果は解放しない
  *              Applies the color transform to a filter result and composites it. The result is not released
  * @param {IAttachmentObject} filter_attachment フィルター結果 / Filter result
@@ -651,26 +717,38 @@ export const drawFilterResult = (
     config: ILocalFilterConfig,
     main_texture_view: GPUTextureView,
     buffer_manager: BufferManager,
-    open_pass: GPURenderPassEncoder | null = null
+    open_pass: GPURenderPassEncoder | null = null,
+    scale: number = 1
 ): void => {
-    // 覚えるのは色変換の前の結果。透明度だけが変わるときも使い回せる
-    // The kept result is the one before the color transform, so it survives alpha changes
-    const ctAttachment = $isIdentityColorTransform(color_transform)
-        ? null
-        : $applyColorTransform(config, filter_attachment, color_transform);
-
     const devicePixelRatio = WebGPUUtil.getDevicePixelRatio();
     const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
     const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
     const state = $cacheStore.get(unique_key, "fState") as IFilterResultState;
 
     // WebGL版と同じ: スケール変換のオフセットを考慮（$offsetはフィルターチェーン内部用で最終位置には不要）
+    const x = (-state.offsetX + bounds[0] * (scaleX / devicePixelRatio)) * scale + matrix[4];
+    const y = (-state.offsetY + bounds[1] * (scaleY / devicePixelRatio)) * scale + matrix[5];
+
+    // 縮めてかけた結果は、見える範囲だけを元の大きさに引き伸ばしてから重ねる
+    // A result made at a reduced size is stretched back, only where visible, before compositing
+    const view = scale === 1
+        ? { "attachment": filter_attachment, x, y }
+        : $stretchToView(config, filter_attachment, scale, x, y);
+    if (!view) {
+        return;
+    }
+
+    // 覚えるのは色変換の前の結果。透明度だけが変わるときも使い回せる
+    // The kept result is the one before the color transform, so it survives alpha changes
+    const ctAttachment = $isIdentityColorTransform(color_transform)
+        ? null
+        : $applyColorTransform(config, view.attachment, color_transform);
+
     $drawFilterToMain(
         config,
-        ctAttachment || filter_attachment,
+        ctAttachment || view.attachment,
         blend_mode,
-        -state.offsetX + bounds[0] * (scaleX / devicePixelRatio) + matrix[4],
-        -state.offsetY + bounds[1] * (scaleY / devicePixelRatio) + matrix[5],
+        view.x, view.y,
         main_texture_view,
         buffer_manager,
         open_pass
@@ -678,6 +756,9 @@ export const drawFilterResult = (
 
     if (ctAttachment) {
         config.frameBufferManager.releaseTemporaryAttachment(ctAttachment);
+    }
+    if (view.attachment !== filter_attachment) {
+        config.frameBufferManager.releaseTemporaryAttachment(view.attachment);
     }
 };
 
@@ -714,7 +795,8 @@ export const execute = (
     params: Float32Array,
     config: ILocalFilterConfig,
     main_texture_view: GPUTextureView,
-    buffer_manager: BufferManager
+    buffer_manager: BufferManager,
+    scale: number = 1
 ): void => {
     // 前と同じ条件なら覚えておき、次もまた同じなら結果を使い回す
     const isSame = isSameFilterSource(node, unique_key, updated, width, height, is_scaled, matrix);
@@ -723,7 +805,7 @@ export const execute = (
         if (isSame) {
             drawFilterResult(
                 cachedAttachment, unique_key, matrix, color_transform, blend_mode, bounds,
-                config, main_texture_view, buffer_manager
+                config, main_texture_view, buffer_manager, null, scale
             );
             return;
         }
@@ -1207,7 +1289,7 @@ export const execute = (
 
     drawFilterResult(
         filterAttachment, unique_key, matrix, color_transform, blend_mode, bounds,
-        config, main_texture_view, buffer_manager
+        config, main_texture_view, buffer_manager, null, scale
     );
 
     // 毎フレーム変わるものは覚えない。覚えると、使わないテクスチャを表示物の数だけ持ち続けてしまう

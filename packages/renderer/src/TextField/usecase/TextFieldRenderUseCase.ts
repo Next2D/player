@@ -8,7 +8,7 @@ import { execute as displayObjectGetBlendModeService } from "../../DisplayObject
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as textFieldDrawOffscreenCanvasUseCase } from "./TextFieldDrawOffscreenCanvasUseCase";
 import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
-import { execute as displayObjectIsFilterSourceScaledService } from "../../DisplayObject/service/DisplayObjectIsFilterSourceScaledService";
+import { execute as displayObjectApplyFilterUseCase } from "../../DisplayObject/usecase/DisplayObjectApplyFilterUseCase";
 import { execute as displayObjectIsRasterScaleDriftedService } from "../../DisplayObject/service/DisplayObjectIsRasterScaleDriftedService";
 import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
@@ -227,22 +227,17 @@ export const execute = (render_queue: Float32Array, index: number): number =>
         const length = render_queue[index++];
         const params = render_queue.subarray(index, index + length);
 
-        const width  = Math.ceil(Math.abs(bounds[2] - bounds[0]));
-        const height = Math.ceil(Math.abs(bounds[3] - bounds[1]));
-
         const colorTransform = displayObjectGetFilterColorTransformService(
             render_queue.subarray(colorTransformIndex, colorTransformIndex + 8)
         );
         // 文字を描き直したことは node.drawId で伝わる。changed は移動だけでも立つので使わない
         // A redraw is known from node.drawId. changed is also set by a mere move, so it is not used here
-        $context.applyFilter(
+        displayObjectApplyFilterUseCase(
             node, `${filterKeyNumber}`, updated,
-            width, height,
-            displayObjectIsFilterSourceScaledService(
-                node, matrix, xMax - xMin, yMax - yMin, width, height
-            ),
+            Math.abs(bounds[2] - bounds[0]), Math.abs(bounds[3] - bounds[1]),
+            xMax - xMin, yMax - yMin, false,
             displayObjectGetFilterMatrixService(matrix, xMin, yMin),
-            colorTransform, displayObjectGetBlendModeService(blendMode),
+            colorTransform, blendMode,
             filterBounds, params
         );
 

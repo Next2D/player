@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Oversized Filtered Vector</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 拡大して、テクスチャの上限 (一辺 2048〜8192px) より大きくなったフィルター付きの図形と文字。
+    // 解像度は下がっても、フィルター無しと同じ位置・大きさで描かれること
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const kind   = params.get("kind") || "shape";
+        const filter = params.get("filter");
+        const scale  = +(params.get("scale") || 200);
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite } = next2d.display;
+        const { TextField } = next2d.text;
+        const { ColorMatrixFilter, GlowFilter } = next2d.filters;
+
+        let target;
+        if (kind === "text") {
+            target = new TextField();
+            target.background = true;
+            target.backgroundColor = 0xc83c28;
+            target.width = target.height = 100;
+            target.text = " ";
+        } else {
+            target = new Shape();
+            target.graphics
+                .beginFill(0xc83c28).drawRect(0, 0, 100, 100).endFill()
+                .beginFill(0x2850c8).drawRect(99.6, 50, 0.4, 0.4).endFill();
+        }
+        target.scaleX = target.scaleY = scale;
+        target.rotation = +(params.get("rotation") || 0);
+        target.alpha = +(params.get("alpha") || 1);
+        target.blendMode = params.get("blend") || "normal";
+        if (filter === "color") {
+            target.filters = [new ColorMatrixFilter([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0])];
+        } else if (filter === "glow") {
+            // フィルターの幅は、図形の拡大率に合わせて広がる
+            target.filters = [new GlowFilter(0x00a000, 1, 2, 2, 8, 1)];
+        }
+
+        // 図形の右の辺の、上から半分の所を、画面の (300, 160) に合わせる
+        const radian = target.rotation * Math.PI / 180;
+        const x = 100 * scale;
+        const y = 50 * scale;
+        target.x = 300 - (x * Math.cos(radian) - y * Math.sin(radian));
+        target.y = 160 - (x * Math.sin(radian) + y * Math.cos(radian));
+
+        const parent = params.has("nest") ? root.addChild(new Sprite()) : root;
+        parent.addChild(target);
+
+        const after = new Shape();
+        after.graphics.beginFill(0x28b43c).drawRect(0, 0, 40, 40).endFill();
+        after.x = 20;
+        after.y = 260;
+        root.addChild(after);
+
+        window.moveTarget = (x) => { target.x += x };
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

@@ -1,5 +1,6 @@
 import type { Node } from "@next2d/texture-packer";
 import { $cacheStore } from "@next2d/cache";
+import { execute as displayObjectApplyFilterUseCase } from "../../DisplayObject/usecase/DisplayObjectApplyFilterUseCase";
 import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
 import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
@@ -131,13 +132,11 @@ export const execute = (
         const length = render_queue[index++];
         const params = render_queue.subarray(index, index + length);
 
-        const width  = Math.ceil(Math.abs(bounds[2] - bounds[0]));
-        const height = Math.ceil(Math.abs(bounds[3] - bounds[1]));
-
-        $context.applyFilter(
+        displayObjectApplyFilterUseCase(
             node, filterKey, Boolean(Math.max(+changed, +updated)),
-            width, height, true,
-            matrix, displayObjectGetFilterColorTransformService(colorTransform), displayObjectGetBlendModeService(blendMode),
+            Math.abs(bounds[2] - bounds[0]), Math.abs(bounds[3] - bounds[1]),
+            0, 0, true,
+            matrix, displayObjectGetFilterColorTransformService(colorTransform), blendMode,
             filterBounds, params
         );
 

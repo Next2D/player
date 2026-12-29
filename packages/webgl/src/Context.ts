@@ -812,14 +812,15 @@ export class Context
         color_transform: Float32Array,
         blend_mode: IBlendMode,
         bounds: Float32Array,
-        params: Float32Array
+        params: Float32Array,
+        scale: number = 1
     ): void {
         this.drawArraysInstanced();
         contextApplyFilterUseCase(
             node, unique_key, updated,
             width, height, is_scaled,
             matrix, color_transform, blend_mode,
-            bounds, params
+            bounds, params, scale
         );
     }
 
