@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Path Start</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // ?type=      描き方
+    // ?explicit=1 始点と終点を省略せずに書いた、正しい絵
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, BitmapData } = next2d.display;
+        const params   = new URLSearchParams(location.search);
+        const type     = params.get("type");
+        const explicit = !!params.get("explicit");
+
+        const shape = new Shape();
+        shape.x = 140;
+        shape.y = 80;
+        const graphics = shape.graphics;
+        const start = (x, y) => {
+            if (explicit) {
+                graphics.moveTo(x, y);
+            }
+        };
+        const line = () => graphics.lineStyle(16, 0x000000, 1, "none", "round");
+        const gradient = () => graphics.lineGradientStyle("linear", [0x000000, 0x000000], [1, 1], [0, 255]);
+
+        switch (type) {
+
+            case "line":
+                line();
+                start(0, 0);
+                graphics.lineTo(160, 0).lineTo(160, 140);
+                break;
+
+            case "line-curve":
+                line();
+                start(0, 0);
+                graphics.curveTo(160, 0, 160, 140);
+                break;
+
+            case "line-cubic":
+                line();
+                start(0, 0);
+                graphics.cubicCurveTo(100, 0, 160, 60, 160, 140);
+                break;
+
+            case "fill":
+                graphics.beginFill(0x000000);
+                start(0, 0);
+                graphics.lineTo(160, 0).lineTo(160, 140).lineTo(0, 140);
+                break;
+
+            case "fill-curve":
+                graphics.beginFill(0x000000);
+                start(0, 0);
+                graphics.curveTo(160, 0, 160, 140).lineTo(0, 140);
+                break;
+
+            case "fill-cubic":
+                graphics.beginFill(0x000000);
+                start(0, 0);
+                graphics.cubicCurveTo(100, 0, 160, 60, 160, 140).lineTo(0, 140);
+                break;
+
+            // 塗りを始める前に決めた位置から描く
+            case "fill-position":
+                graphics.moveTo(160, 0).beginFill(0x000000);
+                start(160, 0);
+                graphics.lineTo(160, 140).lineTo(0, 140).lineTo(40, 40);
+                break;
+
+            // 2 つの図形を、どちらも閉じずに 1 つの塗りで描く
+            case "fill-two":
+                graphics.beginFill(0x000000);
+                graphics.moveTo(0, 0).lineTo(80, 0).lineTo(0, 80);
+                if (explicit) {
+                    graphics.lineTo(0, 0);
+                }
+                graphics.moveTo(200, 60).lineTo(200, 140).lineTo(120, 140);
+                if (explicit) {
+                    graphics.lineTo(200, 60);
+                }
+                break;
+
+            // 線の種類を選ぶ前に決めた位置から描く
+            case "gradient-position":
+                line().moveTo(20, 20);
+                gradient();
+                start(20, 20);
+                graphics.lineTo(160, 20).lineTo(160, 140);
+                break;
+
+            case "bitmap-position":
+                {
+                    const bitmapData = new BitmapData(8, 8);
+                    bitmapData.buffer = new Uint8Array(8 * 8 * 4).map((_, idx) => idx % 4 === 3 ? 255 : 0);
+                    line().moveTo(20, 20);
+                    graphics.lineBitmapStyle(bitmapData);
+                    start(20, 20);
+                    graphics.lineTo(160, 20).lineTo(160, 140);
+                }
+                break;
+
+            // 線を描いた後で、線の種類を変えて続きを描く
+            case "gradient-continue":
+                line().moveTo(0, 20).lineTo(100, 20);
+                if (explicit) {
+                    line().moveTo(100, 20);
+                }
+                gradient();
+                start(100, 20);
+                graphics.lineTo(100, 140);
+                break;
+
+            // Animation Tool の図形のように、CLOSE_PATH を含む描画命令
+            case "close-line":
+            case "close-curve":
+                line().moveTo(0, 0).lineTo(160, 0).lineTo(160, 100).lineTo(0, 0);
+                if (type === "close-line") {
+                    graphics.lineTo(160, 100).lineTo(40, 140);
+                } else {
+                    graphics.cubicCurveTo(0, 80, 40, 140, 120, 140);
+                }
+                graphics.endLine();
+                if (!explicit) {
+                    // BEGIN_PATH, MOVE_TO x y, LINE_TO x y, LINE_TO x y の次の LINE_TO を置き換える
+                    graphics.$recodes.splice(10, 3, graphics.constructor.CLOSE_PATH);
+                }
+                break;
+
+        }
+        graphics.endFill();
+        graphics.endLine();
+        root.addChild(shape);
+
+        window.__SHAPE_SIZE__ = [shape.width, shape.height];
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

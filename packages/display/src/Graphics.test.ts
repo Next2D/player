@@ -151,3 +151,88 @@ describe("Graphics.js test", () =>
         expect(parse(graphics.buffer).fills[0].slice(0, 2)).toEqual([10, 10]);
     });
 });
+
+describe("描き始めの位置", () =>
+{
+    /**
+     * 始点を省いた描き方と、省かずに書いた描き方で、命令と範囲が同じになることを確かめる
+     */
+    const same = (omitted: (graphics: Graphics) => unknown, explicit: (graphics: Graphics) => unknown): void =>
+    {
+        const actual   = new Graphics();
+        const expected = new Graphics();
+        omitted(actual);
+        explicit(expected);
+        expect(Array.from(actual.buffer)).toEqual(Array.from(expected.buffer));
+        expect([actual.xMin, actual.xMax, actual.yMin, actual.yMax])
+            .toEqual([expected.xMin, expected.xMax, expected.yMin, expected.yMax]);
+    };
+
+    const draws: [string, (graphics: Graphics) => Graphics][] = [
+        ["lineTo", (graphics) => graphics.lineTo(50, 10).lineTo(50, 60)],
+        ["curveTo", (graphics) => graphics.curveTo(50, 10, 50, 60).lineTo(10, 60)],
+        ["cubicCurveTo", (graphics) => graphics.cubicCurveTo(20, 10, 50, 30, 50, 60).lineTo(10, 60)]
+    ];
+    for (const [name, draw] of draws) {
+        it(`moveTo を省いた ${name} は、(0, 0) から描く`, () =>
+        {
+            same(
+                (graphics) => draw(graphics.lineStyle(4, 0)),
+                (graphics) => draw(graphics.lineStyle(4, 0).moveTo(0, 0))
+            );
+            same(
+                (graphics) => draw(graphics.beginFill(0)).endFill(),
+                (graphics) => draw(graphics.beginFill(0).moveTo(0, 0)).endFill()
+            );
+            same(
+                (graphics) => draw(graphics.beginFill(0).lineStyle(4, 0)).endFill(),
+                (graphics) => draw(graphics.beginFill(0).lineStyle(4, 0).moveTo(0, 0)).endFill()
+            );
+        });
+    }
+
+    it("塗りの前に決めた位置から描く", () =>
+    {
+        const draw = (graphics: Graphics): Graphics => graphics.lineTo(90, 70).lineTo(10, 70).endFill();
+        same(
+            (graphics) => draw(graphics.moveTo(30, 20).beginFill(0)),
+            (graphics) => draw(graphics.beginFill(0).moveTo(30, 20))
+        );
+        // 何も描かずに塗りを始め直しても、位置を引き継ぐ
+        same(
+            (graphics) => draw(graphics.beginFill(0xff0000).moveTo(30, 20).beginFill(0)),
+            (graphics) => draw(graphics.beginFill(0).moveTo(30, 20))
+        );
+    });
+
+    it("閉じていない図形が続くとき、最後の図形はその始点へ戻して閉じる", () =>
+    {
+        const graphics = new Graphics();
+        graphics.beginFill(0)
+            .moveTo(0, 0).lineTo(80, 0).lineTo(0, 80)
+            .moveTo(200, 60).lineTo(200, 140).lineTo(120, 140)
+            .endFill();
+        expect(parse(graphics.buffer).fills[0].slice(-2)).toEqual([200, 60]);
+
+        // 円で終わるときは、円の右端へ戻す
+        const circles = new Graphics();
+        circles.beginFill(0).moveTo(0, 0).lineTo(80, 0).lineTo(0, 80).drawCircle(200, 100, 20).endFill();
+        expect(parse(circles.buffer).fills[0].slice(-2)).toEqual([220, 100]);
+    });
+
+    it("lineGradientStyle は、位置と、それまでに描いた線を残す", () =>
+    {
+        const gradient = (graphics: Graphics): Graphics =>
+            graphics.lineGradientStyle("linear", [0, 0xffffff], [1, 1], [0, 255]);
+        same(
+            (graphics) => gradient(graphics.lineStyle(4, 0).moveTo(20, 20)).lineTo(90, 20),
+            (graphics) => gradient(graphics.lineStyle(4, 0)).moveTo(20, 20).lineTo(90, 20)
+        );
+        same(
+            (graphics) => gradient(graphics.lineStyle(4, 0).moveTo(20, 20).lineTo(90, 20)).lineTo(90, 80),
+            (graphics) => gradient(
+                graphics.lineStyle(4, 0).moveTo(20, 20).lineTo(90, 20).endLine().lineStyle(4, 0)
+            ).lineTo(90, 80)
+        );
+    });
+});
