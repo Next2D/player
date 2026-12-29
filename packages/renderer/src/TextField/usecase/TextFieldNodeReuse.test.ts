@@ -36,7 +36,7 @@ beforeEach(() => {
     state.node = { index: 1, x: 5, y: 7, w: 64, h: 32 } as Node;
     context.reuseNode.mockReturnValue(true);
 });
-it.each([false, true])("rerasterizes and uploads the same node, retaining filter invalidation=%s", filter => {
+it.each([false, true])("rerasterizes and uploads the same node, leaving filter reuse to node.drawId, filter=%s", filter => {
     const old = state.node;
     const first = queue(64, filter);
     expect(execute(first, 0)).toBe(first.length);
@@ -46,7 +46,7 @@ it.each([false, true])("rerasterizes and uploads the same node, retaining filter
     expect(context.createNode).not.toHaveBeenCalled();
     expect(raster).toHaveBeenCalledOnce();
     expect(context.queueTextElement).toHaveBeenCalledWith(old, expect.any(Object));
-    if (filter) expect(context.applyFilter.mock.calls[0].slice(0, 3)).toEqual([old, "1", true]);
+    if (filter) expect(context.applyFilter.mock.calls[0].slice(0, 3)).toEqual([old, "1", false]);
     else expect(context.drawDisplayObject.mock.calls[0][0]).toBe(old);
 });
 it("releases and reallocates when dimensions change", () => {

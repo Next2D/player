@@ -57,7 +57,6 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
     // text state (bit 0 = changed, bit 1 = cacheAsBitmap)
     const changedFlag = render_queue[index++];
-    const changed = Boolean(changedFlag & 1);
     let xScale = render_queue[index++];
     let yScale = render_queue[index++];
 
@@ -234,8 +233,10 @@ export const execute = (render_queue: Float32Array, index: number): number =>
         const colorTransform = displayObjectGetFilterColorTransformService(
             render_queue.subarray(colorTransformIndex, colorTransformIndex + 8)
         );
+        // 文字を描き直したことは node.drawId で伝わる。changed は移動だけでも立つので使わない
+        // A redraw is known from node.drawId. changed is also set by a mere move, so it is not used here
         $context.applyFilter(
-            node, `${filterKeyNumber}`, Boolean(Math.max(+changed, +updated)),
+            node, `${filterKeyNumber}`, updated,
             width, height,
             displayObjectIsFilterSourceScaledService(
                 node, matrix, xMax - xMin, yMax - yMin, width, height

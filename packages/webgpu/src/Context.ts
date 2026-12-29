@@ -96,7 +96,13 @@ import { execute as contextClipUseCase } from "./Context/usecase/ContextClipUseC
 import { execute as contextDrawArraysInstancedUseCase } from "./Context/usecase/ContextDrawArraysInstancedUseCase";
 import { execute as contextDrawIndirectUseCase } from "./Context/usecase/ContextDrawIndirectUseCase";
 import { execute as contextProcessComplexBlendQueueUseCase } from "./Context/usecase/ContextProcessComplexBlendQueueUseCase";
-import { execute as contextApplyFilterUseCase } from "./Context/usecase/ContextApplyFilterUseCase";
+import {
+    execute as contextApplyFilterUseCase,
+    isSameFilterSource,
+    drawFilterResult,
+    $isIdentityColorTransform as isIdentityColorTransform,
+    $isSimpleBlendMode as isSimpleBlendMode
+} from "./Context/usecase/ContextApplyFilterUseCase";
 import {
     execute as contextContainerEndLayerUseCase,
     $SIMPLE_BLEND_MODES,
@@ -255,6 +261,9 @@ export class Context
     private commandEncoder: GPUCommandEncoder | null = null;
     /** @description レンダーパスエンコーダー / Render pass encoder */
     private renderPassEncoder: GPURenderPassEncoder | null = null;
+
+    /** @description アトラスへ描き直すたびに増える番号 / Number increased on every atlas node rendering */
+    private _drawId: number = 0;
 
     /** @description 連続するキャッシュ出力だけで再利用するパスと出力先 / Pass owned by consecutive cached-filter output */
     private cachedFilterPass: GPURenderPassEncoder | null = null;
@@ -1848,6 +1857,9 @@ export class Context
      */
     beginNodeRendering (node: Node): void
     {
+        // 描き直した絵を、フィルター結果の使い回しが見分けるための番号
+        node.drawId = ++this._drawId;
+
         // フレームが開始されていない場合は開始
         if (!this.frameStarted) {
             this.beginFrame();
@@ -2337,11 +2349,11 @@ export class Context
      *              Apply filter effects
      *
      * @param  {Node}         node            - 描画対象ノード / Target node
-     * @param  {string}       _unique_key     - ユニークキー / Unique key
-     * @param  {boolean}      _updated        - 更新フラグ / Updated flag
+     * @param  {string}       unique_key      - ユニークキー / Unique key
+     * @param  {boolean}      updated         - 更新フラグ / Updated flag
      * @param  {number}       width           - 幅 / Width
      * @param  {number}       height          - 高さ / Height
-     * @param  {boolean}      _is_scaled      - 描いたときの倍率から表示の倍率へ伸縮するかどうか / Whether to scale from the raster scale to the displayed one
+     * @param  {boolean}      is_scaled       - 描いたときの倍率から表示の倍率へ伸縮するかどうか / Whether to scale from the raster scale to the displayed one
      * @param  {Float32Array} matrix          - 変換行列 / Transform matrix
      * @param  {Float32Array} color_transform - カラー変換パラメータ / Color transform parameters
      * @param  {IBlendMode}   blend_mode      - ブレンドモード / Blend mode
@@ -2351,17 +2363,36 @@ export class Context
      */
     applyFilter (
         node: Node,
-        _unique_key: string,
-        _updated: boolean,
+        unique_key: string,
+        updated: boolean,
         width: number,
         height: number,
-        _is_scaled: boolean,
+        is_scaled: boolean,
         matrix: Float32Array,
         color_transform: Float32Array,
         blend_mode: IBlendMode,
         bounds: Float32Array,
         params: Float32Array
     ): void {
+        // 前と同じ結果を重ねるだけなら、続けて描く分を 1 つのパスにまとめる
+        // When only compositing a kept result, consecutive draws share one pass
+        const cachedAttachment = $cacheStore.get(unique_key, "fTexture") as IAttachmentObject | null;
+        const mainAttachment = this.$mainAttachmentObject;
+        if (cachedAttachment && mainAttachment?.texture
+            && isSimpleBlendMode(blend_mode) && isIdentityColorTransform(color_transform)
+            && isSameFilterSource(node, unique_key, updated, width, height, is_scaled, matrix)
+        ) {
+            this.prepareCachedFilterPass();
+            this.$filterConfig.commandEncoder = this.commandEncoder!;
+            this.$filterConfig.mainAttachment = mainAttachment;
+            drawFilterResult(
+                cachedAttachment, unique_key, matrix, color_transform, blend_mode, bounds,
+                this.$filterConfig, this.mainTextureView!, this.bufferManager,
+                this.openCachedFilterPass(mainAttachment)
+            );
+            return;
+        }
+
         // インスタンス配列を先に描画
         this.drawArraysInstanced();
 
@@ -2383,9 +2414,11 @@ export class Context
 
         contextApplyFilterUseCase(
             node,
+            unique_key,
+            updated,
             width,
             height,
-            _is_scaled,
+            is_scaled,
             matrix,
             color_transform,
             blend_mode,
@@ -2677,6 +2710,77 @@ export class Context
     }
 
     /**
+     * @description 覚えたフィルター結果を描く前に、たまっている描画を済ませ、ほかのパスを閉じる
+     *              Draws what is pending and closes other passes before compositing kept filter results
+     *
+     * @return {void}
+     */
+    private prepareCachedFilterPass (): void
+    {
+        // drawArraysInstanced() を通らないことがあるので、ここで写し取りを止める
+        // This may not go through drawArraysInstanced(), so stop recording here
+        $breakInstanceRecording();
+
+        // Pending ordinary/complex draws are an ordering boundary. With no queued
+        // work, only our own cached-output pass may survive this call.
+        if (!this.renderPassEncoder || this.renderPassEncoder !== this.cachedFilterPass
+            || getInstancedShaderManager().count > 0 || getComplexBlendQueue().length > 0) {
+            this.drawArraysInstanced();
+        }
+
+        if (!this.frameStarted) {
+            this.beginFrame();
+        }
+
+        if (this.renderPassEncoder && this.renderPassEncoder !== this.cachedFilterPass) {
+            this.closeRenderPass();
+            this.renderPassIsInstanced = false;
+        }
+
+        this.ensureCommandEncoder();
+    }
+
+    /**
+     * @description 覚えたフィルター結果を続けて描くパスを返す。無ければ開く
+     *              Returns the pass shared by kept filter results, opening it when needed
+     *
+     * @param  {IAttachmentObject} main_attachment - 描画先 / Destination
+     * @return {GPURenderPassEncoder}
+     */
+    private openCachedFilterPass (main_attachment: IAttachmentObject): GPURenderPassEncoder
+    {
+        const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
+        const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture!.view;
+        const stencilView = $isMaskTestEnabled()
+            ? useMsaa && main_attachment.msaaStencil?.view || main_attachment.stencil?.view
+            : null;
+
+        let passEncoder = this.renderPassEncoder;
+        if (!passEncoder || passEncoder !== this.cachedFilterPass
+            || this.cachedFilterPassColorView !== colorView) {
+            if (passEncoder) {
+                passEncoder.end();
+            }
+            const renderPassDescriptor = stencilView
+                ? this.frameBufferManager.createStencilRenderPassDescriptor(
+                    colorView, stencilView, "load", "load", null
+                )
+                : this.frameBufferManager.createRenderPassDescriptor(
+                    colorView, 0, 0, 0, 0, "load", null
+                );
+            passEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
+            if (stencilView) {
+                passEncoder.setStencilReference($getMaskStencilReference());
+            }
+            this.renderPassEncoder = passEncoder;
+            this.cachedFilterPass = passEncoder;
+            this.cachedFilterPassColorView = colorView;
+            this.renderPassIsInstanced = false;
+        }
+        return passEncoder;
+    }
+
+    /**
      * @description キャッシュされたコンテナフィルターテクスチャをメインに描画
      *              Draw a cached container filter texture to the main attachment
      *
@@ -2706,27 +2810,7 @@ export class Context
             return;
         }
 
-        // drawArraysInstanced() を通らないことがあるので、ここで写し取りを止める
-        // This may not go through drawArraysInstanced(), so stop recording here
-        $breakInstanceRecording();
-
-        // Pending ordinary/complex draws are an ordering boundary. With no queued
-        // work, only our own cached-output pass may survive this call.
-        if (!this.renderPassEncoder || this.renderPassEncoder !== this.cachedFilterPass
-            || getInstancedShaderManager().count > 0 || getComplexBlendQueue().length > 0) {
-            this.drawArraysInstanced();
-        }
-
-        if (!this.frameStarted) {
-            this.beginFrame();
-        }
-
-        if (this.renderPassEncoder && this.renderPassEncoder !== this.cachedFilterPass) {
-            this.closeRenderPass();
-            this.renderPassIsInstanced = false;
-        }
-
-        this.ensureCommandEncoder();
+        this.prepareCachedFilterPass();
 
         const mainAttachment = this.$mainAttachmentObject as IAttachmentObject;
         if (!mainAttachment || !mainAttachment.texture) {
@@ -2881,7 +2965,6 @@ export class Context
             this.cachedFilterBindGroups.set(sourceView, bindGroup);
         }
 
-        const colorView = useMsaa ? mainAttachment.msaaTexture!.view : mainAttachment.texture.view;
         // リゾルブ遅延: 書き込みパスでは解決しない
         if (useMsaa) {
             mainAttachment.msaaDirty = true;
@@ -2902,28 +2985,7 @@ export class Context
             return;
         }
 
-        let passEncoder = this.renderPassEncoder;
-        if (!passEncoder || passEncoder !== this.cachedFilterPass
-            || this.cachedFilterPassColorView !== colorView) {
-            if (passEncoder) {
-                passEncoder.end();
-            }
-            const renderPassDescriptor = stencilView
-                ? this.frameBufferManager.createStencilRenderPassDescriptor(
-                    colorView, stencilView, "load", "load", null
-                )
-                : this.frameBufferManager.createRenderPassDescriptor(
-                    colorView, 0, 0, 0, 0, "load", null
-                );
-            passEncoder = this.commandEncoder!.beginRenderPass(renderPassDescriptor);
-            if (stencilView) {
-                passEncoder.setStencilReference($getMaskStencilReference());
-            }
-            this.renderPassEncoder = passEncoder;
-            this.cachedFilterPass = passEncoder;
-            this.cachedFilterPassColorView = colorView;
-            this.renderPassIsInstanced = false;
-        }
+        const passEncoder = this.openCachedFilterPass(mainAttachment);
         passEncoder.setPipeline(pipeline);
         passEncoder.setBindGroup(0, bindGroup);
         passEncoder.setViewport(vpX, vpY, vpW, vpH, 0, 1);

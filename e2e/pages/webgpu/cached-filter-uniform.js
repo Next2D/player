@@ -50,6 +50,8 @@ export async function compareCachedFilterUniform({ transitions = false, edges = 
                                 useOptimizedInstancing: true, renderPassIsInstanced: false,
                                 drawArraysInstanced: Context.prototype.drawArraysInstanced,
                                 processComplexBlendQueue: Context.prototype.processComplexBlendQueue,
+                                prepareCachedFilterPass: Context.prototype.prepareCachedFilterPass,
+                                openCachedFilterPass: Context.prototype.openCachedFilterPass,
                                 ensureCommandEncoder() {}, closeRenderPass: Context.prototype.closeRenderPass,
                                 bind: Context.prototype.bind
                             };
