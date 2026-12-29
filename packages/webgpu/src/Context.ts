@@ -2382,13 +2382,14 @@ export class Context
         color_transform: Float32Array,
         blend_mode: IBlendMode,
         bounds: Float32Array,
-        params: Float32Array
+        params: Float32Array,
+        scale: number = 1
     ): void {
         // 前と同じ結果を重ねるだけなら、続けて描く分を 1 つのパスにまとめる
         // When only compositing a kept result, consecutive draws share one pass
         const cachedAttachment = $cacheStore.get(unique_key, "fTexture") as IAttachmentObject | null;
         const mainAttachment = this.$mainAttachmentObject;
-        if (cachedAttachment && mainAttachment?.texture
+        if (scale === 1 && cachedAttachment && mainAttachment?.texture
             && isSimpleBlendMode(blend_mode) && isIdentityColorTransform(color_transform)
             && isSameFilterSource(node, unique_key, updated, width, height, is_scaled, matrix)
         ) {
@@ -2436,7 +2437,8 @@ export class Context
             params,
             this.$filterConfig,
             this.mainTextureView!,
-            this.bufferManager
+            this.bufferManager,
+            scale
         );
     }
 

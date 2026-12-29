@@ -18,6 +18,7 @@ import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/G
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/usecase/FilterApplyGradientGlowFilterUseCase";
 import { execute as filterApplyConvolutionFilterUseCase } from "../../Filter/ConvolutionFilter/usecase/FilterApplyConvolutionFilterUseCase";
 import { execute as filterApplyDisplacementMapFilterUseCase } from "../../Filter/DisplacementMapFilter/usecase/FilterApplyDisplacementMapFilterUseCase";
+import { execute as filterStretchToViewUseCase } from "../../Filter/usecase/FilterStretchToViewUseCase";
 import { execute as blendDrawFilterToMainUseCase } from "../../Blend/usecase/BlendDrawFilterToMainUseCase";
 import { $cacheStore } from "@next2d/cache";
 import { $offset } from "../../Filter";
@@ -52,6 +53,7 @@ const $colorMatrixBuffer: Float32Array = new Float32Array(20);
  * @param  {IBlendMode} blend_mode
  * @param  {Float32Array} bounds
  * @param  {Float32Array} params
+ * @param  {number} [scale=1] - 結果を描くときの拡大率 / Scale at which the result is drawn
  * @return {void}
  * @method
  * @protected
@@ -67,7 +69,8 @@ export const execute = (
     color_transform: Float32Array,
     blend_mode: IBlendMode,
     bounds: Float32Array,
-    params: Float32Array
+    params: Float32Array,
+    scale: number = 1
 ): void => {
 
     const currentAttachmentObject = $context.currentAttachmentObject;
@@ -323,14 +326,24 @@ export const execute = (
         const xMin = bounds[0] * (scaleX / devicePixelRatio);
         const yMin = bounds[1] * (scaleY / devicePixelRatio);
 
-        $context.reset();
-        $context.setTransform(1, 0, 0, 1, 0, 0);
-        $context.globalCompositeOperation = blend_mode;
-        blendDrawFilterToMainUseCase(
-            textureObject, color_transform,
-            -offsetX + xMin + matrix[4],
-            -offsetY + yMin + matrix[5]
-        );
+        const x = (-offsetX + xMin) * scale + matrix[4];
+        const y = (-offsetY + yMin) * scale + matrix[5];
+
+        // 縮めてかけた結果は、見える範囲だけを元の大きさに引き伸ばしてから重ねる
+        // A result made at a reduced size is stretched back, only where visible, before compositing
+        const view = scale === 1
+            ? { "texture": textureObject, x, y }
+            : filterStretchToViewUseCase(textureObject, scale, x, y);
+
+        if (view) {
+            $context.reset();
+            $context.setTransform(1, 0, 0, 1, 0, 0);
+            $context.globalCompositeOperation = blend_mode;
+            blendDrawFilterToMainUseCase(view.texture, color_transform, view.x, view.y);
+            if (view.texture !== textureObject) {
+                textureManagerReleaseTextureObjectUseCase(view.texture);
+            }
+        }
     }
 
     if (!useCache) {

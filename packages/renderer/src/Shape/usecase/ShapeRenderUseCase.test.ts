@@ -303,7 +303,7 @@ describe("ShapeRenderUseCase.js test", () => {
             // baseBounds の左上 (-7, -11) の画面上の位置
             new Float32Array([2, 0.5, -0.25, 3, 38.75, 23.5]),
             new Float32Array([0.5, 0.75, 1, 0.5 + 64 / 255, 10 / 255, 20 / 255, 30 / 255, 0]),
-            "normal", new Float32Array([-25, -15, 100, 90]), new Float32Array([1, 2, 1])
+            "normal", new Float32Array([-25, -15, 100, 90]), new Float32Array([1, 2, 1]), 1
         ]);
         expect(Array.from(calls[1][6])).toEqual([1, 0, 0, 1, -12, -17]);
         expect(Array.from(first.subarray(3, 9))).toEqual([2, 0.5, -0.25, 3, 50, 60]);

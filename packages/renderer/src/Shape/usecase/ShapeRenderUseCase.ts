@@ -5,7 +5,7 @@ import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObj
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
-import { execute as displayObjectIsFilterSourceScaledService } from "../../DisplayObject/service/DisplayObjectIsFilterSourceScaledService";
+import { execute as displayObjectApplyFilterUseCase } from "../../DisplayObject/usecase/DisplayObjectApplyFilterUseCase";
 import { execute as displayObjectIsRasterScaleDriftedService } from "../../DisplayObject/service/DisplayObjectIsRasterScaleDriftedService";
 import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
@@ -238,8 +238,6 @@ export const execute = (render_queue: Float32Array, index: number): number =>
         const length = render_queue[index++];
         const params = render_queue.subarray(index, index + length);
 
-        const width  = Math.ceil(Math.abs(boundsXMax - boundsXMin));
-        const height = Math.ceil(Math.abs(boundsYMax - boundsYMin));
         const matrix = displayObjectGetFilterMatrixService(
             render_queue.subarray(matrixIndex, matrixIndex + 6), xMin, yMin
         );
@@ -247,13 +245,11 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             render_queue.subarray(colorTransformIndex, colorTransformIndex + 8)
         );
 
-        $context.applyFilter(
+        displayObjectApplyFilterUseCase(
             node, `${filterKeyNumber}`, updated,
-            width, height,
-            isBitmap || displayObjectIsFilterSourceScaledService(
-                node, matrix, xMax - xMin, yMax - yMin, width, height
-            ),
-            matrix, colorTransform, displayObjectGetBlendModeService(blendMode),
+            Math.abs(boundsXMax - boundsXMin), Math.abs(boundsYMax - boundsYMin),
+            xMax - xMin, yMax - yMin, isBitmap,
+            matrix, colorTransform, blendMode,
             filterBounds, params
         );
 
