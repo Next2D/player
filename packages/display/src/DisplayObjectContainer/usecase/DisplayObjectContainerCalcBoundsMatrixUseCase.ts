@@ -19,6 +19,15 @@ import {
 } from "../../DisplayObjectUtil";
 
 /**
+ * @description Shape の範囲の受け取り先。受け取った直後に 4 値を読むので、入れ子で呼ばれても混ざらない
+ *              Receives the bounds of a Shape. All four values are read right away, so nested calls never mix them
+ *
+ * @type {Float32Array}
+ * @private
+ */
+const $shapeBounds: Float32Array = new Float32Array(4);
+
+/**
  * @description DisplayObjectContainerのバウンディングボックスを計算
  *              Calculate the bounding box of the DisplayObjectContainer
  *
@@ -81,10 +90,17 @@ export const execute = <C extends DisplayObjectContainer>(
             continue;
         }
 
-        let bounds: Float32Array;
         if (child.isShape) {
-            bounds = shapeCalcBoundsMatrixUseCase(child as Shape, tMatrix, is_render);
-        } else if (child.isContainerEnabled) {
+            shapeCalcBoundsMatrixUseCase(child as Shape, tMatrix, is_render, $shapeBounds);
+            xMin = Math.min(xMin, $shapeBounds[0]);
+            yMin = Math.min(yMin, $shapeBounds[1]);
+            xMax = Math.max(xMax, $shapeBounds[2]);
+            yMax = Math.max(yMax, $shapeBounds[3]);
+            continue;
+        }
+
+        let bounds: Float32Array;
+        if (child.isContainerEnabled) {
             bounds = execute(child as DisplayObjectContainer, tMatrix, is_render);
         } else if (child.isText) {
             bounds = textFieldCalcBoundsMatrixUseCase(child as TextField, tMatrix);
