@@ -42,7 +42,8 @@ fn main(input: VertexInput) -> VertexOutput {
     let pos = contextMatrix * vec3<f32>(input.position, 1.0);
     let ndc = vec2<f32>(pos.x * 2.0 - 1.0, pos.y * 2.0 - 1.0);
     output.position = vec4<f32>(ndc.x, ndc.y * yFlipSign, 0.0, 1.0);
-    let uvPos = gradient.inverseMatrix * vec3<f32>(input.position, 1.0);
+    let source = select(input.position, input.bezier, gradient.contextMatrix0.w > 0.5);
+    let uvPos = gradient.inverseMatrix * vec3<f32>(source, 1.0);
     output.v_uv = uvPos.xy;
     output.bezier = input.bezier;
     output.color = gradient.color;

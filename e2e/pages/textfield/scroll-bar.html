@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>E2E: 文字のスクロールバー</title>
+    <style>* { margin: 0; padding: 0; } body { background: #fff; overflow: hidden; }</style>
+    <script defer type="module" src="/src/index.ts"></script>
+</head>
+<body>
+<script type="module">
+// スクロールバーは出てすぐ消えるので、消える動きを止め、同じ大きさの普通の角丸の図形を横に並べる
+window.addEventListener("DOMContentLoaded", async () => {
+    const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+    const { Shape, Sprite } = next2d.display;
+    const { TextField } = next2d.text;
+
+    window.__bars = [];
+    const add = (parent, x, y, width, height, direction, value) => {
+        const text = new TextField();
+        text.multiline = direction === "y";
+        text.x = x;
+        text.y = y;
+        text.width = width;
+        text.height = height;
+        text.text = direction === "y"
+            ? Array.from({ "length": 9 }, (_, idx) => `L${idx}`).join("\n")
+            : "Line ".repeat(24);
+        parent.addChild(text);
+
+        if (direction === "y") {
+            text.scrollY = value;
+        } else {
+            text.scrollX = value;
+        }
+
+        const bar = direction === "y" ? text.yScrollShape : text.xScrollShape;
+        bar.getLocalVariable("job").stop();
+        bar.alpha = 1;
+
+        const shift = direction === "y" ? [8, 0] : [0, 8];
+        const expected = parent.addChild(new Shape());
+        expected.graphics.beginFill("#000", 0.3).drawRoundRect(0, 0, bar.width, bar.height, 3);
+        expected.x = bar.x + shift[0];
+        expected.y = bar.y + shift[1];
+
+        const matrix = parent.concatenatedMatrix;
+        window.__bars.push({
+            "region": [
+                Math.floor(bar.x * matrix.a + matrix.tx) - 1, Math.floor(bar.y * matrix.d + matrix.ty) - 1,
+                Math.ceil(bar.width * matrix.a) + 3, Math.ceil(bar.height * matrix.d) + 3
+            ],
+            "shift": shift.map((v) => v * matrix.a)
+        });
+    };
+
+    add(root, 10, 10, 90, 60, "y", 3);
+    add(root, 130, 10, 90, 36, "y", 20);
+    add(root, 250, 10, 90, 100, "y", 1);
+    add(root, 10, 130, 90, 40, "x", 3);
+    add(root, 130, 130, 90, 40, "x", 50);
+
+    const sprite = root.addChild(new Sprite());
+    sprite.x = 250;
+    sprite.y = 130;
+    sprite.scaleX = sprite.scaleY = 1.5;
+    add(sprite, 0, 0, 90, 60, "y", 10);
+    window.__E2E_RENDER_COMPLETE__ = true;
+});
+</script>
+</body>
+</html>

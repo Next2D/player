@@ -25,7 +25,7 @@ struct BitmapUniforms {
     width: f32,
     height: f32,
     repeat: f32,
-    _pad: f32,
+    hasPatternPosition: f32,
     color: vec4<f32>,
     contextMatrix0: vec4<f32>,
     contextMatrix1: vec4<f32>,
@@ -42,9 +42,10 @@ fn main(input: VertexInput) -> VertexOutput {
     let clipX = transformedPos.x * 2.0 - 1.0;
     let clipY = (transformedPos.y * 2.0 - 1.0) * yFlipSign;
     output.position = vec4<f32>(clipX, clipY, 0.0, 1.0);
-    output.bezier = input.bezier;
+    let hasPatternPosition = bitmap.hasPatternPosition > 0.5;
+    output.bezier = select(input.bezier, vec2<f32>(0.5, 0.5), hasPatternPosition);
     output.color = bitmap.color;
-    output.worldPos = input.position;
+    output.worldPos = select(input.position, input.bezier, hasPatternPosition);
     return output;
 }
 `;
