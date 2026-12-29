@@ -95,6 +95,22 @@ describe("CacheIdRegistry (実行環境のハッシュ)", () =>
         expect(registry.acquireBitmap({}, buffer, width, height)).not.toBe(second);
     });
 
+    it("表示した後に書き換えた大きな画像を、書き換えた後と同じ中身の別の画像と取り違えない", async () =>
+    {
+        const registry = await load(hash);
+        const width = 256, height = 256;
+        const buffer = new Uint8Array(width * height * 4).fill(9);
+        const first = registry.acquireBitmap({}, buffer, width, height);
+
+        // 区間の外だけを、渡し直さずに書き換える
+        buffer[1024 + 100] = 1;
+        const second = registry.acquireBitmap({}, buffer.slice(), width, height);
+        expect(second).not.toBe(first);
+
+        // 全体を調べて登録した画像とは、同じ中身なら ID を共有する
+        expect(registry.acquireBitmap({}, buffer.slice(), width, height)).toBe(second);
+    });
+
     it("区間の外だけが違う画像が多くても、全体を調べるのは 1 枚につき 1 回だけ", async () =>
     {
         let whole = 0;
@@ -113,6 +129,7 @@ describe("CacheIdRegistry (実行環境のハッシュ)", () =>
             ids.add(registry.acquireBitmap({}, image, width, height));
         }
         expect(ids.size).toBe(count);
-        expect(whole).toBe(count);
+        // 1 枚目は比べる相手がいないので、全体を調べない
+        expect(whole).toBe(count - 1);
     });
 });
