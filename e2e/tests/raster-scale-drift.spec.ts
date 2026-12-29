@@ -17,13 +17,16 @@ const measure = async (page: Page, query: string): Promise<{ "width": number; "h
         const sum = (length: number, get: (idx: number) => number): number =>
             Array.from({ length }, (_, idx) => get(idx)).reduce((total, value) => total + value, 0);
         return {
-            "width": sum(width, (x) => cover(x, 60)),
+            "width": sum(width, (x) => cover(x, 40)),
             "height": sum(height, (y) => cover(100, y))
         };
     }, source);
 };
 
-for (const type of ["shape", "rotate", "cache", "batch", "text", "redraw"]) {
+for (const type of [
+    "shape", "rotate", "cache", "batch", "text", "redraw",
+    "filter", "filter-rotate", "filter-text", "filter-cache", "filter-cache-text"
+]) {
     test(`倍率を少し変えたとき、使い回した絵が正しい大きさで表示される (${type})`, async ({ page }) => {
         await page.setViewportSize({ "width": 600, "height": 600 });
         const direct  = await measure(page, `type=${type}&direct`);

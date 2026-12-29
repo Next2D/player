@@ -13,17 +13,19 @@
 <script type="module">
     // 幅 1000 のものを 0.4951 倍で表示してから、0.5049 倍にする。
     // 絵の使い回しのキーは、どちらも 0.50 になる
-    // ?type=shape | rotate | cache | batch | text | redraw  &direct を付けると、最初から 0.5049 倍で表示する
+    // filter-cache と filter-cache-text は、cacheAsBitmap を付けて親だけを 0.5049 倍にする (direct では cacheAsBitmap を付けない)
+    // ?type=shape | rotate | cache | batch | text | redraw | filter | filter-rotate | filter-text | filter-cache | filter-cache-text  &direct を付けると、最初から 0.5049 倍で表示する
     window.addEventListener("DOMContentLoaded", async () => {
         const params = new URLSearchParams(location.search);
         const type = params.get("type");
         const root = await next2d.createRootMovieClip(600, 600, 60, { "bgColor": "#ffffff" });
-        const { Shape } = next2d.display;
+        const { Shape, Sprite } = next2d.display;
         const { Matrix } = next2d.geom;
         const { TextField } = next2d.text;
 
         const targets = [];
-        if (type === "text" || type === "redraw") {
+        const parentOnly = type.startsWith("filter-cache");
+        if (type.endsWith("text") || type === "redraw") {
             const text = new TextField();
             text.width = 1000;
             text.height = 100;
@@ -44,15 +46,33 @@
         for (const target of targets) {
             target.x = 50;
             target.y = 20;
-            if (type === "rotate") {
+            if (type.endsWith("rotate")) {
                 target.x = 120;
                 target.rotation = 90;
+            }
+            if (type.startsWith("filter")) {
+                // 色を変えないフィルター
+                target.filters = [new next2d.filters.ColorMatrixFilter([
+                    1, 0, 0, 0, 0,
+                    0, 1, 0, 0, 0,
+                    0, 0, 1, 0, 0,
+                    0, 0, 0, 1, 0
+                ])];
+            }
+            if (parentOnly) {
+                if (!params.has("direct")) {
+                    target.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+                }
+                const parent = root.addChild(new Sprite());
+                parent.scaleX = parent.scaleY = 0.5049;
+                parent.addChild(target);
+                continue;
             }
             root.addChild(target);
         }
 
         const setScale = async (scale) => {
-            for (const target of targets) {
+            for (const target of parentOnly ? [] : targets) {
                 target.scaleX = target.scaleY = scale;
             }
             for (let idx = 0; idx < 10; ++idx) {

@@ -2280,7 +2280,7 @@ export class Context
      * @param  {boolean}      _updated        - 更新フラグ / Updated flag
      * @param  {number}       width           - 幅 / Width
      * @param  {number}       height          - 高さ / Height
-     * @param  {boolean}      _is_bitmap      - ビットマップかどうか / Whether it is a bitmap
+     * @param  {boolean}      _is_scaled      - 描いたときの倍率から表示の倍率へ伸縮するかどうか / Whether to scale from the raster scale to the displayed one
      * @param  {Float32Array} matrix          - 変換行列 / Transform matrix
      * @param  {Float32Array} color_transform - カラー変換パラメータ / Color transform parameters
      * @param  {IBlendMode}   blend_mode      - ブレンドモード / Blend mode
@@ -2294,7 +2294,7 @@ export class Context
         _updated: boolean,
         width: number,
         height: number,
-        _is_bitmap: boolean,
+        _is_scaled: boolean,
         matrix: Float32Array,
         color_transform: Float32Array,
         blend_mode: IBlendMode,
@@ -2324,7 +2324,7 @@ export class Context
             node,
             width,
             height,
-            _is_bitmap,
+            _is_scaled,
             matrix,
             color_transform,
             blend_mode,

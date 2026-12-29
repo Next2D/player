@@ -5,6 +5,7 @@ import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObj
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectIsFilterSourceScaledService } from "../../DisplayObject/service/DisplayObjectIsFilterSourceScaledService";
 import { execute as displayObjectIsRasterScaleDriftedService } from "../../DisplayObject/service/DisplayObjectIsRasterScaleDriftedService";
 import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
@@ -248,7 +249,10 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
         $context.applyFilter(
             node, `${filterKeyNumber}`, updated,
-            width, height, isBitmap,
+            width, height,
+            isBitmap || displayObjectIsFilterSourceScaledService(
+                node, matrix, xMax - xMin, yMax - yMin, width, height
+            ),
             matrix, colorTransform, displayObjectGetBlendModeService(blendMode),
             filterBounds, params
         );
