@@ -7,56 +7,57 @@ DisplayObject is the base class for all display objects in Next2D Player.
 ### Read-only Properties
 
 | Property | Type | Description |
-|----------|------|-------------|
+|-----------|------|------|
 | `instanceId` | number | Unique instance ID of DisplayObject |
-| `isSprite` | boolean | Returns whether Sprite functions are possessed |
-| `isInteractive` | boolean | Returns whether InteractiveObject functions are possessed |
+| `isSprite` | boolean | Returns whether the display object has Sprite functionality |
+| `isInteractive` | boolean | Returns whether the display object has InteractiveObject functionality |
 | `isContainerEnabled` | boolean | Returns whether the display object has container functionality |
 | `isTimelineEnabled` | boolean | Returns whether the display object has MovieClip functionality |
 | `isShape` | boolean | Returns whether the display object has Shape functionality |
+| `isShapeBatch` | boolean | Returns true for a ShapeBatch and false otherwise |
 | `isVideo` | boolean | Returns whether the display object has Video functionality |
 | `isText` | boolean | Returns whether the display object has Text functionality |
 | `concatenatedMatrix` | Matrix | Combined transformation matrix up to root level |
-| `dropTarget` | DisplayObject \| null | Display object over which the sprite is being dragged or dropped |
+| `dropTarget` | Sprite \| null | The Sprite currently being dragged. Returns null when the drag ends |
 | `loaderInfo` | LoaderInfo \| null | Loading information for the file to which this display object belongs |
 | `mouseX` | number | X coordinate of the mouse relative to the DisplayObject's reference point (pixels) |
 | `mouseY` | number | Y coordinate of the mouse relative to the DisplayObject's reference point (pixels) |
-| `root` | MovieClip \| Sprite \| null | The root DisplayObjectContainer of the DisplayObject |
+| `root` | MovieClip \| Sprite \| null | The root object directly under the stage. For example, if you call `stage.addChild(shape)`, `shape.root` is the Shape itself, despite the declared type |
 
 ### Read-write Properties
 
 | Property | Type | Description |
-|----------|------|-------------|
+|-----------|------|------|
 | `name` | string | Name. Used by getChildByName() (default: "") |
-| `startFrame` | number | Start frame (default: 1) |
-| `endFrame` | number | End frame (default: 0) |
+| `startFrame` | number | Start frame when placed on a timeline (default: 1) |
+| `endFrame` | number | End frame when placed on a timeline (default: 0) |
 | `isMask` | boolean | Indicates whether the DisplayObject is set as a mask (default: false) |
-| `parent` | Sprite \| MovieClip \| null | The DisplayObjectContainer parent of this DisplayObject |
-| `alpha` | number | Alpha transparency value (0.0-1.0, default: 1.0) |
-| `blendMode` | string | Blend mode to use (default: BlendMode.NORMAL) |
-| `filters` | Array \| null | Array of filter objects associated with the display object |
+| `parent` | DisplayObjectContainer \| null | Parent container. For a direct child of the stage, this is `stage` |
+| `alpha` | number | Opacity (default: 1). Assigned values are clamped to the range 0–1. Depending on the ColorTransform, the returned value can fall outside this range |
+| `blendMode` | IBlendMode | Blend mode to use (default: BlendMode.NORMAL) |
+| `filters` | IFilterArray \| null | Array of [filters](/en/reference/player/filters) (nine types available), or null |
 | `height` | number | Height of the display object (in pixels) |
 | `width` | number | Width of the display object (in pixels) |
 | `colorTransform` | ColorTransform | ColorTransform of the display object |
 | `matrix` | Matrix | Matrix of the display object |
 | `rotation` | number | Rotation angle of the DisplayObject instance (in degrees) |
-| `scale9Grid` | Rectangle \| null | Currently active scaling grid |
+| `scale9Grid` | Rectangle \| null | Center region for nine-slice scaling of a Shape. Ignored when the Shape itself is rotated, skewed, or drawn as a mask |
 | `scaleX` | number | Horizontal scale value of the object applied from the reference point |
 | `scaleY` | number | Vertical scale value of the object applied from the reference point |
 | `visible` | boolean | Whether the display object is visible (default: true) |
-| `cacheAsBitmap` | Matrix \| null | Matrix for bitmap caching. **Only scale values (a, d) can be set** (b, c, tx, ty are ignored). 1.0-based, applied relative to the displayObject's own scaleX/scaleY. Cache quality = specified Matrix × own scale × stage scale. Independent of ancestor transforms for caching, but ancestor transforms are applied when drawing. Hit tests, width, and height remain vector-based. **Applicable to: Shape, TextField, Sprite, MovieClip** (not applicable to Video as it has fixed image dimensions) (default: null) |
+| `cacheAsBitmap` | Matrix \| null | Caches the rendered content as a bitmap. The specified scale also affects the display size (default: null) |
 | `x` | number | X coordinate relative to the local coordinates of the parent DisplayObjectContainer |
 | `y` | number | Y coordinate relative to the local coordinates of the parent DisplayObjectContainer |
 
 ## Methods
 
 | Method | Return Type | Description |
-|--------|-------------|-------------|
-| `getBounds(targetDisplayObject)` | Rectangle | Returns a rectangle that defines the area of the display object relative to the coordinate system of the specified DisplayObject |
+|---------|--------|------|
+| `getBounds(targetDisplayObject = null)` | Rectangle | Returns the bounding box in the specified coordinate system. Defaults to stage coordinates |
 | `globalToLocal(point)` | Point | Converts the point object from Stage (global) coordinates to the display object's (local) coordinates |
 | `localToGlobal(point)` | Point | Converts the point object from the display object's (local) coordinates to Stage (global) coordinates |
-| `hitTestObject(targetDisplayObject)` | boolean | Evaluates a DisplayObject's drawing range to see if it overlaps or intersects |
-| `hitTestPoint(x, y, shapeFlag)` | boolean | Evaluates the display object to see if it overlaps or intersects with the point specified by x and y parameters |
+| `hitTestObject(targetDisplayObject)` | boolean | Checks whether the bounding boxes of two display objects intersect |
+| `hitTestPoint(x, y, shapeFlag = false)` | boolean | Tests a point in stage coordinates against the bounding box. Pass true to test against the actual shape |
 | `getLocalVariable(key)` | any | Get a value from the local variable space of the class |
 | `setLocalVariable(key, value)` | void | Store values in the local variable space of the class |
 | `hasLocalVariable(key)` | boolean | Determines if there is a value in the local variable space of the class |
@@ -71,8 +72,10 @@ DisplayObject is the base class for all display objects in Next2D Player.
 ## Blend Modes
 
 | Constant | Description |
-|----------|-------------|
+|------|------|
 | `BlendMode.NORMAL` | Normal display |
+| `BlendMode.LAYER` | Composites all children as a single layer |
+| `BlendMode.SUBTRACT` | Subtract |
 | `BlendMode.ADD` | Additive |
 | `BlendMode.MULTIPLY` | Multiply |
 | `BlendMode.SCREEN` | Screen |
@@ -85,15 +88,19 @@ DisplayObject is the base class for all display objects in Next2D Player.
 | `BlendMode.ALPHA` | Alpha |
 | `BlendMode.ERASE` | Erase |
 
+Set the blend mode to the string `"copy"` to replace the destination color with the source color.
+
 ## Usage Example
 
 ```typescript
-const { Sprite } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { BlurFilter } = next2d.filters;
 
 const sprite = new Sprite();
+const shape = sprite.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 60).endFill();
 
-// Position and size
+// Position, scale, and rotation
 sprite.x = 100;
 sprite.y = 200;
 sprite.scaleX = 1.5;
@@ -103,7 +110,7 @@ sprite.rotation = 30;
 // Display control
 sprite.alpha = 0.8;
 sprite.visible = true;
-sprite.blendMode = "add";
+sprite.blendMode = "normal";
 
 // Filters
 sprite.filters = [
@@ -117,35 +124,44 @@ stage.addChild(sprite);
 ### Coordinate Transformation Example
 
 ```typescript
+const { Shape } = next2d.display;
 const { Point } = next2d.geom;
+const displayObject = new Shape();
+displayObject.x = 40;
+displayObject.y = 20;
 
 // Convert global coordinates to local coordinates
 const globalPoint = new Point(100, 100);
-const localPoint = displayObject.globalToLocal(globalPoint);
+const localPoint = displayObject.globalToLocal(globalPoint); // (60, 80)
 
 // Convert local coordinates to global coordinates
 const localPos = new Point(0, 0);
-const globalPos = displayObject.localToGlobal(localPos);
+const globalPos = displayObject.localToGlobal(localPos); // (40, 20)
 ```
 
 ### Collision Detection Example
 
 ```typescript
-// Detection with bounding box
-const hit1 = displayObject.hitTestPoint(100, 100, false);
+const { Shape } = next2d.display;
+const circle = new Shape();
+circle.graphics.beginFill(0x3498db).drawCircle(50, 50, 50).endFill();
 
-// Detection with actual shape
-const hit2 = displayObject.hitTestPoint(100, 100, true);
+console.log(circle.hitTestPoint(5, 5));       // true (inside the bounding box)
+console.log(circle.hitTestPoint(5, 5, true)); // false (outside the circle)
 
-// Collision detection with another DisplayObject
-if (obj1.hitTestObject(obj2)) {
-    console.log("Collision detected");
-}
+const box = new Shape();
+box.graphics.beginFill(0xff0000).drawRect(40, 40, 20, 20).endFill();
+console.log(circle.hitTestObject(box)); // true
 ```
+
+`hitTestPoint(x, y, true)` tests the fill of a Shape. It ignores stroke width, so a shape with only a stroke never registers a hit. For a loaded image, the test covers the entire rectangle, including transparent areas.
 
 ### Variable Operations Example
 
 ```typescript
+const { Sprite } = next2d.display;
+const displayObject = new Sprite();
+
 // Local variable operations
 displayObject.setLocalVariable("score", 100);
 const score = displayObject.getLocalVariable("score");
@@ -156,77 +172,58 @@ if (displayObject.hasLocalVariable("score")) {
 // Global variable operations
 displayObject.setGlobalVariable("gameState", "playing");
 const state = displayObject.getGlobalVariable("gameState");
-displayObject.clearGlobalVariable(); // Clear all
+displayObject.deleteGlobalVariable("gameState");
 ```
 
 ### cacheAsBitmap Example
 
-`cacheAsBitmap` caches vector drawings or containers as bitmaps, improving performance by reusing the cached texture from the second frame onward.
+`cacheAsBitmap` lets the player reuse vector graphics in a Shape, text in a TextField, or the contents of a Sprite or MovieClip as a bitmap. It has no effect on Video or ShapeBatch.
 
-**Applicable classes:**
-- `Shape` — Cache vector drawings
-- `TextField` — Cache text rendering
-- `Sprite` — Cache containers and all their children together
-- `MovieClip` — Cache containers and all their children together
+Caching can reduce rendering costs for objects whose contents stay the same. Common examples include the following.
 
-> ⚠️ Not applicable to `Video`. Since Video has fixed image dimensions, caching provides no benefit.
+- Static backgrounds and UI elements such as panels and icons
+- Complex shapes with many paths
+- Objects animated by changing only their position or opacity
 
-**Matrix restriction:**
-Only scale values (a, d) can be set in the Matrix. Rotation (b, c) and translation (tx, ty) are ignored.
+If you change the object's own scale every frame, the player rebuilds the cache every frame, eliminating the benefit of caching.
 
-```typescript
-// ✅ Correct usage (scale only)
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);  // 1x scale
-shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);  // 2x quality
-
-// ❌ Rotation/translation values are ignored
-shape.cacheAsBitmap = new Matrix(1, 0.5, 0.5, 1, 100, 200);  // b, c, tx, ty ignored
-```
-
-**Use cases:**
-
-1. **Fast-moving animations** — Objects moving at high speed have low visual clarity, so quality loss from caching is barely noticeable while providing significant performance gains
-2. **Static backgrounds and UI elements** — Caching unchanging UI elements (panels, decorations, icons) eliminates per-frame redraw costs
-3. **Complex vector drawings** — Caching Shapes with many paths dramatically reduces drawing overhead
+In most cases, use `new Matrix()` for a scale of 1. **The matrix scale affects both the cache resolution and the display size.** For `new Matrix(a, b, c, d, tx, ty)`, the horizontal scale is `√(a² + b²)` and the vertical scale is `√(c² + d²)`. The player ignores the translation values `tx` and `ty`.
 
 ```typescript
-const { Shape, Sprite } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
-// Cache at 1x scale (1.0-based = relative to displayObject's own scaleX/scaleY)
-const shape = new Shape();
-shape.graphics.beginFill(0xFF0000).drawCircle(50, 50, 40).endFill();
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+const parent = stage.addChild(new Sprite());
+const shape = parent.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 80).endFill();
+shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);
 
-// Cache at 2x resolution (2x the object's own scale quality)
-const hqShape = new Shape();
-hqShape.graphics.beginFill(0x00FF00).drawRect(0, 0, 100, 80).endFill();
-hqShape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);
+console.log(shape.width, shape.height);       // 200, 160
+console.log(shape.scaleX, shape.scaleY);       // 2, 2
+console.log(shape.hitTestPoint(150, 40));      // true
+console.log(shape.getBounds(shape).width);    // 100
+console.log(shape.getBounds(parent).width);   // 100
 
-// scaleX/scaleY are reflected (cache quality = Matrix × own scale × stage scale)
-shape.scaleX = 2; // Cache quality: 1 × 2 × stageScale
-shape.scaleY = 2;
-
-// Parent scale does not affect cache quality (but is applied when drawing)
-const container = new Sprite();
-container.scaleX = 3;
-container.scaleY = 3;
-container.addChild(shape);
-
-// Hit tests, width, and height remain vector-based
-const bounds = shape.getBounds(shape); // Returns vector bounds
-
-// Disable caching
-shape.cacheAsBitmap = null;
+// Restore the original display size
+shape.scaleX = 0.5;
+shape.scaleY = 0.5;
+console.log(shape.width, shape.height);       // 100, 80
 ```
+
+- `width` and `height` include the cache scale. For example, a 100 × 80 shape displays at 200 × 160 with a cache scale of 2.
+- Reading `scaleX` or `scaleY` returns a value that includes the cache scale. The player applies the scale again to any value you assign, so avoid assignments like `shape.scaleX = shape.scaleX`.
+- `hitTestPoint()` accounts for the object's own cache scale in both bounding box and shape tests. `getBounds()` and `hitTestObject()` ignore that scale, so their results may differ from what you see on screen.
+- `matrix`, `concatenatedMatrix`, `localToGlobal()`, and `globalToLocal()` exclude the cache scale.
+
+On each axis, the cache resolution depends on the matrix scale × the absolute value of the object's assigned scale × the stage scale. In the example above, setting the object's scale to 0.5 brings the resolution back to its original value (`2 × 0.5`).
 
 ### cacheAsBitmap on DisplayObjectContainer
 
 You can also set `cacheAsBitmap` on `DisplayObjectContainer` subclasses such as `Sprite` and `MovieClip`.
-All child elements are rendered into a single texture and cached, reused on subsequent frames.
+The player renders all children into a single texture and reuses it on subsequent frames.
 
 ```typescript
-const { Shape, Sprite, MovieClip } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 // Sprite with multiple children
@@ -239,54 +236,32 @@ circle.graphics.beginFill(0x00FF00).drawCircle(50, 40, 30).endFill();
 sprite.addChild(circle);
 
 // Cache the entire container as a bitmap
-sprite.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-
-// Also applicable to MovieClip
-const mc = new MovieClip();
-mc.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-
-// Disable caching (resumes normal rendering next frame)
-sprite.cacheAsBitmap = null;
+sprite.cacheAsBitmap = new Matrix();
+stage.addChild(sprite);
 ```
 
-**Cache behavior:**
-- When the scale of the object or its ancestors changes, the cache is invalidated and regenerated on the next frame
-- Position changes (x, y) preserve the cache — only the drawing position is updated
-- During animations with frequent scale changes, the cache is regenerated every frame, so caching is most effective after animations complete and the object is static
+The player reuses the cache when you move the container or change the scale of a parent or other ancestor. It rebuilds the cache when the container's own scale or the stage's rendering scale changes.
 
-**Notes:**
-- **Only scale values can be set in the Matrix** (rotation and translation are ignored)
-- **Not applicable to Video** (fixed-size image data)
-- While cached, changes to children (add/remove/property changes) are not reflected on screen
-- Cache is automatically invalidated when `stage.rendererScale` changes
-- When both `filter` and `cacheAsBitmap` are set, `cacheAsBitmap` takes priority
+While the player reuses the cache, changes to children may be missing from the display. Disable caching with `sprite.cacheAsBitmap = null` while the contents are changing.
+
+**When you set `cacheAsBitmap` on a Sprite or MovieClip, its own `filters` have no visible effect.** Shape and TextField support both features together.
 
 ## Class Identification (namespace)
 
-Do not use `constructor.name` to identify the class. In production builds, class names change due to minification.
+Use flags such as `isSprite`, `isShape`, `isShapeBatch`, and `isTimelineEnabled` to check a display object's capabilities. For example, both `isSprite` and `isTimelineEnabled` are true for a MovieClip.
 
-Instead, use the `namespace` property (instance and static).
+Use `namespace` to compare class names because `constructor.name` can change during the build. DisplayObject and ShapeBatch have no `namespace`. Access the stage through `next2d.display.stage`.
 
 ```typescript
-const { Stage, Sprite } = next2d.display;
-
-// ❌ NG: class names change with minification, so identification breaks after the build
-if (displayObject.constructor.name === "Stage") { /* ... */ }
-
-// ✅ OK: identify by the instance's namespace
-if (displayObject.namespace === "next2d.display.Stage") { /* ... */ }
-
-// ✅ OK: comparing with the static namespace also prevents typos
-if (displayObject.namespace === Stage.namespace) { /* ... */ }
-
-// ✅ OK: the isStage flag can also be used (a readonly property that only Stage has)
-if (displayObject.isStage) { /* ... */ }
+const { MovieClip, stage } = next2d.display;
+const mc = new MovieClip();
+console.log(mc.isTimelineEnabled); // true
+console.log(mc.namespace === MovieClip.namespace); // true
+console.log(stage.namespace); // "next2d.display.Stage"
 ```
 
-**Main classes that have namespace:**
-
 | Class | namespace value |
-|-------|-----------------|
+|--------|----------------|
 | `Stage` | `"next2d.display.Stage"` |
 | `Sprite` | `"next2d.display.Sprite"` |
 | `MovieClip` | `"next2d.display.MovieClip"` |
@@ -294,8 +269,6 @@ if (displayObject.isStage) { /* ... */ }
 | `Loader` | `"next2d.display.Loader"` |
 | `TextField` | `"next2d.display.TextField"` |
 | `Video` | `"next2d.media.Video"` |
-
-**Note:** For capability checks that include inheritance, use the `isStage` / `isSprite` / `isShape` / `isText` / `isVideo` / `isContainerEnabled` / `isTimelineEnabled` flags. Use `namespace` for exact class matching.
 
 ## Related
 

@@ -108,12 +108,12 @@ DisplayObject (基底クラス)
 ├── InteractiveObject
 │   ├── DisplayObjectContainer
 │   │   ├── Sprite
-│   │   ├── MovieClip
+│   │   │   └── MovieClip
 │   │   └── Stage
 │   └── TextField
 ├── Shape
-├── Video
-└── Bitmap
+├── ShapeBatch
+└── Video
 ```
 
 ### DisplayObjectContainer
@@ -139,47 +139,76 @@ DisplayObject (基底クラス)
 
 ## 基本的な使い方
 
+Playerを起動するには、ステージの幅、高さ、フレームレート（1〜60fps）を指定します。`createRootMovieClip()` の戻り値は `Promise<Sprite>` です。`await` すると描画の準備が整った時点で、ステージに追加されたルートの `Sprite` を取得できます。タイムラインを使う場合は、ルートに `MovieClip` を追加します。
+
 ```typescript
-const { MovieClip } = next2d.display;
+const { MovieClip, Shape } = next2d.display;
 const { DropShadowFilter } = next2d.filters;
 
-// ルートMovieClipを作成
 const root = await next2d.createRootMovieClip(800, 600, 60, {
-    tagId: "container",
     bgColor: "#ffffff"
 });
 
-// MovieClipの作成
-const mc = new MovieClip();
-root.addChild(mc);
+const mc = root.addChild(new MovieClip());
+const shape = mc.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 60).endFill();
 
-// 位置とサイズの設定
 mc.x = 100;
 mc.y = 100;
-mc.scaleX = 2;
-mc.scaleY = 2;
-mc.rotation = 45;
-
-// フィルターの適用
-mc.filters = [
-    new DropShadowFilter(4, 45, 0x000000, 0.5)
-];
+mc.rotation = 15;
+mc.filters = [new DropShadowFilter(4, 45, 0x000000, 0.5)];
 ```
+
+### 起動オプション
+
+`createRootMovieClip()` の第4引数と `next2d.load()` の第2引数には、次のオプションを指定できます。
+
+| オプション | 型 | 説明 |
+|-----------|------|------|
+| `tagId` | string | Playerを配置するHTML要素のID |
+| `width`, `height` | number | 表示領域の幅と高さ（ピクセル）。両方を指定します |
+| `fullScreen` | boolean | ウィンドウ全体に表示するかどうか |
+| `bgColor` | string | 背景色（例：`"#ffffff"`） |
+| `cacheStoreLimit` | number | キャッシュの最大件数。未指定または0で無制限。上限を超えると、長く使われていないものから削除します |
+
+### captureToCanvas
+
+起動後に `next2d.captureToCanvas(displayObject, options?)` を呼ぶと、指定した表示オブジェクトをCanvasに描画できます。戻り値は `Promise<HTMLCanvasElement>` です。
+
+```typescript
+const { Shape } = next2d.display;
+const shape = new Shape();
+shape.graphics.beginFill(0x3498db).drawCircle(32, 32, 32).endFill();
+
+const canvas = await next2d.captureToCanvas(shape, {
+    bgColor: "#ffffff",
+    bgAlpha: 1
+});
+console.log(canvas.toDataURL());
+```
+
+背景色と不透明度のほか、変換行列（`matrix`）、色変換（`colorTransform`）、出力先（`canvas`）、動画との同期（`videoSync`）を指定できます。
 
 ## JSONデータの読み込み
 
-Open Animation Toolで作成したJSONファイルを読み込んで描画：
+次の例では、Open Animation Toolで書き出した `animation.json` をHTMLと同じディレクトリに置きます。JSONからPlayerを起動するときは `next2d.load()` を使います。ステージのサイズとフレームレートにはJSONの設定が使われます。
 
 ```typescript
-const { Loader } = next2d.display;
+await next2d.load("animation.json");
+```
+
+起動済みのPlayerにアニメーションを追加する場合は `Loader` を使います。`Loader` 単体ではPlayerは起動しません。取得済みのJSONオブジェクトは `await loader.loadJSON(json)` で読み込めます。
+
+```typescript
+const { Loader, stage } = next2d.display;
 const { URLRequest } = next2d.net;
 
 const loader = new Loader();
 await loader.load(new URLRequest("animation.json"));
-
-// 読み込み完了後、直接contentにアクセス
-const mc = loader.content;
-stage.addChild(mc);
+const content = loader.content;
+if (content) {
+    stage.addChild(content);
+}
 ```
 
 ## 関連ドキュメント
@@ -187,8 +216,9 @@ stage.addChild(mc);
 ### 表示オブジェクト
 - [DisplayObject](/ja/reference/player/display-object) - 全ての表示オブジェクトの基底クラス
 - [MovieClip](/ja/reference/player/movie-clip) - タイムラインアニメーション
-- [Sprite](/ja/reference/player/sprite) - グラフィックス描画とインタラクション
-- [Shape](/ja/reference/player/shape) - 軽量なベクター描画
+- [Sprite](/ja/reference/player/sprite) - 子オブジェクトの管理とポインター操作
+- [Shape](/ja/reference/player/shape) - ベクター図形と画像の描画
+- [ShapeBatch](/ja/reference/player/shape-batch) - 同じ図形や画像を大量にまとめて描画
 - [TextField](/ja/reference/player/text-field) - テキスト表示と入力
 - [Video](/ja/reference/player/video) - 動画再生
 
