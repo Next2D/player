@@ -459,7 +459,7 @@ export class DisplacementMapFilter extends BitmapFilter
                 ? this._$bitmapBuffer.slice()
                 : null,
             this._$bitmapWidth, this._$bitmapHeight,
-            this._$mapPointX, this._$mapPointX, this._$componentX, this._$componentY,
+            this._$mapPointX, this._$mapPointY, this._$componentX, this._$componentY,
             this._$scaleX, this._$scaleY, this._$mode, this._$color, this._$alpha
         );
     }

@@ -7,10 +7,12 @@ import {
     GamepadEvent,
     HTTPStatusEvent,
     IOErrorEvent,
+    KeyboardEvent,
     PointerEvent,
     JobEvent,
     ProgressEvent,
-    VideoEvent
+    VideoEvent,
+    WheelEvent
 } from "@next2d/events";
 
 const events: IEvents = {
@@ -21,10 +23,12 @@ const events: IEvents = {
     GamepadEvent,
     HTTPStatusEvent,
     IOErrorEvent,
+    KeyboardEvent,
     PointerEvent,
     JobEvent,
     ProgressEvent,
-    VideoEvent
+    VideoEvent,
+    WheelEvent
 };
 
 Object.entries(events).forEach(([key, EventClass]) =>

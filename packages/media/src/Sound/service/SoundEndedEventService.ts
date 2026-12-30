@@ -14,7 +14,7 @@ export const execute = (sound: Sound): void =>
 {
     if (sound.canLoop) {
 
-        sound.play();
+        sound.$replay();
 
     } else {
 

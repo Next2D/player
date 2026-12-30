@@ -174,6 +174,13 @@ export class Video extends DisplayObject
     private _$volume: number;
 
     /**
+     * @type {number}
+     * @default 0
+     * @private
+     */
+    private _$playId: number;
+
+    /**
      * @type {string}
      * @default ""
      * @private
@@ -209,6 +216,7 @@ export class Video extends DisplayObject
         this._$src       = "";
         this.$timerId    = -1;
         this._$volume    = 1;
+        this._$playId    = 0;
 
         // element
         this.$videoElement    = null;
@@ -367,12 +375,31 @@ export class Video extends DisplayObject
         this.ended  = false;
 
         this.$videoElement.volume = this._$volume;
-        await this.$videoElement.play();
+        const playId  = ++this._$playId;
+        const promise = this.$videoElement.play();
+
+        if (this.willTrigger(VideoEvent.PLAY)) {
+            this.dispatchEvent(new VideoEvent(VideoEvent.PLAY));
+        }
+
+        await promise;
+
+        // 待つ間に再生し直されたときは、新しい再生のほうが続きを行う
+        // When playback was requested again while waiting, the newer request carries on
+        if (playId !== this._$playId) {
+            return ;
+        }
 
         // 更新が二重に動かないよう、残っている予約を取り消してから始める
         // Cancel any scheduled update first so that only one update loop runs
         cancelAnimationFrame(this.$timerId);
         videoPlayEventUseCase(this);
+
+        // 始まるのを待つ間に pause() されたときは、届けない
+        // Not dispatched when pause() was called while waiting for playback to start
+        if (!this.paused && this.willTrigger(VideoEvent.PLAYING)) {
+            this.dispatchEvent(new VideoEvent(VideoEvent.PLAYING));
+        }
     }
 
     /**
