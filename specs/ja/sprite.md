@@ -26,8 +26,8 @@ classDiagram
 | `isSprite` | boolean | Yes | true | Spriteの機能を所持しているかを返却 |
 | `buttonMode` | boolean | No | false | このスプライトのボタンモードを指定します |
 | `useHandCursor` | boolean | No | true | buttonModeがtrueの場合にハンドカーソルを表示するかどうか |
-| `hitArea` | Sprite \| null | No | null | スプライトのヒット領域となる別のスプライトを指定します |
-| `soundTransform` | SoundTransform \| null | No | null | このスプライト内のサウンドを制御します |
+| `hitArea` | Sprite \| null | No | null | ポインター判定に使う別のSpriteを指定します。設定先のSpriteにも子が必要です |
+| `soundTransform` | SoundTransform \| null | No | null | MovieClip自身のフレームサウンドを制御します。親Spriteの設定は子に引き継がれません |
 
 ### DisplayObjectContainerから継承されるプロパティ
 
@@ -35,8 +35,9 @@ classDiagram
 |-----------|------|:--------:|------------|------|
 | `isContainerEnabled` | boolean | Yes | true | コンテナの機能を所持しているかを返却 |
 | `mouseChildren` | boolean | No | true | オブジェクトの子がマウスまたはユーザー入力デバイスに対応しているかどうか |
+| `children` | DisplayObject[] | Yes | [] | 直下の子を表示順に並べた配列。追加や削除にはコンテナのメソッドを使います |
 | `numChildren` | number | Yes | - | このオブジェクトの子の数を返します |
-| `mask` | DisplayObject \| null | No | null | 表示オブジェクトをマスクします |
+| `mask` | DisplayObject \| null | No | null | Shape、Sprite、MovieClipをマスクに指定できます |
 
 ### InteractiveObjectから継承されるプロパティ
 
@@ -51,7 +52,7 @@ classDiagram
 |-----------|------|:--------:|------------|------|
 | `instanceId` | number | Yes | - | DisplayObjectのユニークなインスタンスID |
 | `name` | string | No | "" | 名前を返却します。getChildByName()で使用されます |
-| `parent` | Sprite \| MovieClip \| null | No | null | このDisplayObjectの親のDisplayObjectContainerを返却 |
+| `parent` | DisplayObjectContainer \| null | No | null | 親コンテナ。ステージ直下では `stage` |
 | `x` | number | No | 0 | 親DisplayObjectContainerのローカル座標を基準にしたx座標 |
 | `y` | number | No | 0 | 親DisplayObjectContainerのローカル座標を基準にしたy座標 |
 | `width` | number | No | - | 表示オブジェクトの幅（ピクセル単位） |
@@ -59,19 +60,20 @@ classDiagram
 | `scaleX` | number | No | 1 | 基準点から適用されるオブジェクトの水平スケール値 |
 | `scaleY` | number | No | 1 | 基準点から適用されるオブジェクトの垂直スケール値 |
 | `rotation` | number | No | 0 | DisplayObjectインスタンスの元の位置からの回転角（度単位） |
-| `alpha` | number | No | 1 | 指定されたオブジェクトのアルファ透明度値（0.0〜1.0） |
+| `alpha` | number | No | 1 | 不透明度。代入時の範囲は0〜1 |
 | `visible` | boolean | No | true | 表示オブジェクトが可視かどうか |
-| `blendMode` | string | No | "normal" | 使用するブレンドモードを指定するBlendModeクラスの値 |
-| `filters` | array \| null | No | null | 表示オブジェクトに関連付けられた各フィルターオブジェクトの配列 |
+| `blendMode` | IBlendMode | No | "normal" | 使用するブレンドモードを指定するBlendModeクラスの値 |
+| `filters` | IFilterArray \| null | No | null | 表示オブジェクトに関連付けられた各フィルターオブジェクトの配列 |
+| `cacheAsBitmap` | Matrix \| null | No | null | 子を含めて全体をキャッシュします。設定中はこのSpriteの `filters` の効果が表示されません |
 | `matrix` | Matrix | No | - | 表示オブジェクトのMatrixを返します |
 | `colorTransform` | ColorTransform | No | - | 表示オブジェクトのColorTransformを返します |
 | `concatenatedMatrix` | Matrix | Yes | - | この表示オブジェクトとすべての親オブジェクトの結合されたMatrix |
-| `scale9Grid` | Rectangle \| null | No | null | 現在有効な拡大/縮小グリッド |
+| `scale9Grid` | Rectangle \| null | No | null | 9分割による拡大・縮小は子のShapeに設定します。Sprite自体には適用されません |
 | `loaderInfo` | LoaderInfo \| null | Yes | null | この表示オブジェクトが属するファイルの読み込み情報 |
-| `root` | MovieClip \| Sprite \| null | Yes | null | DisplayObjectのルートであるDisplayObjectContainer |
+| `root` | MovieClip \| Sprite \| null | Yes | null | ステージ直下のルート。`stage.addChild()` で直接追加したSpriteでは自分自身 |
 | `mouseX` | number | Yes | - | 対象のDisplayObjectの基準点からのx軸の位置（ピクセル） |
 | `mouseY` | number | Yes | - | 対象のDisplayObjectの基準点からのy軸の位置（ピクセル） |
-| `dropTarget` | Sprite \| null | Yes | null | スプライトのドラッグ先またはドロップされた先の表示オブジェクト |
+| `dropTarget` | Sprite \| null | Yes | null | 現在ドラッグしているSprite自身。終了後はnull |
 | `isMask` | boolean | No | false | マスクとしてDisplayObjectにセットされているかを示します |
 
 ## メソッド
@@ -80,35 +82,39 @@ classDiagram
 
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
-| `startDrag(lockCenter?: boolean, bounds?: Rectangle)` | void | 指定されたスプライトをユーザーがドラッグできるようにします |
-| `stopDrag()` | void | startDrag()メソッドを終了します |
+| `startDrag(lockCenter: boolean = false, bounds: Rectangle \| null = null)` | void | `lockCenter` がtrueなら、幅と高さの半分だけずらした位置をポインターに合わせます。描画範囲の左上が (0, 0) のとき、中心が合います。`bounds` で基準点の移動範囲を指定できます |
+| `stopDrag()` | void | ドラッグを終了します |
 
 ### DisplayObjectContainerから継承されるメソッド
 
+`D` はDisplayObjectまたはその派生クラスです。
+
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
-| `addChild(child: DisplayObject)` | DisplayObject | 子DisplayObjectインスタンスを追加します |
-| `addChildAt(child: DisplayObject, index: number)` | DisplayObject | 指定のインデックス位置に子DisplayObjectインスタンスを追加します |
-| `removeChild(child: DisplayObject)` | void | 指定のchild DisplayObjectインスタンスを削除します |
+| `addChild<D>(child: D)` | D | 子を追加し、追加した子を返します |
+| `addChildAt<D>(child: D, index: number)` | D | 指定した位置に子を追加し、追加した子を返します |
+| `removeChild(child: DisplayObject)` | void | 指定した子を削除します |
 | `removeChildAt(index: number)` | void | 指定のインデックス位置から子DisplayObjectを削除します |
-| `removeChildren(...indexes: number[])` | void | 配列で指定されたインデックスの子をコンテナから削除します |
-| `getChildAt(index: number)` | DisplayObject \| null | 指定のインデックス位置にある子表示オブジェクトインスタンスを返します |
-| `getChildByName(name: string)` | DisplayObject \| null | 指定された名前に一致する子表示オブジェクトを返します |
-| `getChildIndex(child: DisplayObject)` | number | 子DisplayObjectインスタンスのインデックス位置を返します |
+| `removeChildren(...indexes: number[])` | void | `removeChildren(0, 2)` のように番号を並べて指定します。引数なしでは削除しません |
+| `getChildAt<D>(index: number)` | D \| null | 指定した位置の子を返します。見つからない場合はnull |
+| `getChildByName<D>(name: string)` | D \| null | 名前が一致する直下の子を返します。見つからない場合はnull |
+| `getChildIndex(child: DisplayObject)` | number | 子のインデックスを返します。子でない場合は-1 |
 | `setChildIndex(child: DisplayObject, index: number)` | void | 表示オブジェクトコンテナの既存の子の位置を変更します |
-| `contains(child: DisplayObject)` | boolean | 指定されたDisplayObjectがインスタンスの子孫であるかどうか |
+| `contains(child: DisplayObject)` | boolean | 指定したオブジェクトが自分自身または子孫ならtrueを返します |
 | `swapChildren(child1: DisplayObject, child2: DisplayObject)` | void | 指定された2つの子オブジェクトのz順序を入れ替えます |
 | `swapChildrenAt(index1: number, index2: number)` | void | 指定されたインデックス位置の2つの子オブジェクトのz順序を入れ替えます |
+
+子を削除すると、`enterFrame`、`keydown`、`keyup` の通常のリスナー（`useCapture = false`）は、ほかのオブジェクトや `stage` の登録も含めてPlayer全体で解除されます。
 
 ### DisplayObjectから継承されるメソッド
 
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
-| `getBounds(targetDisplayObject?: DisplayObject)` | Rectangle | 指定したDisplayObjectの座標系を基準にして、表示オブジェクトの領域を定義する矩形を返します |
+| `getBounds(targetDisplayObject: DisplayObject \| null = null)` | Rectangle | 指定した座標系での外接矩形を返します。省略時はステージ座標を使います |
 | `globalToLocal(point: Point)` | Point | pointオブジェクトをステージ（グローバル）座標から表示オブジェクトの（ローカル）座標に変換します |
 | `localToGlobal(point: Point)` | Point | pointオブジェクトを表示オブジェクトの（ローカル）座標からステージ（グローバル）座標に変換します |
-| `hitTestObject(target: DisplayObject)` | boolean | DisplayObjectの描画範囲を評価して、重複または交差するかどうかを調べます |
-| `hitTestPoint(x: number, y: number, shapeFlag?: boolean)` | boolean | 表示オブジェクトを評価して、x、yパラメーターで指定されたポイントと重複または交差するかどうかを調べます |
+| `hitTestObject(target: DisplayObject)` | boolean | 2つの表示オブジェクトの外接矩形が交差するかどうかを調べます |
+| `hitTestPoint(x: number, y: number, shapeFlag: boolean = false)` | boolean | ステージ座標の点を外接矩形で判定します。trueを指定すると形状で判定します |
 | `remove()` | void | 親子関係を解除します |
 | `getLocalVariable(key: any)` | any | クラスのローカル変数空間から値を取得 |
 | `setLocalVariable(key: any, value: any)` | void | クラスのローカル変数空間へ値を保存 |
@@ -125,7 +131,7 @@ classDiagram
 ### ボタンとして使用
 
 ```typescript
-const { Sprite, Shape } = next2d.display;
+const { Sprite, Shape, stage } = next2d.display;
 const { PointerEvent } = next2d.events;
 
 const button = new Sprite();
@@ -141,9 +147,9 @@ bg.graphics.drawRoundRect(0, 0, 120, 40, 8, 8);
 bg.graphics.endFill();
 button.addChild(bg);
 
-// クリックイベント
+// ポインターを押した瞬間に反応
 button.addEventListener(PointerEvent.POINTER_DOWN, () => {
-    console.log("ボタンがクリックされました");
+    console.log("ボタンが押されました");
 });
 
 stage.addChild(button);
@@ -151,8 +157,10 @@ stage.addChild(button);
 
 ### マスクとして使用
 
+マスクの位置は、`mask` を設定した側のローカル座標で指定します。次の例では、コンテナを右に100ピクセル動かすとマスクも一緒に動き、円の中心はステージ座標の (200, 100) になります。
+
 ```typescript
-const { Sprite, Shape } = next2d.display;
+const { Sprite, Shape, stage } = next2d.display;
 
 const container = new Sprite();
 
@@ -172,14 +180,14 @@ maskShape.graphics.endFill();
 // マスクを適用
 container.mask = maskShape;
 
+container.x = 100;
 stage.addChild(container);
-stage.addChild(maskShape);
 ```
 
 ### ドラッグ＆ドロップ
 
 ```typescript
-const { Sprite, Shape } = next2d.display;
+const { Sprite, Shape, stage } = next2d.display;
 const { PointerEvent } = next2d.events;
 const { Rectangle } = next2d.geom;
 
@@ -209,7 +217,7 @@ stage.addChild(draggable);
 ### 子オブジェクトの管理
 
 ```typescript
-const { Sprite, Shape } = next2d.display;
+const { Sprite, Shape, stage } = next2d.display;
 
 const container = new Sprite();
 
@@ -219,13 +227,17 @@ for (let i = 0; i < 5; i++) {
     shape.graphics.beginFill(0xFF0000 + i * 0x003300);
     shape.graphics.drawCircle(0, 0, 20);
     shape.graphics.endFill();
-    shape.x = i * 50;
+    shape.x = 25 + i * 50;
+    shape.y = 25;
     shape.name = "circle" + i;
     container.addChild(shape);
 }
 
 // 名前で子オブジェクトを取得
 const circle2 = container.getChildByName("circle2");
+if (circle2) {
+    circle2.alpha = 0.5;
+}
 
 // 子の数を取得
 console.log(container.numChildren); // 5

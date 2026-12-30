@@ -108,19 +108,19 @@ DisplayObject (基类)
 ├── InteractiveObject
 │   ├── DisplayObjectContainer
 │   │   ├── Sprite
-│   │   ├── MovieClip
+│   │   │   └── MovieClip
 │   │   └── Stage
 │   └── TextField
 ├── Shape
-├── Video
-└── Bitmap
+├── ShapeBatch
+└── Video
 ```
 
 ### DisplayObjectContainer
 
 可以容纳子对象的容器类：
 
-- `addChild(child)`：将子对象添加到前面
+- `addChild(child)`：将子对象添加到最前面
 - `addChildAt(child, index)`：在指定索引添加子对象
 - `removeChild(child)`：移除子对象
 - `getChildAt(index)`：通过索引获取子对象
@@ -139,46 +139,76 @@ DisplayObject (基类)
 
 ## 基本用法
 
-```javascript
-const { MovieClip } = next2d.display;
+启动 Player 时，请指定舞台的宽度、高度和帧率（1～60 fps）。`createRootMovieClip()` 返回 `Promise<Sprite>`。使用 `await` 等待渲染准备就绪后，即可获取已添加到舞台的根 `Sprite`。如果需要时间轴，请在根对象中添加 `MovieClip`。
+
+```typescript
+const { MovieClip, Shape } = next2d.display;
 const { DropShadowFilter } = next2d.filters;
 
-// 初始化舞台
 const root = await next2d.createRootMovieClip(800, 600, 60, {
-    tagId: "container",
     bgColor: "#ffffff"
 });
 
-// 创建 MovieClip
-const mc = new MovieClip();
-root.addChild(mc);
+const mc = root.addChild(new MovieClip());
+const shape = mc.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 60).endFill();
 
-// 设置位置和大小
 mc.x = 100;
 mc.y = 100;
-mc.scaleX = 2;
-mc.scaleY = 2;
-mc.rotation = 45;
-
-// 应用滤镜
-mc.filters = [
-    new DropShadowFilter(4, 45, 0x000000, 0.5)
-];
+mc.rotation = 15;
+mc.filters = [new DropShadowFilter(4, 45, 0x000000, 0.5)];
 ```
+
+### 启动选项
+
+可以在 `createRootMovieClip()` 的第 4 个参数或 `next2d.load()` 的第 2 个参数中指定以下选项。
+
+| 选项 | 类型 | 说明 |
+|------|------|------|
+| `tagId` | string | 用于放置 Player 的 HTML 元素的 ID |
+| `width`, `height` | number | 显示区域的宽度和高度（像素），需同时指定 |
+| `fullScreen` | boolean | 是否占满整个窗口 |
+| `bgColor` | string | 背景色，例如 `"#ffffff"` |
+| `cacheStoreLimit` | number | 缓存条目数上限。未指定或设为 0 时不设上限。超出上限时，优先删除最久未使用的条目 |
+
+### captureToCanvas
+
+启动后，调用 `next2d.captureToCanvas(displayObject, options?)` 可将指定的显示对象绘制到 Canvas 上。返回值为 `Promise<HTMLCanvasElement>`。
+
+```typescript
+const { Shape } = next2d.display;
+const shape = new Shape();
+shape.graphics.beginFill(0x3498db).drawCircle(32, 32, 32).endFill();
+
+const canvas = await next2d.captureToCanvas(shape, {
+    bgColor: "#ffffff",
+    bgAlpha: 1
+});
+console.log(canvas.toDataURL());
+```
+
+除背景色和不透明度外，还可以指定变换矩阵（`matrix`）、颜色变换（`colorTransform`）、输出目标（`canvas`）以及是否与视频同步（`videoSync`）。
 
 ## 加载 JSON 数据
 
-加载并渲染使用 Open Animation Tool 创建的 JSON 文件：
+在以下示例中，请将 Open Animation Tool 导出的 `animation.json` 放在与 HTML 文件相同的目录下。使用 `next2d.load()` 从 JSON 启动 Player 时，舞台尺寸和帧率采用 JSON 中的设置。
 
-```javascript
-const { Loader } = next2d.display;
+```typescript
+await next2d.load("animation.json");
+```
+
+要向已启动的 Player 添加动画，请使用 `Loader`。单独使用 `Loader` 无法启动 Player。如果已获取 JSON 对象，可以通过 `await loader.loadJSON(json)` 加载。
+
+```typescript
+const { Loader, stage } = next2d.display;
 const { URLRequest } = next2d.net;
 
 const loader = new Loader();
 await loader.load(new URLRequest("animation.json"));
-
-const mc = loader.content;
-stage.addChild(mc);
+const content = loader.content;
+if (content) {
+    stage.addChild(content);
+}
 ```
 
 ## 相关文档
@@ -186,8 +216,9 @@ stage.addChild(mc);
 ### 显示对象
 - [DisplayObject](/cn/reference/player/display-object) - 所有显示对象的基类
 - [MovieClip](/cn/reference/player/movie-clip) - 时间轴动画
-- [Sprite](/cn/reference/player/sprite) - 图形绘制和交互
-- [Shape](/cn/reference/player/shape) - 轻量级矢量绘制
+- [Sprite](/cn/reference/player/sprite) - 子对象管理和指针操作
+- [Shape](/cn/reference/player/shape) - 绘制矢量图形和图像
+- [ShapeBatch](/cn/reference/player/shape-batch) - 批量绘制相同的图形或图像
 - [TextField](/cn/reference/player/text-field) - 文本显示和输入
 - [Video](/cn/reference/player/video) - 视频播放
 

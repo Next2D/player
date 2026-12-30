@@ -19,6 +19,10 @@ classDiagram
         +clone(): Sound
         +dispose(): void
     }
+    class SoundTransform {
+        +volume: Number
+        +loopCount: Number
+    }
     class SoundMixer {
         +volume: Number
         +stopAll(): void
@@ -31,85 +35,98 @@ classDiagram
 
 ### コンストラクタ
 
-```typescript
-new Sound(options?: ISoundOptions)
-```
+`new Sound(options?: ISoundOptions)`
 
 | オプション | 型 | デフォルト | 説明 |
 |-----------|------|----------|------|
-| `mode` | "buffer" \| "stream" | "buffer" | 再生バックエンドの指定。省略時は従来のAudioBuffer方式（`"buffer"`）。長いBGM向けに`"stream"`を指定するとストリーミング再生になります。生成後に変更することはできません |
+| `mode` | "buffer" \| "stream" | "buffer" | 短い効果音には `"buffer"`、長いBGMには `"stream"` が適しています。生成後は変更できません |
 
 ### プロパティ
 
 | プロパティ | 型 | デフォルト | 読み取り専用 | 説明 |
 |-----------|------|----------|:------------:|------|
-| `audioBuffer` | AudioBuffer \| null | null | - | オーディオバッファ。load()で読み込んだ音声データが格納されます |
+| `audioBuffer` | AudioBuffer \| null | null | - | bufferモードで読み込んだ音声データ。streamモードでは使用しません |
 | `loopCount` | number | 0 | - | ループ回数の設定。0でループなし、9999で実質無限ループ |
-| `volume` | number | 1 | - | ボリューム。範囲は0（無音）〜1（フルボリューム）。SoundMixer.volumeの値を超えることはできません |
-| `canLoop` | boolean | - | ○ | サウンドがループするかどうかを示します |
-| `mode` | "buffer" \| "stream" | "buffer" | ○ | 生成時に指定した再生バックエンド |
+| `volume` | number | 1 | - | 音量（0～1）。個別の音量設定時と再生開始時は `SoundMixer.volume` が上限です |
+| `canLoop` | boolean | false | ○ | 現在の再生回数と `loopCount` から、次のループが可能かを示します。停止中は `false` です |
+| `mode` | "buffer" \| "stream" | "buffer" | ○ | 生成時に指定した再生モード |
 
 ### メソッド
 
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
-| `clone()` | Sound | Soundクラスを複製します。volume、loopCount、audioBufferがコピーされます |
-| `load(request: URLRequest)` | Promise\<void\> | 指定したURLから外部MP3ファイルのロードを開始します |
-| `play(startTime: number = 0)` | void | サウンドを再生します。startTimeは再生開始時間（秒単位）です。既に再生中の場合は何もしません |
+| `clone()` | Sound | 音量とループ回数を引き継いだSoundを返します。bufferモードでは同じ `AudioBuffer` を共有します。音量は、複製した時点の `SoundMixer.volume` が上限です |
+| `load(request: URLRequest)` | Promise\<void\> | 指定したURLから音声ファイルを読み込みます |
+| `play(startTime: number = 0)` | void | 音源の先頭から再生します。bufferモードの `startTime` はAudioContext上の再生予約時刻（秒）です。0で即時再生します。再生中は何もしません |
 | `stop()` | void | チャンネルで再生しているサウンドを停止します |
 | `dispose()` | void | 保持しているリソースを解放し、`audioBuffer`をクリアします。再利用する場合は再度`load()`を呼び出してください（modeは変わりません） |
 
+### イベント
+
+リスナーはSoundに登録します。読み込み完了と再生終了には同じ `complete` が使われます。再生終了だけを受け取る場合は `await sound.load(request)` の後に登録します。
+
+| イベント | 定数 | 説明 |
+|----------|------|------|
+| `open` | `Event.OPEN` | 読み込み開始時 |
+| `progress` | `ProgressEvent.PROGRESS` | 読み込みの進捗（bufferモードのみ） |
+| `complete` | `Event.COMPLETE` | 読み込み完了時と再生終了時 |
+| `ioError` | `IOErrorEvent.IO_ERROR` | 音声ファイルの取得失敗時やstreamモードの再生エラー時 |
+
+bufferモードでは、HTTPエラーでも `load()` のPromiseが解決します。初回の読み込み後は `audioBuffer` にデータがあることを確認してから再生してください。
+
 ## ストリーミングBGM（stream モード）
 
-`new Sound({ mode: "stream" })` を指定した場合のみ、`HTMLAudioElement → MediaElementAudioSourceNode → GainNode` 経由のストリーミング再生になります。`decodeAudioData()` による全曲デコードや、ファイル全体をArrayBuffer/Blobに読み込む処理を行わないため、長いBGMのメモリ使用量を抑えられます。
+`new Sound({ mode: "stream" })` を指定すると、音声ファイルをストリーミング再生します。全曲をデコードして保持する必要がないため、長いBGMのメモリ使用量を抑えられます。
 
-`new Sound()` / `new Sound({ mode: "buffer" })` は従来の動作（イベント、`play(startTime)`、`audioBuffer`、音量ルール、MovieClip連携、clone）をそのまま維持します。ファイルの長さやループ回数によって自動でモードが切り替わることはありません。
+`new Sound()` のデフォルトはbufferモードです。ファイルの長さやループ回数によって自動でモードが切り替わることはありません。
 
 ### 基本的な使い方
 
 ```typescript
-const { Sound, SoundMixer } = next2d.media;
+const { stage } = next2d.display;
+const { PointerEvent } = next2d.events;
+const { Sound } = next2d.media;
 const { URLRequest } = next2d.net;
 
 const bgm = new Sound({ mode: "stream" });
 await bgm.load(new URLRequest("bgm/stage1.mp3"));
 bgm.loopCount = Infinity;
 bgm.volume = 0.5;
-bgm.play();
 
-bgm.volume = 0.2;     // 再生中もGainNodeに即時反映
-bgm.stop();           // メディアデータを解放。同じSoundでplay()による再生も可能
-bgm.play();
-SoundMixer.stopAll(); // streamのSoundも停止対象
-bgm.dispose();        // リソースを解放。再利用時は再度load()が必要
-
-const se = new Sound(); // SEは従来のbufferモードで利用
-await se.load(new URLRequest("se/button.mp3"));
-se.play();
+// ステージを押すたびに再生と停止を切り替える
+let playing = false;
+stage.addEventListener(PointerEvent.POINTER_UP, () => {
+    if (playing) {
+        bgm.stop();
+    } else {
+        bgm.play();
+    }
+    playing = !playing;
+});
 ```
 
 ### stream モードの仕様
 
 | 項目 | 仕様 |
 |------|------|
-| 音量 | `Sound.volume` と `SoundMixer.volume` は従来と同じルール（小さい方を適用、乗算しない）。停止中のstreamは再生開始時に現在のSoundMixer.volumeが適用されます。HTMLAudioElementのvolumeは常に1 |
+| 音量 | 再生開始時は `Sound.volume` と `SoundMixer.volume` の小さい方を適用します。再生中に `SoundMixer.volume` を変更すると、個別の音量も上書きされます |
 | AudioContext | 既存のSoundと共有 |
 | `load()` | **メタデータ取得完了時**にresolveし、`Event.COMPLETE`を発行します（全ファイルのダウンロード完了ではありません）。読み込み開始時に`Event.OPEN`を発行します。バイト単位の`ProgressEvent.PROGRESS`は発行されません |
 | リクエスト制限 | `request.data`やカスタム`requestHeaders`を持たないGETのURLのみ対応。非対応の場合は`TypeError`でrejectします。`withCredentials`がtrueなら`crossOrigin="use-credentials"`、それ以外は`"anonymous"`。クロスオリジンの場合はサーバー側でCORSを許可する必要があります |
 | 読み込みエラー | rejectし、`IOErrorEvent.IO_ERROR`を発行します。全体デコード方式への自動フォールバックはありません |
-| `play()` | 常に先頭から再生します。`play(startTime)`に0以外を指定すると`RangeError`をthrowします（開始位置指定はbufferモード専用）。`load()`完了前の`play()`は無視されます |
+| `play()` | 常に先頭から再生します。`play(startTime)`に0以外を指定すると`RangeError`をthrowします。`load()`完了前の`play()`は無視されます |
 | `loopCount` | 再生前に設定してください。0で1回再生、Nで追加N回再生、`Infinity`でネイティブのメディアループを使用。有限回再生の場合は最後の終了時に1回だけ`Event.COMPLETE`を発行します。stop/disposeや途中のループでは発行されません。サンプル単位のギャップレスループは保証されません |
-| 自動再生ブロック | 自動再生がブロックされた場合、pointerdown / touchend / keydown のユーザー操作時に再試行します。中断されたAudioContextも再開を試みます。停止・破棄済みのSoundは再試行しません。自動再生以外の再生失敗時は停止して`IO_ERROR`を発行します |
-| `stop()` | 読み込み中の場合は`AbortError`でキャンセルし、オーディオグラフを切断、メディアソースをクリアして非アクティブなデータを解放します。読み込み済みのstreamはURLを保持し、再生時に要素/ソースノードを再利用します。未完了の読み込みをキャンセルした場合は、再生前に再度`load()`が必要です |
-| `clone()` | 読み込み済みのURL、認証モード、volume、loopCountをコピーします。複製は個別のメディア要素/グラフを持ち、再生時に確保されます。グローバルなURLキャッシュは持たないため、BGMインスタンスは使い回すか、不要になったら`dispose()`してください |
-| `audioBuffer` / `$build()` | bufferモード専用です。streamでは`audioBuffer`は使用されず、`$build()`は`TypeError`になります。MovieClipに埋め込まれたサウンドは従来通りbufferモードを使用します |
-| `dispose()` | 自身が保持するリソースを切断・解放し、`audioBuffer`をクリアします。他のcloneと共有しているAudioBufferには影響しません |
+| 自動再生ブロック | 自動再生を拒否された場合や再生が中断された場合（`AbortError`）は、次のユーザー操作時に再試行します。その他の再生エラーでは停止して `IOErrorEvent.IO_ERROR` を発行します |
+| `stop()` | 読み込み中は `AbortError` でキャンセルされ、再度 `load()` が必要です。読み込み済みの場合はURLが保持され、`play()` で先頭から再生できます |
+| `clone()` | URL、認証設定、読み込み状態、音量、ループ回数をコピーします。複製したSoundは個別に再生、停止できます |
+| `audioBuffer` | streamモードでは使用しません。MovieClipに埋め込まれたサウンドはbufferモードを使用します |
+| `dispose()` | リソースを解放します。再び使うには `load()` が必要です |
 
-> **Note:** ブラウザ側のバッファリングによるメモリ消費は発生します。長い曲はJavaScriptやdata URLに埋め込まず、個別の音声ファイルのURLとして配信してください。`preload="metadata"`はブラウザへのヒントであり、ダウンロード量を厳密に制限するものではありません。
-
-> **Note:** 音量の永続化やBGM/SEの設定値の管理は、アプリケーション側で行ってください。iOS向けアプリでは、長い曲の再生やシーン遷移の繰り返し時に、対象端末でWebContentプロセスのメモリを計測することを推奨します（JavaScriptのヒープサイズにはネイティブのオーディオバッファが含まれません）。
+ストリーミング再生でも、ブラウザは音声データの一部をメモリに保持します。長い曲は個別の音声ファイルのURLで配信してください。
 
 ## 使用例
+
+各例では `URLRequest` に指定したパスに音声ファイルを配置します。自動再生が制限される環境では、ユーザーの操作後に再生を開始してください。
 
 ### 基本的な音声再生
 
@@ -124,42 +141,37 @@ const sound = new Sound();
 const request = new URLRequest("bgm.mp3");
 await sound.load(request);
 
-// 再生開始
-sound.play();
+if (sound.audioBuffer) {
+    sound.play();
+} else {
+    console.error("音声を読み込めませんでした");
+}
 ```
 
 ### 効果音の再生
 
 ```typescript
+const { stage } = next2d.display;
+const { PointerEvent } = next2d.events;
 const { Sound } = next2d.media;
 const { URLRequest } = next2d.net;
 
-// 効果音をプリロード
 const seJump = new Sound();
-const seHit = new Sound();
-const seCoin = new Sound();
-
-// 読み込み
 await seJump.load(new URLRequest("se/jump.mp3"));
-await seHit.load(new URLRequest("se/hit.mp3"));
-await seCoin.load(new URLRequest("se/coin.mp3"));
 
-// 再生関数
-function playSE(sound) {
-    // 複製して再生（同時に複数回鳴らす場合）
-    const clone = sound.clone();
-    clone.play();
+if (seJump.audioBuffer) {
+    stage.addEventListener(PointerEvent.POINTER_UP, () => {
+        // 同じ効果音を重ねて再生できるように複製
+        seJump.clone().play();
+    });
 }
-
-// ゲーム中で使用
-player.addEventListener("jump", () => {
-    playSE(seJump);
-});
 ```
 
 ### BGMのループ再生
 
 ```typescript
+const { stage } = next2d.display;
+const { PointerEvent } = next2d.events;
 const { Sound } = next2d.media;
 const { URLRequest } = next2d.net;
 
@@ -178,10 +190,12 @@ bgm.loopCount = 9999;
 // 再生
 bgm.play();
 
-// BGM停止
-function stopBGM() {
+// ステージを押してBGMを停止
+const stopBGM = () => {
     bgm.stop();
-}
+    stage.removeEventListener(PointerEvent.POINTER_UP, stopBGM);
+};
+stage.addEventListener(PointerEvent.POINTER_UP, stopBGM);
 ```
 
 ### 音量コントロール
@@ -192,22 +206,19 @@ const { URLRequest } = next2d.net;
 
 const bgm = new Sound();
 await bgm.load(new URLRequest("bgm.mp3"));
-
-// 音量を設定
-bgm.volume = 1.0;
-bgm.play();
-
-// 音量を変更
-function setVolume(volume) {
-    bgm.volume = Math.max(0, Math.min(1, volume));
+if (!bgm.audioBuffer) {
+    throw new Error("BGMを読み込めませんでした");
 }
+
+bgm.volume = 0.7;
+bgm.play();
 
 // フェードアウト
 async function fadeOut(duration = 1000) {
     const startVolume = bgm.volume;
     const startTime = Date.now();
 
-    return new Promise((resolve) => {
+    return new Promise<void>((resolve) => {
         const fade = () => {
             const elapsed = Date.now() - startTime;
             const progress = Math.min(1, elapsed / duration);
@@ -224,32 +235,38 @@ async function fadeOut(duration = 1000) {
         fade();
     });
 }
+
+// 3秒後に1秒かけてフェードアウト
+setTimeout(() => fadeOut(), 3000);
 ```
 
 ### サウンドマネージャー
 
 ```typescript
-const { Sound, SoundMixer } = next2d.media;
+const { Sound } = next2d.media;
 const { URLRequest } = next2d.net;
 
+type SoundInstance = InstanceType<typeof Sound>;
+
 class SoundManager {
-    constructor() {
-        this._sounds = new Map();
-        this._bgm = null;
-        this._bgmVolume = 0.7;
-        this._seVolume = 1.0;
-        this._isMuted = false;
-    }
+    private _sounds = new Map<string, SoundInstance>();
+    private _bgm: SoundInstance | null = null;
+    private _bgmVolume = 0.7;
+    private _seVolume = 1.0;
+    private _isMuted = false;
 
     // サウンドをプリロード
-    async preload(id, url) {
+    async preload(id: string, url: string) {
         const sound = new Sound();
         await sound.load(new URLRequest(url));
+        if (!sound.audioBuffer) {
+            throw new Error(`音声を読み込めませんでした ${url}`);
+        }
         this._sounds.set(id, sound);
     }
 
     // BGM再生
-    playBGM(id, loops = 9999) {
+    playBGM(id: string, loops = 9999) {
         this.stopBGM();
 
         const sound = this._sounds.get(id);
@@ -270,7 +287,7 @@ class SoundManager {
     }
 
     // SE再生
-    playSE(id) {
+    playSE(id: string) {
         const sound = this._sounds.get(id);
         if (sound) {
             const clone = sound.clone();
@@ -279,7 +296,7 @@ class SoundManager {
         }
     }
 
-    // ミュート切り替え
+    // ミュート切り替え（再生中のSEには反映されず、次の再生から反映）
     toggleMute() {
         this._isMuted = !this._isMuted;
         if (this._bgm) {
@@ -289,15 +306,15 @@ class SoundManager {
     }
 
     // BGM音量設定
-    setBGMVolume(volume) {
+    setBGMVolume(volume: number) {
         this._bgmVolume = Math.max(0, Math.min(1, volume));
         if (this._bgm && !this._isMuted) {
             this._bgm.volume = this._bgmVolume;
         }
     }
 
-    // SE音量設定
-    setSEVolume(volume) {
+    // SE音量設定（次の再生から反映）
+    setSEVolume(volume: number) {
         this._seVolume = Math.max(0, Math.min(1, volume));
     }
 }
@@ -314,6 +331,8 @@ async function initSounds() {
     await soundManager.preload("se_damage", "se/damage.mp3");
 }
 
+await initSounds();
+
 // ゲーム中
 soundManager.playBGM("bgm_stage1");
 soundManager.playSE("se_jump");
@@ -321,16 +340,30 @@ soundManager.playSE("se_jump");
 
 ## SoundMixer
 
-全体のサウンドを制御するクラスです。
+再生中のSoundとVideoをまとめて制御します。`stopAll()` はSoundを停止し、Videoを一時停止します。
+
+`SoundMixer.volume`（0～1、デフォルトは1）は、個別に音量を設定するときの上限です。再生中に変更すると、各SoundとVideoの `volume` がその値で上書きされます。BGMと効果音の音量バランスを保つには、個別の音量を保存しておき、変更後に設定し直してください。
 
 ```typescript
 const { SoundMixer } = next2d.media;
 
-// 全ての音声を停止
+// 音声を停止し、動画を一時停止
 SoundMixer.stopAll();
 
 // 全体の音量を変更
 SoundMixer.volume = 0.5;  // 50%
+```
+
+## SoundTransform
+
+MovieClipのフレームに設定された音声の音量とループ回数を指定します。`new SoundTransform(volume = 1, loopCount = 0)` で作成し、MovieClipの `soundTransform` に設定します。
+
+```typescript
+const { MovieClip } = next2d.display;
+const { SoundTransform } = next2d.media;
+
+const movieClip = new MovieClip();
+movieClip.soundTransform = new SoundTransform(0.5, 0);
 ```
 
 ## サポートフォーマット
@@ -355,4 +388,6 @@ SoundMixer.volume = 0.5;  // 50%
 
 ## 関連項目
 
+- [MovieClip](/ja/reference/player/movie-clip)
+- [Video](/ja/reference/player/video)
 - [イベントシステム](/ja/reference/player/events)

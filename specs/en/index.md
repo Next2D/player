@@ -104,16 +104,16 @@ Next2D Player uses a DisplayList architecture similar to Flash Player.
 ### Main Class Hierarchy
 
 ```
-DisplayObject (Base class)
+DisplayObject (base class)
 ├── InteractiveObject
 │   ├── DisplayObjectContainer
 │   │   ├── Sprite
-│   │   ├── MovieClip
+│   │   │   └── MovieClip
 │   │   └── Stage
 │   └── TextField
 ├── Shape
-├── Video
-└── Bitmap
+├── ShapeBatch
+└── Video
 ```
 
 ### DisplayObjectContainer
@@ -139,46 +139,76 @@ DisplayObject with timeline animation:
 
 ## Basic Usage
 
-```javascript
-const { MovieClip } = next2d.display;
+To start the player, specify the stage width, height, and frame rate (1–60 fps). `createRootMovieClip()` returns a `Promise<Sprite>`. Use `await` to get the root `Sprite` added to the stage once the player is ready to render. To use a timeline, add a `MovieClip` to the root.
+
+```typescript
+const { MovieClip, Shape } = next2d.display;
 const { DropShadowFilter } = next2d.filters;
 
-// Initialize stage
 const root = await next2d.createRootMovieClip(800, 600, 60, {
-    tagId: "container",
     bgColor: "#ffffff"
 });
 
-// Create MovieClip
-const mc = new MovieClip();
-root.addChild(mc);
+const mc = root.addChild(new MovieClip());
+const shape = mc.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 60).endFill();
 
-// Set position and size
 mc.x = 100;
 mc.y = 100;
-mc.scaleX = 2;
-mc.scaleY = 2;
-mc.rotation = 45;
-
-// Apply filters
-mc.filters = [
-    new DropShadowFilter(4, 45, 0x000000, 0.5)
-];
+mc.rotation = 15;
+mc.filters = [new DropShadowFilter(4, 45, 0x000000, 0.5)];
 ```
+
+### Startup Options
+
+Pass the following options as the fourth argument to `createRootMovieClip()` or the second argument to `next2d.load()`.
+
+| Option | Type | Description |
+|-----------|------|------|
+| `tagId` | string | ID of the HTML element that hosts the player |
+| `width`, `height` | number | Width and height of the display area in pixels. Specify both values |
+| `fullScreen` | boolean | Whether to fill the entire window |
+| `bgColor` | string | Background color (e.g., `"#ffffff"`) |
+| `cacheStoreLimit` | number | Maximum number of cache entries. Omit this option or set it to 0 for no limit. When the count exceeds the limit, the player removes the least recently used entries first |
+
+### captureToCanvas
+
+After startup, call `next2d.captureToCanvas(displayObject, options?)` to draw a display object to a canvas. It returns a `Promise<HTMLCanvasElement>`.
+
+```typescript
+const { Shape } = next2d.display;
+const shape = new Shape();
+shape.graphics.beginFill(0x3498db).drawCircle(32, 32, 32).endFill();
+
+const canvas = await next2d.captureToCanvas(shape, {
+    bgColor: "#ffffff",
+    bgAlpha: 1
+});
+console.log(canvas.toDataURL());
+```
+
+In addition to the background color and opacity, you can specify a transformation matrix (`matrix`), a color transform (`colorTransform`), a destination canvas (`canvas`), and video synchronization (`videoSync`).
 
 ## Loading JSON Data
 
-Load and render JSON files created with Open Animation Tool:
+For this example, place `animation.json` exported from Open Animation Tool in the same directory as the HTML file. Use `next2d.load()` to start the player from JSON. The player uses the stage size and frame rate specified in the JSON file.
 
-```javascript
-const { Loader } = next2d.display;
+```typescript
+await next2d.load("animation.json");
+```
+
+To add an animation to a running player, use `Loader`. A `Loader` cannot start the player on its own. If you already have the JSON object, load it with `await loader.loadJSON(json)`.
+
+```typescript
+const { Loader, stage } = next2d.display;
 const { URLRequest } = next2d.net;
 
 const loader = new Loader();
 await loader.load(new URLRequest("animation.json"));
-
-const mc = loader.content;
-stage.addChild(mc);
+const content = loader.content;
+if (content) {
+    stage.addChild(content);
+}
 ```
 
 ## Related Documentation
@@ -186,8 +216,9 @@ stage.addChild(mc);
 ### Display Objects
 - [DisplayObject](/en/reference/player/display-object) - Base class for all display objects
 - [MovieClip](/en/reference/player/movie-clip) - Timeline animation
-- [Sprite](/en/reference/player/sprite) - Graphics drawing and interaction
-- [Shape](/en/reference/player/shape) - Lightweight vector drawing
+- [Sprite](/en/reference/player/sprite) - Child object management and pointer interaction
+- [Shape](/en/reference/player/shape) - Drawing vector shapes and images
+- [ShapeBatch](/en/reference/player/shape-batch) - Drawing many copies of a shape or image in a single batch
 - [TextField](/en/reference/player/text-field) - Text display and input
 - [Video](/en/reference/player/video) - Video playback
 

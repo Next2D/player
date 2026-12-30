@@ -22,36 +22,37 @@ classDiagram
 ### Sprite-specific Properties
 
 | Property | Type | Read-only | Default | Description |
-|----------|------|:---------:|---------|-------------|
-| `isSprite` | boolean | Yes | true | Returns whether Sprite functions are possessed |
+|-----------|------|:--------:|------------|------|
+| `isSprite` | boolean | Yes | true | Returns whether the display object has Sprite functionality |
 | `buttonMode` | boolean | No | false | Specifies the button mode of this sprite |
 | `useHandCursor` | boolean | No | true | Whether to display hand cursor when buttonMode is true |
-| `hitArea` | Sprite \| null | No | null | Designates another sprite to serve as the hit area for this sprite |
-| `soundTransform` | SoundTransform \| null | No | null | Controls sound within this sprite |
+| `hitArea` | Sprite \| null | No | null | Specifies another Sprite to use for pointer hit testing. The Sprite you assign `hitArea` to must also have a child |
+| `soundTransform` | SoundTransform \| null | No | null | Controls sounds on the MovieClip's own frames. Children do not inherit this setting from a parent Sprite |
 
 ### Properties Inherited from DisplayObjectContainer
 
 | Property | Type | Read-only | Default | Description |
-|----------|------|:---------:|---------|-------------|
+|-----------|------|:--------:|------------|------|
 | `isContainerEnabled` | boolean | Yes | true | Returns whether the display object has container functionality |
-| `mouseChildren` | boolean | No | true | Determines whether the object's children are compatible with mouse or user input devices |
+| `mouseChildren` | boolean | No | true | Determines whether children respond to mouse or other user input |
+| `children` | DisplayObject[] | Yes | [] | Array of direct children in display order. Use the container's methods to add or remove children |
 | `numChildren` | number | Yes | - | Returns the number of children of this object |
-| `mask` | DisplayObject \| null | No | null | Masks the display object |
+| `mask` | DisplayObject \| null | No | null | A Shape, Sprite, or MovieClip to use as a mask |
 
 ### Properties Inherited from InteractiveObject
 
 | Property | Type | Read-only | Default | Description |
-|----------|------|:---------:|---------|-------------|
-| `isInteractive` | boolean | Yes | true | Returns whether InteractiveObject functions are possessed |
+|-----------|------|:--------:|------------|------|
+| `isInteractive` | boolean | Yes | true | Returns whether the display object has InteractiveObject functionality |
 | `mouseEnabled` | boolean | No | true | Specifies whether this object receives mouse or other user input messages |
 
 ### Properties Inherited from DisplayObject
 
 | Property | Type | Read-only | Default | Description |
-|----------|------|:---------:|---------|-------------|
+|-----------|------|:--------:|------------|------|
 | `instanceId` | number | Yes | - | Unique instance ID of DisplayObject |
 | `name` | string | No | "" | Returns the name. Used by getChildByName() |
-| `parent` | Sprite \| MovieClip \| null | No | null | Returns the DisplayObjectContainer of this DisplayObject's parent |
+| `parent` | DisplayObjectContainer \| null | No | null | Parent container. For a direct child of the stage, this is `stage` |
 | `x` | number | No | 0 | x coordinate relative to the local coordinates of the parent DisplayObjectContainer |
 | `y` | number | No | 0 | y coordinate relative to the local coordinates of the parent DisplayObjectContainer |
 | `width` | number | No | - | Width of the display object in pixels |
@@ -59,19 +60,20 @@ classDiagram
 | `scaleX` | number | No | 1 | Horizontal scale value of the object applied from the reference point |
 | `scaleY` | number | No | 1 | Vertical scale value of the object applied from the reference point |
 | `rotation` | number | No | 0 | Rotation of the DisplayObject instance in degrees from its original orientation |
-| `alpha` | number | No | 1 | Alpha transparency value of the object (0.0 to 1.0) |
+| `alpha` | number | No | 1 | Opacity. Assigned values are clamped to the range 0–1 |
 | `visible` | boolean | No | true | Whether the display object is visible |
-| `blendMode` | string | No | "normal" | A value from the BlendMode class that specifies which blend mode to use |
-| `filters` | array \| null | No | null | An array of filter objects currently associated with the display object |
+| `blendMode` | IBlendMode | No | "normal" | A value from the BlendMode class that specifies which blend mode to use |
+| `filters` | IFilterArray \| null | No | null | An array of filter objects currently associated with the display object |
+| `cacheAsBitmap` | Matrix \| null | No | null | Caches the entire Sprite, including its children. While caching is enabled, the Sprite's own `filters` have no visible effect |
 | `matrix` | Matrix | No | - | Returns the Matrix of the display object |
 | `colorTransform` | ColorTransform | No | - | Returns the ColorTransform of the display object |
 | `concatenatedMatrix` | Matrix | Yes | - | Combined Matrix of this display object and all parent objects |
-| `scale9Grid` | Rectangle \| null | No | null | The current scaling grid that is in effect |
+| `scale9Grid` | Rectangle \| null | No | null | Set nine-slice scaling on a child Shape. It has no effect on the Sprite itself |
 | `loaderInfo` | LoaderInfo \| null | Yes | null | Loading information for the file to which this display object belongs |
-| `root` | MovieClip \| Sprite \| null | Yes | null | The DisplayObjectContainer that is the root of the DisplayObject |
+| `root` | MovieClip \| Sprite \| null | Yes | null | The root object directly under the stage. For a Sprite added directly with `stage.addChild()`, this is the Sprite itself |
 | `mouseX` | number | Yes | - | x-axis position in pixels relative to the reference point of the DisplayObject |
 | `mouseY` | number | Yes | - | y-axis position in pixels relative to the reference point of the DisplayObject |
-| `dropTarget` | Sprite \| null | Yes | null | The display object over which the sprite is being dragged or dropped |
+| `dropTarget` | Sprite \| null | Yes | null | The Sprite currently being dragged. Returns null when the drag ends |
 | `isMask` | boolean | No | false | Indicates whether the DisplayObject is set as a mask |
 
 ## Methods
@@ -79,36 +81,40 @@ classDiagram
 ### Sprite-specific Methods
 
 | Method | Return Type | Description |
-|--------|-------------|-------------|
-| `startDrag(lockCenter?: boolean, bounds?: Rectangle)` | void | Lets the user drag the specified sprite |
-| `stopDrag()` | void | Ends the startDrag() method |
+|---------|--------|------|
+| `startDrag(lockCenter: boolean = false, bounds: Rectangle \| null = null)` | void | Starts dragging. If `lockCenter` is true, the point offset by half the width and height follows the pointer. This is the center when the top-left of the drawn area is at (0, 0). Use `bounds` to limit the movement of the reference point |
+| `stopDrag()` | void | Stops dragging |
 
 ### Methods Inherited from DisplayObjectContainer
 
+`D` is DisplayObject or one of its subclasses.
+
 | Method | Return Type | Description |
-|--------|-------------|-------------|
-| `addChild(child: DisplayObject)` | DisplayObject | Adds a child DisplayObject instance |
-| `addChildAt(child: DisplayObject, index: number)` | DisplayObject | Adds a child DisplayObject instance at the specified index position |
+|---------|--------|------|
+| `addChild<D>(child: D)` | D | Adds a child and returns it |
+| `addChildAt<D>(child: D, index: number)` | D | Adds a child at the specified index and returns it |
 | `removeChild(child: DisplayObject)` | void | Removes the specified child DisplayObject instance |
 | `removeChildAt(index: number)` | void | Removes a child DisplayObject from the specified index position |
-| `removeChildren(...indexes: number[])` | void | Removes children at the indexes specified in the array from the container |
-| `getChildAt(index: number)` | DisplayObject \| null | Returns the child display object instance at the specified index position |
-| `getChildByName(name: string)` | DisplayObject \| null | Returns the child display object that exists with the specified name |
-| `getChildIndex(child: DisplayObject)` | number | Returns the index position of a child DisplayObject instance |
+| `removeChildren(...indexes: number[])` | void | Pass the indices as separate arguments, as in `removeChildren(0, 2)`. Calling it without arguments removes nothing |
+| `getChildAt<D>(index: number)` | D \| null | Returns the child at the specified index, or null if none exists |
+| `getChildByName<D>(name: string)` | D \| null | Returns the direct child with the specified name, or null if none exists |
+| `getChildIndex(child: DisplayObject)` | number | Returns the child's index, or -1 if the object is not a child |
 | `setChildIndex(child: DisplayObject, index: number)` | void | Changes the position of an existing child in the display object container |
-| `contains(child: DisplayObject)` | boolean | Whether the specified DisplayObject is a descendant of the instance |
+| `contains(child: DisplayObject)` | boolean | Returns true if the specified object is the container itself or one of its descendants |
 | `swapChildren(child1: DisplayObject, child2: DisplayObject)` | void | Swaps the z-order of the two specified child objects |
 | `swapChildrenAt(index1: number, index2: number)` | void | Swaps the z-order of the child objects at the two specified index positions |
+
+Removing a child clears all non-capture listeners (`useCapture = false`) for `enterFrame`, `keydown`, and `keyup` throughout the player, including those registered on other objects and on `stage`.
 
 ### Methods Inherited from DisplayObject
 
 | Method | Return Type | Description |
-|--------|-------------|-------------|
-| `getBounds(targetDisplayObject?: DisplayObject)` | Rectangle | Returns a rectangle that defines the area of the display object relative to the coordinate system of the targetDisplayObject |
+|---------|--------|------|
+| `getBounds(targetDisplayObject: DisplayObject \| null = null)` | Rectangle | Returns the bounding box in the specified coordinate system. Defaults to stage coordinates |
 | `globalToLocal(point: Point)` | Point | Converts the point object from Stage (global) coordinates to the display object's (local) coordinates |
 | `localToGlobal(point: Point)` | Point | Converts the point object from the display object's (local) coordinates to Stage (global) coordinates |
-| `hitTestObject(target: DisplayObject)` | boolean | Evaluates the DisplayObject's drawing range to see if it overlaps or intersects |
-| `hitTestPoint(x: number, y: number, shapeFlag?: boolean)` | boolean | Evaluates the display object to see if it overlaps or intersects with the point specified by x and y parameters |
+| `hitTestObject(target: DisplayObject)` | boolean | Checks whether the bounding boxes of two display objects intersect |
+| `hitTestPoint(x: number, y: number, shapeFlag: boolean = false)` | boolean | Tests a point in stage coordinates against the bounding box. Pass true to test against the actual shape |
 | `remove()` | void | Removes the parent-child relationship |
 | `getLocalVariable(key: any)` | any | Gets a value from the local variable space of the class |
 | `setLocalVariable(key: any, value: any)` | void | Stores a value in the local variable space of the class |
@@ -125,7 +131,7 @@ classDiagram
 ### Use as Button
 
 ```typescript
-const { Sprite, Shape } = next2d.display;
+const { Sprite, Shape, stage } = next2d.display;
 const { PointerEvent } = next2d.events;
 
 const button = new Sprite();
@@ -141,9 +147,9 @@ bg.graphics.drawRoundRect(0, 0, 120, 40, 8, 8);
 bg.graphics.endFill();
 button.addChild(bg);
 
-// Click event
+// Respond as soon as the pointer goes down
 button.addEventListener(PointerEvent.POINTER_DOWN, () => {
-    console.log("Button clicked");
+    console.log("Button pressed");
 });
 
 stage.addChild(button);
@@ -151,8 +157,10 @@ stage.addChild(button);
 
 ### Use as Mask
 
-```javascript
-const { Sprite, Shape } = next2d.display;
+Position the mask in the local coordinates of the object whose `mask` property you set. In this example, moving the container 100 pixels to the right also moves the mask, placing the center of the circle at (200, 100) in stage coordinates.
+
+```typescript
+const { Sprite, Shape, stage } = next2d.display;
 
 const container = new Sprite();
 
@@ -172,14 +180,14 @@ maskShape.graphics.endFill();
 // Apply mask
 container.mask = maskShape;
 
+container.x = 100;
 stage.addChild(container);
-stage.addChild(maskShape);
 ```
 
 ### Drag and Drop
 
 ```typescript
-const { Sprite, Shape } = next2d.display;
+const { Sprite, Shape, stage } = next2d.display;
 const { PointerEvent } = next2d.events;
 const { Rectangle } = next2d.geom;
 
@@ -208,8 +216,8 @@ stage.addChild(draggable);
 
 ### Managing Child Objects
 
-```javascript
-const { Sprite, Shape } = next2d.display;
+```typescript
+const { Sprite, Shape, stage } = next2d.display;
 
 const container = new Sprite();
 
@@ -219,13 +227,17 @@ for (let i = 0; i < 5; i++) {
     shape.graphics.beginFill(0xFF0000 + i * 0x003300);
     shape.graphics.drawCircle(0, 0, 20);
     shape.graphics.endFill();
-    shape.x = i * 50;
+    shape.x = 25 + i * 50;
+    shape.y = 25;
     shape.name = "circle" + i;
     container.addChild(shape);
 }
 
 // Get child object by name
 const circle2 = container.getChildByName("circle2");
+if (circle2) {
+    circle2.alpha = 0.5;
+}
 
 // Get number of children
 console.log(container.numChildren); // 5

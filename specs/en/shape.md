@@ -1,6 +1,6 @@
 # Shape
 
-Shape is a class dedicated to vector graphics drawing. Unlike Sprite, it cannot hold child objects, but it is lightweight and offers better performance.
+Shape is a lightweight display object for drawing vector shapes and bitmap images. It cannot hold child objects. To handle pointer input, add the Shape to a Sprite.
 
 ## Inheritance
 
@@ -16,54 +16,62 @@ classDiagram
 ## Properties
 
 | Property | Type | Description |
-|----------|------|-------------|
-| `graphics` | Graphics | The Graphics object that belongs to this Shape object, where vector drawing commands can occur (read-only) |
+|-----------|------|------|
+| `graphics` | Graphics | The Graphics object that holds the vector drawing commands for this Shape (read-only) |
 | `isShape` | boolean | Returns whether the display object has Shape functionality (read-only) |
-| `cacheKey` | number | Built cache key |
-| `cacheParams` | number[] | Parameters used to build the cache (read-only) |
-| `isBitmap` | boolean | Bitmap drawing judgment flag |
-| `src` | string | Reads images from the specified path and generates Graphics |
-| `bitmapData` | BitmapData | Returns the bitmap data (read-only) |
-| `namespace` | string | Returns the space name of the specified object (read-only) |
+| `isBitmap` | boolean | Indicates whether the Shape draws a bitmap |
+| `src` | string | Loads an image from the specified URL and displays it as a bitmap |
+| `bitmapData` | BitmapData | Returns a BitmapData object created with the current width and height (read-only) |
+| `namespace` | string | The fully qualified class name `"next2d.display.Shape"` (read-only) |
 
 ## Methods
 
 | Method | Return Type | Description |
-|--------|-------------|-------------|
-| `load(url: string)` | Promise\<void\> | Asynchronously loads images from the specified URL and generates Graphics |
-| `clearBitmapBuffer()` | void | Releases bitmap data |
-| `setBitmapBuffer(width: number, height: number, buffer: Uint8Array)` | void | Sets the RGBA image data |
+|---------|--------|------|
+| `load(url: string)` | Promise\<void\> | Loads an image from the specified URL and displays it as a bitmap |
+| `clearBitmapBuffer()` | void | Clears the bitmap and any existing Graphics drawing |
+| `setBitmapBuffer(width: number, height: number, buffer: Uint8Array)` | void | Clears the existing drawing and sets the RGBA pixel data |
 
 ## Difference Between Sprite and Shape
 
 | Feature | Shape | Sprite |
-|---------|-------|--------|
-| Child objects | Cannot hold | Can hold |
-| Interaction | None | Click etc. possible |
+|------|-------|--------|
+| Child objects | No | Yes |
+| Interaction | None | Clicks and other input |
 | Performance | Lightweight | Slightly heavier |
-| Use case | Static backgrounds, decorations | Buttons, containers |
+| Use cases | Static backgrounds, decorations | Buttons, containers |
 
 ## Loading Images (Recommended)
 
-Recommended APIs when using images (bitmaps) with Shape:
+Use `await shape.load(url)` to load an image. Whether you assign a URL to `src` or call `load()`, the Shape dispatches `Event.COMPLETE` (`complete`) when the image finishes loading.
 
 | Use case | Recommended API | Notes |
-|----------|-----------------|-------|
-| Load a single image | `shape.load(url)` | Asynchronously loads an image from the specified URL and generates Graphics |
-| Draw an image repeatedly (tiling) | `graphics.beginBitmapFill(bitmapData, matrix?, repeat?, smooth?)` | Pass `repeat: true` to draw repeatedly as a tile |
-| Fill with an image | `graphics.beginBitmapFill(bitmapData, ...)` | Fill shapes such as rectangles and circles with a bitmap |
+|------|---------|------|
+| Load a single image | `shape.load(url)` | Loads an image from the specified URL and displays it as a bitmap |
+| Tile an image | `graphics.beginBitmapFill(bitmapData, matrix?, repeat?, smooth?)` | Set `repeat` to `true` to tile the image |
+| Fill a shape with an image | `graphics.beginBitmapFill(bitmapData, ...)` | Fills a rectangle, circle, or other shape with a bitmap |
 
-- **`load()` is recommended when loading an Image with Shape**
-- **`beginBitmapFill` should be used when drawing an Image repeatedly or using it as a fill**
+Each time you read `shape.bitmapData`, you get a new object that shares the original image's pixel array. For a Shape containing only vector graphics, `bitmapData.buffer` is `null`.
 
-See [Bitmap Fill](#bitmap-fill) for a usage example.
+### BitmapData
+
+Create a bitmap with `new next2d.display.BitmapData(width, height)`. Both dimensions default to 0. You can use pixels from an image or a canvas for a [bitmap fill](/en/reference/player/shape#bitmap-fill).
+
+| Property | Type | Description |
+|-----------|------|------|
+| `width`, `height` | number | Width and height of the image in pixels |
+| `buffer` | Uint8Array \| null | Pixel data in RGBA order. Initially null |
+| `image` | HTMLImageElement \| null | Copies the pixels and dimensions from a loaded image (write-only) |
+| `canvas` | HTMLCanvasElement \| null | Copies the pixels and dimensions from a canvas (write-only) |
+
+Use `bitmapData.clone()` to copy the pixel array as well.
 
 ## Usage Examples
 
 ### Basic Drawing
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 
@@ -77,8 +85,8 @@ stage.addChild(shape);
 
 ### Compound Shape Drawing
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -91,6 +99,7 @@ g.endFill();
 // Border
 g.lineStyle(2, 0x2c3e50);
 g.drawRoundRect(0, 0, 200, 150, 10, 10);
+g.endLine();
 
 // Inner decoration
 g.beginFill(0xe74c3c);
@@ -102,8 +111,8 @@ stage.addChild(shape);
 
 ### Path Drawing
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -130,27 +139,28 @@ stage.addChild(shape);
 
 ### Bezier Curves
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
 
 g.lineStyle(3, 0x1abc9c);
 
-// Quadratic bezier curve
+// Quadratic Bezier curve
 g.moveTo(0, 100);
 g.curveTo(50, 0, 100, 100);  // control point, end point
 
 g.curveTo(150, 200, 200, 100);
+g.endLine();
 
 stage.addChild(shape);
 ```
 
 ### Gradient Background
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 const shape = new Shape();
@@ -182,16 +192,15 @@ stage.addChildAt(shape, 0);
 
 ### Dynamic Redrawing
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
+const { Event } = next2d.events;
 
-const shape = new Shape();
-stage.addChild(shape);
-
+const shape = stage.addChild(new Shape());
 let angle = 0;
 
 // Redraw each frame
-stage.addEventListener("enterFrame", function() {
+stage.addEventListener(Event.ENTER_FRAME, () => {
     const g = shape.graphics;
 
     // Clear previous drawing
@@ -211,8 +220,8 @@ stage.addEventListener("enterFrame", function() {
 
 ### Composed of Multiple Shapes
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 
 // Background layer
 const bgShape = new Shape();
@@ -231,6 +240,7 @@ decorShape.graphics.endFill();
 const frontShape = new Shape();
 frontShape.graphics.lineStyle(2, 0xecf0f1);
 frontShape.graphics.drawRect(50, 50, 300, 200);
+frontShape.graphics.endLine();
 
 stage.addChild(bgShape);
 stage.addChild(decorShape);
@@ -239,69 +249,47 @@ stage.addChild(frontShape);
 
 ## Performance Tips
 
-1. **Use Shape for static drawing**: Shape is optimal for backgrounds and decorations that don't need interaction
-2. **Minimize drawing**: Only draw once if content doesn't change frequently
-3. **Use clear()**: Always call clear() when dynamically redrawing
-4. **Cache complex shapes**: Cache drawing with cacheAsBitmap property
-5. **Loading Images**: Use `load()` for a single image, and `beginBitmapFill` for repeated drawing or fills
-
-```javascript
-// Cache complex shapes as bitmap
-const { Matrix } = next2d.geom;
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-```
+- If only the position changes, draw the shape once and update `x` and `y`. When redrawing, use `graphics.clear()` to clear the previous shape.
+- Use `beginBitmapFill()` to fill an area by repeating a single image.
+- To display many copies of a shape or image at different positions or angles, such as bullets or particles, draw them together with [ShapeBatch](/en/reference/player/shape-batch).
 
 ### Path Caching in graphics
 
-Shape's `graphics` **generates a cache key from path information**. As a result, even if you create a new `Shape()`, a Shape that has the same graphics information (path information) is drawn from the cache.
+Separate Shape objects can reuse a cache entry when their drawing commands (including fills and strokes), rendering scale, and other settings match. Changing the fill color produces a different drawing even if the path is identical. The GPU still draws the shape when the player reuses a cache entry.
+
+Changing `x`, `y`, `rotation`, or `alpha` preserves the cache. Changing `scaleX` or `scaleY` creates a new cache entry for that scale.
 
 ```typescript
-// Same path information → cache is reused (no GPU load)
-const shape1 = new Shape();
-shape1.graphics.beginFill(0xFF0000).drawCircle(0, 0, 50).endFill();
-
-const shape2 = new Shape();
-shape2.graphics.beginFill(0xFF0000).drawCircle(0, 0, 50).endFill(); // cache hit
-```
-
-**Property changes that keep the cache valid:**
-
-Color, opacity, x/y position, and rotation (`alpha`, `x`, `y`, `rotation`) can be changed while reusing the cache, so the rendering load is very small.
-
-```typescript
-// These can be changed while keeping the cache (low load)
-shape.alpha = 0.5;
-shape.x = 100;
-shape.y = 200;
-shape.rotation = 45;
-```
-
-**Cache strategy when using scale:**
-
-When using `scaleX` / `scaleY`, **set `cacheAsBitmap` at the maximum size the object will be displayed at**, and display that cache scaled down. This keeps the rendering load low.
-
-```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
-const shape = new Shape();
-shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 100).endFill();
-
-// Cache at the maximum size (2x) and adjust with scale
-shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0); // cache at 2x quality
-shape.scaleX = 0.5; // display the cache scaled down (no rendering load)
-shape.scaleY = 0.5;
+for (const x of [50, 150]) {
+    const shape = new Shape();
+    shape.graphics.beginFill(0x3498db).drawCircle(0, 0, 40).endFill();
+    shape.x = x;
+    shape.y = 50;
+    shape.cacheAsBitmap = new Matrix();
+    stage.addChild(shape);
+}
 ```
+
+In most cases, use [`cacheAsBitmap`](/en/reference/player/display-object#cacheasbitmap-example) at 1× scale. The matrix scale also affects the display size. Setting the matrix scale to 2 and both `scaleX` and `scaleY` to 0.5 restores the original display size and cache resolution.
 
 ## Graphics Class
 
 The Graphics class provides a drawing API for rendering vector graphics. Access it through the Shape.graphics property.
 
+| Property | Type | Description |
+|-----------|------|------|
+| `isDrawable` | boolean | Whether there is a shape to draw (read-only) |
+| `xMin`, `yMin` | number | Coordinates of the left and top edges of the drawing bounds |
+| `xMax`, `yMax` | number | Coordinates of the right and bottom edges of the drawing bounds |
+
 ### Fill Methods
 
 | Method | Description |
-|--------|-------------|
-| `beginFill(color: number, alpha?: number)` | Starts a solid color fill. Alpha defaults to 1 |
+|---------|------|
+| `beginFill(color: string \| number = 0, alpha = 1)` | Starts a solid color fill. Specify the color as a number or string |
 | `beginGradientFill(type, colors, alphas, ratios, matrix?, spreadMethod?, interpolationMethod?, focalPointRatio?)` | Starts a gradient fill |
 | `beginBitmapFill(bitmapData, matrix?, repeat?, smooth?)` | Starts a bitmap fill |
 | `endFill()` | Ends the current fill |
@@ -309,12 +297,12 @@ The Graphics class provides a drawing API for rendering vector graphics. Access 
 #### beginGradientFill Parameters
 
 | Parameter | Type | Description |
-|-----------|------|-------------|
+|-----------|------|------|
 | `type` | string | "linear" or "radial" |
-| `colors` | number[] | Array of colors (hexadecimal) |
+| `colors` | number[] \| string[] | Array of colors (numbers or strings) |
 | `alphas` | number[] | Alpha value for each color (0-1) |
 | `ratios` | number[] | Position of each color (0-255) |
-| `matrix` | Matrix | Transformation matrix for the gradient |
+| `matrix` | Matrix \| null | Transformation matrix for the gradient (default: null) |
 | `spreadMethod` | string | "pad", "reflect", "repeat" (default: "pad") |
 | `interpolationMethod` | string | "rgb" or "linearRGB" (default: "rgb") |
 | `focalPointRatio` | number | Focal point position for radial gradients (-1 to 1) |
@@ -322,29 +310,29 @@ The Graphics class provides a drawing API for rendering vector graphics. Access 
 ### Line Style Methods
 
 | Method | Description |
-|--------|-------------|
-| `lineStyle(thickness?, color?, alpha?, pixelHinting?, scaleMode?, caps?, joints?, miterLimit?)` | Sets the line style |
+|---------|------|
+| `lineStyle(thickness?, color?, alpha?, caps?, joints?, miterLimit?)` | Sets the line style |
 | `lineGradientStyle(type, colors, alphas, ratios, matrix?, spreadMethod?, interpolationMethod?, focalPointRatio?)` | Sets a gradient line style |
 | `lineBitmapStyle(bitmapData, matrix?, repeat?, smooth?)` | Sets a bitmap line style |
 | `endLine()` | Ends the line style |
 
+Before calling `lineGradientStyle()` or `lineBitmapStyle()`, use `lineStyle()` to set the line thickness and other stroke properties.
+
 #### lineStyle Parameters
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `thickness` | number | 0 | Line thickness in pixels |
-| `color` | number | 0 | Line color (hexadecimal) |
+|-----------|------|---------|------|
+| `thickness` | number | 1 | Line thickness in pixels |
+| `color` | string \| number | 0 | Line color |
 | `alpha` | number | 1 | Alpha transparency (0-1) |
-| `pixelHinting` | boolean | false | Pixel snapping |
-| `scaleMode` | string | "normal" | "normal", "none", "vertical", "horizontal" |
-| `caps` | string | null | "none", "round", "square" |
-| `joints` | string | null | "bevel", "miter", "round" |
+| `caps` | string | "round" | "none", "round", "square" |
+| `joints` | string | "round" | "bevel", "miter", "round" |
 | `miterLimit` | number | 3 | Miter joint limit |
 
 ### Path Methods
 
 | Method | Description |
-|--------|-------------|
+|---------|------|
 | `moveTo(x: number, y: number)` | Moves the drawing position |
 | `lineTo(x: number, y: number)` | Draws a line from current position to specified coordinates |
 | `curveTo(controlX, controlY, anchorX, anchorY)` | Draws a quadratic Bezier curve |
@@ -353,7 +341,7 @@ The Graphics class provides a drawing API for rendering vector graphics. Access 
 ### Shape Methods
 
 | Method | Description |
-|--------|-------------|
+|---------|------|
 | `drawRect(x, y, width, height)` | Draws a rectangle |
 | `drawRoundRect(x, y, width, height, ellipseWidth, ellipseHeight?)` | Draws a rounded rectangle |
 | `drawCircle(x, y, radius)` | Draws a circle |
@@ -362,17 +350,19 @@ The Graphics class provides a drawing API for rendering vector graphics. Access 
 ### Utility Methods
 
 | Method | Description |
-|--------|-------------|
+|---------|------|
 | `clear()` | Clears all drawing commands |
 | `clone()` | Clones the Graphics object |
 | `copyFrom(source: Graphics)` | Copies drawing commands from another Graphics |
+
+Use `clone()` and `copyFrom()` to duplicate shapes drawn with Graphics methods. For shapes from loaded animations, these methods may fail to copy the drawing.
 
 ### Detailed Usage Examples
 
 #### Linear Gradient
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 const shape = new Shape();
@@ -382,10 +372,10 @@ const matrix = new Matrix();
 matrix.createGradientBox(200, 100, 0, 0, 0);  // width, height, rotation, x, y
 
 g.beginGradientFill(
-    "linear",                          // type
-    [0xff0000, 0x00ff00, 0x0000ff],    // colors
-    [1, 1, 1],                         // alphas
-    [0, 127, 255],                     // ratios
+    "linear",                    // type
+    [0xff0000, 0x00ff00, 0x0000ff],  // colors
+    [1, 1, 1],                   // alphas
+    [0, 127, 255],               // ratios
     matrix
 );
 g.drawRect(0, 0, 200, 100);
@@ -396,8 +386,8 @@ stage.addChild(shape);
 
 #### Cubic Bezier Curve
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -409,8 +399,9 @@ g.moveTo(0, 100);
 g.cubicCurveTo(
     50, 0,     // control point 1
     150, 200,  // control point 2
-    200, 100   // anchor point
+    200, 100   // end point
 );
+g.endLine();
 
 stage.addChild(shape);
 ```
@@ -418,11 +409,20 @@ stage.addChild(shape);
 #### Bitmap Fill
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
-// Load image using Shape's load() method
+// Create a sample tile image
+const tile = document.createElement("canvas");
+tile.width = tile.height = 32;
+const ctx = tile.getContext("2d");
+if (ctx) {
+    ctx.fillStyle = "#3498db";
+    ctx.fillRect(0, 0, 16, 16);
+    ctx.fillRect(16, 16, 16, 16);
+}
+
 const textureShape = new Shape();
-await textureShape.load("texture.png");
+await textureShape.load(tile.toDataURL());
 
 // Use the loaded bitmapData for bitmap fill
 const shape = new Shape();
@@ -437,8 +437,8 @@ stage.addChild(shape);
 
 #### Gradient Line
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 const shape = new Shape();
@@ -447,6 +447,7 @@ const g = shape.graphics;
 const matrix = new Matrix();
 matrix.createGradientBox(200, 200, 0, 0, 0);
 
+g.lineStyle(5);
 g.lineGradientStyle(
     "linear",
     [0xff0000, 0x0000ff],
@@ -454,21 +455,21 @@ g.lineGradientStyle(
     [0, 255],
     matrix
 );
-g.lineStyle(5);
 
 g.moveTo(10, 10);
 g.lineTo(190, 10);
 g.lineTo(190, 190);
 g.lineTo(10, 190);
 g.lineTo(10, 10);
+g.endLine();
 
 stage.addChild(shape);
 ```
 
 #### Complex Shape Composition
 
-```javascript
-const { Shape } = next2d.display;
+```typescript
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -489,6 +490,7 @@ g.moveTo(20, 20);
 g.lineTo(180, 20);
 g.moveTo(20, 130);
 g.lineTo(180, 130);
+g.endLine();
 
 stage.addChild(shape);
 ```
@@ -496,5 +498,6 @@ stage.addChild(shape);
 ## Related
 
 - [DisplayObject](/en/reference/player/display-object)
+- [ShapeBatch](/en/reference/player/shape-batch)
 - [Sprite](/en/reference/player/sprite)
 - [Filters](/en/reference/player/filters)

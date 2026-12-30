@@ -14,37 +14,38 @@ DisplayObjectは、Next2D Playerにおける全ての表示オブジェクトの
 | `isContainerEnabled` | boolean | コンテナの機能を所持しているかを返却 |
 | `isTimelineEnabled` | boolean | MovieClipの機能を所持しているかを返却 |
 | `isShape` | boolean | Shapeの機能を所持しているかを返却 |
+| `isShapeBatch` | boolean | ShapeBatchの場合はtrue、それ以外はfalse |
 | `isVideo` | boolean | Videoの機能を所持しているかを返却 |
 | `isText` | boolean | Textの機能を所持しているかを返却 |
 | `concatenatedMatrix` | Matrix | ルートレベルまでの結合された変換行列 |
-| `dropTarget` | DisplayObject \| null | スプライトのドラッグ先またはドロップされた先の表示オブジェクト |
+| `dropTarget` | Sprite \| null | 現在ドラッグしているSprite自身。ドラッグ終了後はnull |
 | `loaderInfo` | LoaderInfo \| null | この表示オブジェクトが属するファイルの読み込み情報 |
 | `mouseX` | number | 対象のDisplayObjectの基準点からのマウスのX座標（ピクセル） |
 | `mouseY` | number | 対象のDisplayObjectの基準点からのマウスのY座標（ピクセル） |
-| `root` | MovieClip \| Sprite \| null | DisplayObjectのルートであるDisplayObjectContainer |
+| `root` | MovieClip \| Sprite \| null | ステージ直下のルート。例えば `stage.addChild(shape)` で直接追加したShapeでは、型の宣言にかかわらず `shape.root` はShape自身です |
 
 ### 読み書きプロパティ
 
 | プロパティ | 型 | 説明 |
 |-----------|------|------|
 | `name` | string | 名前。getChildByName()で使用される（デフォルト: ""） |
-| `startFrame` | number | 開始フレーム（デフォルト: 1） |
-| `endFrame` | number | 終了フレーム（デフォルト: 0） |
+| `startFrame` | number | タイムラインに配置されたときの開始フレーム（デフォルト: 1） |
+| `endFrame` | number | タイムラインに配置されたときの終了フレーム（デフォルト: 0） |
 | `isMask` | boolean | マスクとしてDisplayObjectにセットされているかを示す（デフォルト: false） |
-| `parent` | Sprite \| MovieClip \| null | このDisplayObjectの親のDisplayObjectContainer |
-| `alpha` | number | アルファ透明度値（0.0～1.0、デフォルト: 1.0） |
-| `blendMode` | string | 使用するブレンドモード（デフォルト: BlendMode.NORMAL） |
-| `filters` | Array \| null | 表示オブジェクトに関連付けられている各フィルターオブジェクトの配列 |
+| `parent` | DisplayObjectContainer \| null | 親コンテナ。ステージ直下では `stage` |
+| `alpha` | number | 不透明度（デフォルト: 1）。代入値は0〜1に制限されます。ColorTransformによっては取得値がこの範囲を超えます |
+| `blendMode` | IBlendMode | 使用するブレンドモード（デフォルト: BlendMode.NORMAL） |
+| `filters` | IFilterArray \| null | [フィルター](/ja/reference/player/filters)（9種類）の配列、またはnull |
 | `height` | number | 表示オブジェクトの高さ（ピクセル単位） |
 | `width` | number | 表示オブジェクトの幅（ピクセル単位） |
 | `colorTransform` | ColorTransform | 表示オブジェクトのColorTransform |
 | `matrix` | Matrix | 表示オブジェクトのMatrix |
 | `rotation` | number | DisplayObjectインスタンスの回転角度（度単位） |
-| `scale9Grid` | Rectangle \| null | 現在有効な拡大/縮小グリッド |
+| `scale9Grid` | Rectangle \| null | Shapeの9分割拡大・縮小で中央にあたる領域。Shape自体に回転や傾きがある場合や、マスクとして描画する場合は無効 |
 | `scaleX` | number | 基準点から適用されるオブジェクトの水平スケール値 |
 | `scaleY` | number | 基準点から適用されるオブジェクトの垂直スケール値 |
 | `visible` | boolean | 表示オブジェクトが可視かどうか（デフォルト: true） |
-| `cacheAsBitmap` | Matrix \| null | ビットマップキャッシュ用のMatrix。**スケール値（a, d）のみ設定可能**（b, c, tx, tyは無視されます）。1.0基準でdisplayObjectのscaleX/scaleYに適用される。キャッシュ品質 = 指定Matrix × 自身のスケール × stageスケール。先祖のMatrixの影響は受けないが、描画時には先祖のMatrixが適用される。ヒットテスト・幅・高さはベクター基準。**適用対象: Shape, TextField, Sprite, MovieClip**（Videoは固定サイズのため適用不可）（デフォルト: null） |
+| `cacheAsBitmap` | Matrix \| null | 描画をビットマップとしてキャッシュします。指定した倍率は表示サイズにも反映されます（デフォルト: null） |
 | `x` | number | 親DisplayObjectContainerのローカル座標を基準にしたX座標 |
 | `y` | number | 親DisplayObjectContainerのローカル座標を基準にしたY座標 |
 
@@ -52,11 +53,11 @@ DisplayObjectは、Next2D Playerにおける全ての表示オブジェクトの
 
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
-| `getBounds(targetDisplayObject)` | Rectangle | 指定したDisplayObjectの座標系を基準にして、表示オブジェクトの領域を定義する矩形を返す |
+| `getBounds(targetDisplayObject = null)` | Rectangle | 指定した座標系での外接矩形を返します。省略時はステージ座標を使います |
 | `globalToLocal(point)` | Point | pointオブジェクトをステージ（グローバル）座標から表示オブジェクトの（ローカル）座標に変換 |
 | `localToGlobal(point)` | Point | pointオブジェクトを表示オブジェクトの（ローカル）座標からステージ（グローバル）座標に変換 |
-| `hitTestObject(targetDisplayObject)` | boolean | DisplayObjectの描画範囲を評価して、重複または交差するかどうかを調べる |
-| `hitTestPoint(x, y, shapeFlag)` | boolean | 表示オブジェクトを評価して、x および y パラメーターで指定されたポイントと重複または交差するかどうかを調べる |
+| `hitTestObject(targetDisplayObject)` | boolean | 2つの表示オブジェクトの外接矩形が交差するかどうかを調べます |
+| `hitTestPoint(x, y, shapeFlag = false)` | boolean | ステージ座標の点を外接矩形で判定します。trueを指定すると形状で判定します |
 | `getLocalVariable(key)` | any | クラスのローカル変数空間から値を取得 |
 | `setLocalVariable(key, value)` | void | クラスのローカル変数空間へ値を保存 |
 | `hasLocalVariable(key)` | boolean | クラスのローカル変数空間に値があるかどうかを判断 |
@@ -73,6 +74,8 @@ DisplayObjectは、Next2D Playerにおける全ての表示オブジェクトの
 | 定数 | 説明 |
 |------|------|
 | `BlendMode.NORMAL` | 通常表示 |
+| `BlendMode.LAYER` | 子オブジェクトを1つのレイヤーにまとめて合成 |
+| `BlendMode.SUBTRACT` | 減算 |
 | `BlendMode.ADD` | 加算 |
 | `BlendMode.MULTIPLY` | 乗算 |
 | `BlendMode.SCREEN` | スクリーン |
@@ -85,15 +88,19 @@ DisplayObjectは、Next2D Playerにおける全ての表示オブジェクトの
 | `BlendMode.ALPHA` | アルファ |
 | `BlendMode.ERASE` | 消去 |
 
+文字列 `"copy"` を指定すると、描画先の色を描画元の色で置き換えます。
+
 ## 使用例
 
 ```typescript
-const { Sprite } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { BlurFilter } = next2d.filters;
 
 const sprite = new Sprite();
+const shape = sprite.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 60).endFill();
 
-// 位置とサイズ
+// 位置・倍率・回転
 sprite.x = 100;
 sprite.y = 200;
 sprite.scaleX = 1.5;
@@ -103,7 +110,7 @@ sprite.rotation = 30;
 // 表示制御
 sprite.alpha = 0.8;
 sprite.visible = true;
-sprite.blendMode = "add";
+sprite.blendMode = "normal";
 
 // フィルター
 sprite.filters = [
@@ -117,35 +124,44 @@ stage.addChild(sprite);
 ### 座標変換の例
 
 ```typescript
+const { Shape } = next2d.display;
 const { Point } = next2d.geom;
+const displayObject = new Shape();
+displayObject.x = 40;
+displayObject.y = 20;
 
 // グローバル座標をローカル座標に変換
 const globalPoint = new Point(100, 100);
-const localPoint = displayObject.globalToLocal(globalPoint);
+const localPoint = displayObject.globalToLocal(globalPoint); // (60, 80)
 
 // ローカル座標をグローバル座標に変換
 const localPos = new Point(0, 0);
-const globalPos = displayObject.localToGlobal(localPos);
+const globalPos = displayObject.localToGlobal(localPos); // (40, 20)
 ```
 
 ### 衝突判定の例
 
 ```typescript
-// バウンディングボックスで判定
-const hit1 = displayObject.hitTestPoint(100, 100, false);
+const { Shape } = next2d.display;
+const circle = new Shape();
+circle.graphics.beginFill(0x3498db).drawCircle(50, 50, 50).endFill();
 
-// 実際の形状で判定
-const hit2 = displayObject.hitTestPoint(100, 100, true);
+console.log(circle.hitTestPoint(5, 5));       // true（外接矩形の内側）
+console.log(circle.hitTestPoint(5, 5, true)); // false（円の外側）
 
-// 他のDisplayObjectとの衝突判定
-if (obj1.hitTestObject(obj2)) {
-    console.log("衝突しました");
-}
+const box = new Shape();
+box.graphics.beginFill(0xff0000).drawRect(40, 40, 20, 20).endFill();
+console.log(circle.hitTestObject(box)); // true
 ```
+
+`hitTestPoint(x, y, true)` はShapeの塗りを判定します。線の太さは判定に含まれず、線だけの図形には当たりません。読み込んだ画像は透明な部分も含めた矩形で判定します。
 
 ### 変数操作の例
 
 ```typescript
+const { Sprite } = next2d.display;
+const displayObject = new Sprite();
+
 // ローカル変数の操作
 displayObject.setLocalVariable("score", 100);
 const score = displayObject.getLocalVariable("score");
@@ -156,69 +172,50 @@ if (displayObject.hasLocalVariable("score")) {
 // グローバル変数の操作
 displayObject.setGlobalVariable("gameState", "playing");
 const state = displayObject.getGlobalVariable("gameState");
-displayObject.clearGlobalVariable(); // 全てクリア
+displayObject.deleteGlobalVariable("gameState");
 ```
 
 ### cacheAsBitmapの例
 
-`cacheAsBitmap`はベクター描画やコンテナをビットマップとしてキャッシュし、2回目以降の描画でキャッシュを再利用することでパフォーマンスを向上させるプロパティです。
+`cacheAsBitmap` は、Shapeのベクター図形、TextFieldのテキスト、SpriteやMovieClipの表示内容をビットマップとして再利用します。VideoとShapeBatchの描画には適用されません。
 
-**適用対象クラス:**
-- `Shape` — ベクター描画のキャッシュ
-- `TextField` — テキスト描画のキャッシュ
-- `Sprite` — コンテナとその子要素をまとめてキャッシュ
-- `MovieClip` — コンテナとその子要素をまとめてキャッシュ
+次のような、見た目が変わらないものに使うと描画の負荷を減らせます。
 
-> ⚠️ `Video`には適用できません。Videoは画像サイズが固定されているため、キャッシュの効果がありません。
+- 動かさない背景や、パネル・アイコンなどのUI部品
+- パスの多い複雑な図形
+- 位置や透明度だけを変えて動かすもの
 
-**Matrixの制限:**
-Matrixにはスケール値（a, d）のみ設定できます。回転（b, c）や移動（tx, ty）は無視されます。
+自身のスケールを毎フレーム変える場合は、キャッシュも毎回作り直されるため効果がありません。
 
-```typescript
-// ✅ 正しい使い方（スケールのみ設定）
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);  // 等倍
-shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);  // 2倍品質
-
-// ❌ 回転・移動の値は無視される
-shape.cacheAsBitmap = new Matrix(1, 0.5, 0.5, 1, 100, 200);  // b, c, tx, tyは無視
-```
-
-**利用用途の例:**
-
-1. **速度の速いアニメーション** — 高速で動くオブジェクトは視認性が低いため、キャッシュによる画質低下が目立たず、パフォーマンス向上が期待できます
-2. **静的な背景やUI部品** — 変化しないUI要素（パネル、装飾、アイコンなど）をキャッシュすることで毎フレームの再描画コストを削減できます
-3. **複雑なベクター描画** — パスが多い複雑なShapeをキャッシュすることで描画負荷を大幅に軽減できます
+基本は等倍の `new Matrix()` を使います。**Matrixの倍率はキャッシュの解像度と表示サイズの両方にかかります。** `new Matrix(a, b, c, d, tx, ty)` の横倍率は `√(a² + b²)`、縦倍率は `√(c² + d²)` です。移動量 `tx`、`ty` は使いません。
 
 ```typescript
-const { Shape, Sprite } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
-// 等倍でキャッシュ（1.0基準 = displayObjectのscaleX/scaleYに対する等倍）
-const shape = new Shape();
-shape.graphics.beginFill(0xFF0000).drawCircle(50, 50, 40).endFill();
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+const parent = stage.addChild(new Sprite());
+const shape = parent.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 80).endFill();
+shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);
 
-// 2倍の解像度でキャッシュ（自身のスケールの2倍品質）
-const hqShape = new Shape();
-hqShape.graphics.beginFill(0x00FF00).drawRect(0, 0, 100, 80).endFill();
-hqShape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);
+console.log(shape.width, shape.height);       // 200, 160
+console.log(shape.scaleX, shape.scaleY);       // 2, 2
+console.log(shape.hitTestPoint(150, 40));      // true
+console.log(shape.getBounds(shape).width);    // 100
+console.log(shape.getBounds(parent).width);   // 100
 
-// scaleX/scaleYが反映される（キャッシュ品質 = Matrix × 自身のスケール × stageスケール）
-shape.scaleX = 2; // キャッシュ品質: 1 × 2 × stageScale
-shape.scaleY = 2;
-
-// 親のスケールはキャッシュ品質に影響しない（描画位置には反映される）
-const container = new Sprite();
-container.scaleX = 3;
-container.scaleY = 3;
-container.addChild(shape);
-
-// ヒットテスト・幅・高さはベクター基準
-const bounds = shape.getBounds(shape); // ベクターの境界を返す
-
-// キャッシュを解除
-shape.cacheAsBitmap = null;
+// 元の表示サイズに戻す
+shape.scaleX = 0.5;
+shape.scaleY = 0.5;
+console.log(shape.width, shape.height);       // 100, 80
 ```
+
+- `width` と `height` の取得値にはキャッシュ倍率が反映されます。例えば、100×80の図形は2倍の指定で200×160と表示されます。
+- `scaleX`、`scaleY` は取得時にキャッシュ倍率を含みます。代入値にはさらに倍率がかかるため、`shape.scaleX = shape.scaleX` のような再代入は避けてください。
+- `hitTestPoint()` は矩形判定でも形状判定でも自身のキャッシュ倍率を反映します。`getBounds()` と `hitTestObject()` は自身の倍率を含まないため、見た目と判定がずれることがあります。
+- `matrix`、`concatenatedMatrix`、`localToGlobal()`、`globalToLocal()` にキャッシュ倍率は含まれません。
+
+キャッシュの解像度は、横と縦それぞれで「Matrixの倍率 × 自身に設定したスケールの大きさ × ステージの倍率」で決まります。上の例でスケールを0.5にすると、解像度も `2 × 0.5` で等倍に戻ります。
 
 ### DisplayObjectContainerでのcacheAsBitmap
 
@@ -226,7 +223,7 @@ shape.cacheAsBitmap = null;
 コンテナの全子要素をまとめてテクスチャにキャッシュし、以降のフレームではキャッシュされたテクスチャを再利用します。
 
 ```typescript
-const { Shape, Sprite, MovieClip } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 // 複数の子要素を持つSprite
@@ -239,51 +236,29 @@ circle.graphics.beginFill(0x00FF00).drawCircle(50, 40, 30).endFill();
 sprite.addChild(circle);
 
 // コンテナ全体をビットマップキャッシュ
-sprite.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-
-// MovieClipにも同様に適用可能
-const mc = new MovieClip();
-mc.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-
-// キャッシュを解除（次フレームから通常描画に戻る）
-sprite.cacheAsBitmap = null;
+sprite.cacheAsBitmap = new Matrix();
+stage.addChild(sprite);
 ```
 
-**キャッシュの動作:**
-- 先祖や自身のスケールが変更されるとキャッシュが無効化され、次フレームで再生成されます
-- 位置（x, y）の変更ではキャッシュは維持され、描画位置のみ更新されます
-- スケールが頻繁に変化するアニメーション中はキャッシュが毎フレーム再生成されるため、アニメーション完了後の静的な状態で最も効果を発揮します
+位置を動かしたり、親などの先祖のスケールを変えたりしても、キャッシュは再利用されます。自身のスケールやステージの描画倍率が変わると、キャッシュを作り直します。
 
-**注意事項:**
-- **Matrixにはスケール値のみ設定可能**です（回転・移動は無視されます）
-- **Videoには適用できません**（固定サイズの画像データのため）
-- キャッシュ中は子要素の変更（追加・削除・プロパティ変更）が画面に反映されません
-- `stage.rendererScale`が変更されるとキャッシュが自動的に無効化されます
-- `filter`と`cacheAsBitmap`を同時に設定した場合、`cacheAsBitmap`が優先されます
+キャッシュの再利用中は、子の変更が表示に反映されないことがあります。内容が変わる間は `sprite.cacheAsBitmap = null` で解除してください。
+
+**SpriteとMovieClipでは、`cacheAsBitmap` を設定すると自身の `filters` の効果が表示されません。** ShapeとTextFieldでは併用できます。
 
 ## クラス判定（namespace）
 
-クラスの種類を判定する際に `constructor.name` を使用してはいけません。プロダクションビルドでは minify によってクラス名が変わるためです。
+表示オブジェクトの機能は `isSprite`、`isShape`、`isShapeBatch`、`isTimelineEnabled` などのフラグで判定できます。例えばMovieClipでは `isSprite` と `isTimelineEnabled` がどちらもtrueです。
 
-代わりに `namespace` プロパティ（インスタンス用・static用）を使用します。
+`constructor.name` はビルド時に変わることがあるため、クラス名の比較には `namespace` を使います。DisplayObjectとShapeBatchには `namespace` がありません。ステージは `next2d.display.stage` から取得します。
 
 ```typescript
-const { Stage, Sprite } = next2d.display;
-
-// ❌ NG: minify でクラス名が変わるため、ビルド後に判定が壊れる
-if (displayObject.constructor.name === "Stage") { /* ... */ }
-
-// ✅ OK: インスタンスの namespace で判定
-if (displayObject.namespace === "next2d.display.Stage") { /* ... */ }
-
-// ✅ OK: static の namespace と比較するとタイポも防げる
-if (displayObject.namespace === Stage.namespace) { /* ... */ }
-
-// ✅ OK: isStage フラグも使用可能（Stage のみが持つ readonly プロパティ）
-if (displayObject.isStage) { /* ... */ }
+const { MovieClip, stage } = next2d.display;
+const mc = new MovieClip();
+console.log(mc.isTimelineEnabled); // true
+console.log(mc.namespace === MovieClip.namespace); // true
+console.log(stage.namespace); // "next2d.display.Stage"
 ```
-
-**namespace を持つ主なクラス:**
 
 | クラス | namespace の値 |
 |--------|----------------|
@@ -294,8 +269,6 @@ if (displayObject.isStage) { /* ... */ }
 | `Loader` | `"next2d.display.Loader"` |
 | `TextField` | `"next2d.display.TextField"` |
 | `Video` | `"next2d.media.Video"` |
-
-**補足:** 継承を含めた機能判定には `isStage` / `isSprite` / `isShape` / `isText` / `isVideo` / `isContainerEnabled` / `isTimelineEnabled` の各フラグを使用します。`namespace` は完全一致のクラス判定に使用します。
 
 ## 関連項目
 
