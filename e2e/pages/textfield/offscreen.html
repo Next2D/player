@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>E2E: 画面の外にあった文字</title>
+    <style>* { margin: 0; padding: 0; } body { background: #fff; overflow: hidden; }</style>
+    <script defer type="module" src="/src/index.ts"></script>
+</head>
+<body>
+<script type="module">
+// 縦に長い一覧を、下まで動かした絵を比べる。
+// ?mode=direct 最初から動かした後の状態で描く / ?mode=scroll 画面の外にある間に文字を変え、少しずつ動かして入れる
+window.addEventListener("DOMContentLoaded", async () => {
+    const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+    const { Sprite } = next2d.display;
+    const { TextField } = next2d.text;
+    const isScroll = new URLSearchParams(location.search).get("mode") === "scroll";
+    const wait = (frames) => new Promise((resolve) => {
+        const tick = () => frames-- > 0 ? requestAnimationFrame(tick) : resolve();
+        tick();
+    });
+
+    const list = root.addChild(new Sprite());
+    const texts = Array.from({ "length": 60 }, (_, idx) => {
+        const text = list.addChild(new TextField());
+        text.width  = 200;
+        text.height = 28;
+        text.x = 10 + idx % 2 * 230;
+        text.y = Math.floor(idx / 2) * 32;
+        text.text = `before ${idx}`;
+        return text;
+    });
+    const change = () => {
+        texts.forEach((text, idx) => {
+            text.text = `after ${idx}`;
+            if (idx % 5 === 0) {
+                text.background = true;
+                text.backgroundColor = 0xffdd00;
+            }
+            if (idx % 7 === 0) {
+                text.rotation = 5;
+            }
+        });
+    };
+
+    if (isScroll) {
+        await wait(10);
+        change();
+        for (let idx = 1; idx <= 16; ++idx) {
+            list.y = -40 * idx;
+            await wait(2);
+        }
+    } else {
+        change();
+        list.y = -640;
+    }
+    await wait(5);
+    window.__E2E_RENDER_COMPLETE__ = true;
+});
+</script>
+</body>
+</html>

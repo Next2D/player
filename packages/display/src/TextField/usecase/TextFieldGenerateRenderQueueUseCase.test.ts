@@ -256,4 +256,46 @@ describe("TextFieldGenerateRenderQueueUseCase.js test", () =>
             expect(length).toBe(1);
         }
     });
+
+    it("画面の外が続いたあと、位置・大きさ・文字・倍率のどれで画面に入っても描く", () =>
+    {
+        const enqueue = (object: TextField, matrix = [1, 0, 0, 1, 0, 0]): number =>
+        {
+            renderQueue.offset = 0;
+            execute(object, new Float32Array(matrix), new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]), 800, 600);
+            renderQueue.offset = 0;
+            return renderQueue.buffer[0];
+        };
+        const create = (): TextField =>
+        {
+            const object = new TextField();
+            object.width = object.height = 50;
+            object.x = -100;
+            return object;
+        };
+
+        const changes: ((object: TextField) => void)[] = [
+            (object) => { object.x = 700 },
+            (object) => { object.scaleX = 10 },
+            (object) => { object.rotation = 180; object.x = 40 },
+            (object) => { object.width = 200 },
+            (object) => { object.autoSize = "left"; object.text = "a\nb"; object.xMax = 150 },
+            (object) => { object.cacheAsBitmap = new Matrix(4, 0, 0, 4, 0, 0) }
+        ];
+        for (const change of changes) {
+            const object = create();
+            for (let idx = 0; idx < 3; ++idx) {
+                expect(enqueue(object)).toBe(0);
+                expect(object.$offscreen).toBe(true);
+            }
+            change(object);
+            expect(enqueue(object), change.toString()).toBe(1);
+            expect(object.$offscreen).toBe(false);
+        }
+
+        // 親の行列だけが変わっても描く
+        const object = create();
+        expect(enqueue(object)).toBe(0);
+        expect(enqueue(object, [1, 0, 0, 1, 200, 0])).toBe(1);
+    });
 });
