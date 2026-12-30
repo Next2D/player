@@ -68,8 +68,21 @@ test.describe("動画の再生", () => {
 
     test("pause の直後に play しても、毎フレームの更新は 1 回のまま", async ({ page }) => {
         await open(page, false);
-        const perFrame = await page.evaluate(async () => {
-            const { video, counts } = window as any;
+        const [perFrame, events] = await page.evaluate(async () => {
+            const { video } = window as any;
+            const events: string[] = [];
+            for (const type of ["play", "playing"]) {
+                video.addEventListener(type, () => { events.push(type) });
+            }
+
+            // 毎フレームの更新は currentTime を 1 回書くので、その回数を数える
+            let updates = 0;
+            let currentTime = video.currentTime;
+            Object.defineProperty(video, "currentTime", {
+                "get": () => currentTime,
+                "set": (value: number) => { currentTime = value; ++updates }
+            });
+
             video.$videoElement.playbackRate = 0.1;
             const frame = (): Promise<void> => new Promise((resolve) => { requestAnimationFrame(() => resolve()) });
             for (let count = 0; count < 5; ++count) {
@@ -78,12 +91,15 @@ test.describe("動画の再生", () => {
             }
             await frame();
             await frame();
-            const start = counts.play;
+            const start = updates;
             for (let count = 0; count < 30; ++count) {
                 await frame();
             }
-            return (counts.play - start) / 30;
+            return [(updates - start) / 30, events] as [number, string[]];
         });
         expect(perFrame).toBeCloseTo(1, 0);
+
+        // 再生のたびに 1 回ずつ届き、毎フレームの更新では届かない
+        expect(events).toEqual(Array.from({ "length": 5 }, () => ["play", "playing"]).flat());
     });
 });
