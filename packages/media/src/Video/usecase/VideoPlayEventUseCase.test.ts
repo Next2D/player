@@ -34,7 +34,8 @@ describe("VideoPlayEventService.js test", () =>
         expect(playingVideos.length).toBe(1);
         expect(mockVideo.changed).toBe(true);
         expect(pauseState).toBe("");
-        expect(eventState).toBe(VideoEvent.PLAY);
+        // 毎フレームの更新なので、イベントは届けない
+        expect(eventState).toBe("");
     });
 
     it("毎フレーム、最新の予約 id を残す（pause で止められるように）", () =>

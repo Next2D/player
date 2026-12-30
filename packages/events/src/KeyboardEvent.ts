@@ -39,8 +39,7 @@ export class KeyboardEvent extends Event
                     case KeyboardEvent.KEY_DOWN:
                     case KeyboardEvent.KEY_UP:
                         if (name in event) {
-                            // @ts-ignore
-                            return $event[name];
+                            return (event as any)[name];
                         }
                         return undefined;
 

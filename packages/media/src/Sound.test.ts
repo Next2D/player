@@ -148,6 +148,82 @@ describe("Sound buffer compatibility", () => {
         expect(complete).toHaveBeenCalledOnce();
         expect($getPlayingSounds()).toHaveLength(0);
     });
+
+    it("loopCount の回数だけ鳴らし直し、最後に 1 回だけ complete を届ける", () => {
+        const sound = new Sound();
+        sound.audioBuffer = {} as AudioBuffer;
+        sound.loopCount = 2;
+        const complete = vi.fn();
+        sound.addEventListener(SoundEvent.COMPLETE, complete);
+        const end = (index: number) => audio.createBufferSource.mock.results[index].value.addEventListener.mock.calls[0][1]();
+
+        sound.play(12.5);
+        end(0);
+        expect(audio.createBufferSource).toHaveBeenCalledTimes(2);
+        // 予約時刻は最初の 1 回だけに使う
+        expect(audio.createBufferSource.mock.results[1].value.start).toHaveBeenCalledExactlyOnceWith(0);
+        expect($getPlayingSounds()).toEqual([sound]);
+
+        // 鳴らし直した後も、音量の変更は効く
+        sound.volume = 0.3;
+        expect(gains().at(-1)!.gain.value).toBe(0.3);
+
+        end(1);
+        expect(audio.createBufferSource).toHaveBeenCalledTimes(3);
+        expect(complete).not.toHaveBeenCalled();
+
+        end(2);
+        expect(audio.createBufferSource).toHaveBeenCalledTimes(3);
+        expect(complete).toHaveBeenCalledOnce();
+        expect($getPlayingSounds()).toHaveLength(0);
+    });
+
+    it("止めた再生の ended が後から届いても、鳴らし直した音に影響しない", () => {
+        const sound = new Sound();
+        sound.audioBuffer = {} as AudioBuffer;
+        sound.loopCount = 1;
+        const complete = vi.fn();
+        sound.addEventListener(SoundEvent.COMPLETE, complete);
+        sound.play();
+        sound.stop();
+        sound.play();
+        audio.createBufferSource.mock.results[0].value.addEventListener.mock.calls[0][1]();
+        expect(audio.createBufferSource).toHaveBeenCalledTimes(2);
+        expect($getPlayingSounds()).toEqual([sound]);
+        expect(complete).not.toHaveBeenCalled();
+    });
+
+    it("$endLoop の後は、いま鳴っている分で終わる。もう一度 play すると、またループする", () => {
+        const sound = new Sound();
+        sound.audioBuffer = {} as AudioBuffer;
+        sound.loopCount = Infinity;
+        const complete = vi.fn();
+        sound.addEventListener(SoundEvent.COMPLETE, complete);
+        const end = (index: number) => audio.createBufferSource.mock.results[index].value.addEventListener.mock.calls[0][1]();
+
+        sound.play();
+        sound.$endLoop();
+        expect($getPlayingSounds()).toEqual([sound]);
+        sound.play();
+        end(0);
+        expect(audio.createBufferSource).toHaveBeenCalledTimes(2);
+
+        sound.$endLoop();
+        end(1);
+        expect(audio.createBufferSource).toHaveBeenCalledTimes(2);
+        expect(complete).toHaveBeenCalledOnce();
+        expect($getPlayingSounds()).toHaveLength(0);
+    });
+
+    it("ループの途中で audioBuffer が無くなったら、終わらせる", () => {
+        const sound = new Sound();
+        sound.audioBuffer = {} as AudioBuffer;
+        sound.loopCount = 1;
+        sound.play();
+        sound.audioBuffer = null;
+        audio.createBufferSource.mock.results[0].value.addEventListener.mock.calls[0][1]();
+        expect($getPlayingSounds()).toHaveLength(0);
+    });
 });
 
 describe("Sound stream backend", () => {

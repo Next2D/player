@@ -1,6 +1,5 @@
 import type { Video } from "../../Video";
 import { $getPlayingVideos } from "../../MediaUtil";
-import { VideoEvent } from "@next2d/events";
 import { execute as videoApplyChangesService } from "../service/VideoApplyChangesService";
 
 /**
@@ -20,10 +19,6 @@ export const execute = (video: Video): number =>
 
     if (video.$videoElement) {
         video.currentTime = video.$videoElement.currentTime;
-    }
-
-    if (video.willTrigger(VideoEvent.PLAY)) {
-        video.dispatchEvent(new VideoEvent(VideoEvent.PLAY));
     }
 
     videoApplyChangesService(video);
