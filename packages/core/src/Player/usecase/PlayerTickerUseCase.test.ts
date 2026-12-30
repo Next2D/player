@@ -223,15 +223,77 @@ describe("PlayerTickerUseCase.js test", () =>
         expect(Math.abs(vi.mocked(stage.$ticker).mock.calls.length - expected)).toBeLessThanOrEqual(1);
     });
 
-    it("経過時間が 1 コマの長さとちょうど同じなら処理し、足りなければ処理しない", () =>
+    it("間隔が 18ms の次に 15ms になっても、コマを飛ばさない", () =>
+    {
+        $player.fps = 16;
+        $player.startTime = 1000;
+
+        // 余り 14ms + 18ms = 32ms で余りが 0 になり、次が 15ms
+        execute(1030);
+        execute(1048);
+        execute(1063);
+        execute(1080);
+        expect(stage.$ticker).toHaveBeenCalledTimes(4);
+    });
+
+    it("60Hz の時刻が前後に 1ms ゆれても、コマを飛ばさない", () =>
+    {
+        $player.fps = 16;
+        $player.startTime = 1000;
+
+        const count = 6000;
+        let seed = 1;
+        for (let idx = 1; idx <= count; ++idx) {
+            seed = seed * 16807 % 2147483647;
+            execute(Math.floor(1000 + idx * 1000 / 60 + seed / 2147483647 * 2));
+        }
+        expect(stage.$ticker).toHaveBeenCalledTimes(count);
+    });
+
+    it.each([75, 90, 120, 144, 165, 240])("%iHz の画面でも、1 秒あたりの回数は増えない", (hz) =>
+    {
+        $player.fps = 16;
+        $player.startTime = 1000;
+
+        for (let idx = 1; idx <= hz * 20; ++idx) {
+            execute(1000 + idx * 1000 / hz);
+        }
+        // 16ms ごとなので、20 秒で 1250 回
+        const calls = vi.mocked(stage.$ticker).mock.calls.length;
+        expect(calls).toBeGreaterThanOrEqual(1248);
+        expect(calls).toBeLessThanOrEqual(1251);
+    });
+
+    it("少し早く届いたときは処理し、早すぎるときは処理しない", () =>
     {
         $player.fps = 16;
 
-        execute(15.9);
+        execute(13.9);
         expect(stage.$ticker).not.toHaveBeenCalled();
 
-        execute(16);
+        // 早かった分は、次の回で差し引く
+        execute(15);
         expect(stage.$ticker).toHaveBeenCalledTimes(1);
         expect($player.startTime).toBe(16);
+
+        execute(32);
+        expect(stage.$ticker).toHaveBeenCalledTimes(2);
+        expect($player.startTime).toBe(32);
+    });
+
+    it("60fps より遅い設定では、早めに処理しない", () =>
+    {
+        $player.fps = 50;
+        $player.startTime = 1000;
+
+        const times: number[] = [];
+        for (const time of [1015, 1031, 1048, 1065, 1081, 1097, 1115, 1131, 1148, 1165, 1181, 1197, 1215]) {
+            const count = vi.mocked(stage.$ticker).mock.calls.length;
+            execute(time);
+            if (vi.mocked(stage.$ticker).mock.calls.length > count) {
+                times.push(time);
+            }
+        }
+        expect(times).toEqual([1065, 1115, 1165, 1215]);
     });
 });
