@@ -206,4 +206,32 @@ describe("PlayerTickerUseCase.js test", () =>
 
         expect($player.startTime).toBeGreaterThan(0);
     });
+
+    it.each([
+        ["1ms 単位に切り捨てた時刻 (iOS など)", 60, 16, Math.floor, 600],
+        ["丸めていない時刻", 60, 16, (time: number) => time, 600],
+        ["120Hz の画面で 30fps", 120, 33, Math.floor, 303]
+    ])("%s でも、コマを飛ばさない", (_name, hz, fps, round, expected) =>
+    {
+        $player.startTime = 1000;
+        $player.fps = fps;
+
+        for (let idx = 1; idx <= hz * 10; ++idx) {
+            execute(round(1000 + idx * 1000 / hz));
+        }
+
+        expect(Math.abs(vi.mocked(stage.$ticker).mock.calls.length - expected)).toBeLessThanOrEqual(1);
+    });
+
+    it("経過時間が 1 コマの長さとちょうど同じなら処理し、足りなければ処理しない", () =>
+    {
+        $player.fps = 16;
+
+        execute(15.9);
+        expect(stage.$ticker).not.toHaveBeenCalled();
+
+        execute(16);
+        expect(stage.$ticker).toHaveBeenCalledTimes(1);
+        expect($player.startTime).toBe(16);
+    });
 });
