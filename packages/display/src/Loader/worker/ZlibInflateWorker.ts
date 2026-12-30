@@ -389,24 +389,27 @@ const _$zlibDecompress = (input: Uint8Array): Uint8Array =>
  *              Worker entry point that decompresses zlib data, decodes as URI-encoded string,
  *              parses as JSON and posts the result back.
  *
- * @param  {MessageEvent} event - 圧縮データ (Uint8Array) を含むメッセージイベント
+ * @param  {MessageEvent} event - 依頼の番号 (id) と圧縮データ (buffer) を含むメッセージイベント。結果に同じ番号を付けて返す
  * @return {void}
  * @method
  * @public
  */
 self.addEventListener("message", (event: MessageEvent): void =>
 {
+    const id: number = event.data.id;
     try {
 
-        const buffer = _$zlibDecompress(event.data);
+        const buffer = _$zlibDecompress(event.data.buffer);
 
-        self.postMessage(JSON.parse(
-            decodeURIComponent(_$decoder.decode(buffer))
-        ));
+        self.postMessage({
+            id,
+            "data": JSON.parse(decodeURIComponent(_$decoder.decode(buffer)))
+        });
 
     } catch (e) {
 
         self.postMessage({
+            id,
             "error": e instanceof Error ? e.message : "Unknown decompression error"
         });
 

@@ -44,8 +44,7 @@ export class FocusEvent extends Event
                     case FocusEvent.FOCUS_IN:
                     case FocusEvent.FOCUS_OUT:
                         if (name in event) {
-                            // @ts-ignore
-                            return $event[name];
+                            return (event as any)[name];
                         }
                         return undefined;
 

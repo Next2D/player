@@ -7,56 +7,57 @@ DisplayObject 是 Next2D Player 中所有显示对象的基类。
 ### 只读属性
 
 | 属性 | 类型 | 说明 |
-|------|------|------|
+|-----------|------|------|
 | `instanceId` | number | DisplayObject 的唯一实例 ID |
 | `isSprite` | boolean | 返回是否具有 Sprite 功能 |
 | `isInteractive` | boolean | 返回是否具有 InteractiveObject 功能 |
 | `isContainerEnabled` | boolean | 返回显示对象是否具有容器功能 |
 | `isTimelineEnabled` | boolean | 返回显示对象是否具有 MovieClip 功能 |
 | `isShape` | boolean | 返回显示对象是否具有 Shape 功能 |
+| `isShapeBatch` | boolean | 如果是 ShapeBatch 则返回 true，否则返回 false |
 | `isVideo` | boolean | 返回显示对象是否具有 Video 功能 |
 | `isText` | boolean | 返回显示对象是否具有 Text 功能 |
 | `concatenatedMatrix` | Matrix | 到根级别的组合变换矩阵 |
-| `dropTarget` | DisplayObject \| null | 精灵被拖动或放置到的显示对象 |
+| `dropTarget` | Sprite \| null | 当前正在拖动的 Sprite 本身。拖动结束后为 null |
 | `loaderInfo` | LoaderInfo \| null | 此显示对象所属文件的加载信息 |
 | `mouseX` | number | 鼠标相对于 DisplayObject 参考点的 X 坐标（像素） |
 | `mouseY` | number | 鼠标相对于 DisplayObject 参考点的 Y 坐标（像素） |
-| `root` | MovieClip \| Sprite \| null | DisplayObject 的根 DisplayObjectContainer |
+| `root` | MovieClip \| Sprite \| null | 舞台下的根对象。例如，通过 `stage.addChild(shape)` 直接添加 Shape 时，尽管声明的类型中没有 Shape，`shape.root` 仍为该 Shape 本身 |
 
 ### 可读写属性
 
 | 属性 | 类型 | 说明 |
-|------|------|------|
+|-----------|------|------|
 | `name` | string | 名称。用于 getChildByName()（默认：""） |
-| `startFrame` | number | 起始帧（默认：1） |
-| `endFrame` | number | 结束帧（默认：0） |
+| `startFrame` | number | 放置在时间轴上时的起始帧（默认：1） |
+| `endFrame` | number | 放置在时间轴上时的结束帧（默认：0） |
 | `isMask` | boolean | 表示 DisplayObject 是否被设置为遮罩（默认：false） |
-| `parent` | Sprite \| MovieClip \| null | 此 DisplayObject 的父 DisplayObjectContainer |
-| `alpha` | number | Alpha 透明度值（0.0-1.0，默认：1.0） |
-| `blendMode` | string | 要使用的混合模式（默认：BlendMode.NORMAL） |
-| `filters` | Array \| null | 与显示对象关联的滤镜对象数组 |
+| `parent` | DisplayObjectContainer \| null | 父容器。直接添加到舞台时为 `stage` |
+| `alpha` | number | 不透明度（默认：1）。赋值范围限制在 0～1 之间。受 ColorTransform 影响，读取的值可能超出此范围 |
+| `blendMode` | IBlendMode | 要使用的混合模式（默认：BlendMode.NORMAL） |
+| `filters` | IFilterArray \| null | 由[滤镜](/cn/reference/player/filters)（共 9 种）组成的数组，或 null |
 | `height` | number | 显示对象的高度（像素） |
 | `width` | number | 显示对象的宽度（像素） |
 | `colorTransform` | ColorTransform | 显示对象的 ColorTransform |
 | `matrix` | Matrix | 显示对象的 Matrix |
 | `rotation` | number | DisplayObject 实例的旋转角度（度） |
-| `scale9Grid` | Rectangle \| null | 当前活动的缩放网格 |
+| `scale9Grid` | Rectangle \| null | Shape 进行九宫格缩放时的中心区域。Shape 本身有旋转或倾斜，或用作遮罩时，此设置无效 |
 | `scaleX` | number | 从参考点应用的对象水平缩放值 |
 | `scaleY` | number | 从参考点应用的对象垂直缩放值 |
 | `visible` | boolean | 显示对象是否可见（默认：true） |
-| `cacheAsBitmap` | Matrix \| null | 位图缓存用的 Matrix。**仅可设置缩放值（a, d）**（b, c, tx, ty 将被忽略）。以 1.0 为基准，应用于 displayObject 自身的 scaleX/scaleY。缓存质量 = 指定 Matrix × 自身缩放 × 舞台缩放。缓存时不受祖先 Matrix 影响，但绘制时应用祖先 Matrix。命中测试、宽度和高度基于矢量。**适用对象：Shape、TextField、Sprite、MovieClip**（Video 因图像尺寸固定而不适用）（默认：null） |
+| `cacheAsBitmap` | Matrix \| null | 将绘制结果缓存为位图。指定的缩放倍数也会影响显示大小（默认：null） |
 | `x` | number | 相对于父 DisplayObjectContainer 本地坐标的 X 坐标 |
 | `y` | number | 相对于父 DisplayObjectContainer 本地坐标的 Y 坐标 |
 
 ## 方法
 
 | 方法 | 返回类型 | 说明 |
-|------|----------|------|
-| `getBounds(targetDisplayObject)` | Rectangle | 返回定义显示对象相对于指定 DisplayObject 坐标系统区域的矩形 |
+|---------|--------|------|
+| `getBounds(targetDisplayObject = null)` | Rectangle | 返回指定坐标系中的外接矩形。省略参数时使用舞台坐标系 |
 | `globalToLocal(point)` | Point | 将点对象从舞台（全局）坐标转换为显示对象（本地）坐标 |
 | `localToGlobal(point)` | Point | 将点对象从显示对象（本地）坐标转换为舞台（全局）坐标 |
-| `hitTestObject(targetDisplayObject)` | boolean | 评估 DisplayObject 的绘制范围是否重叠或相交 |
-| `hitTestPoint(x, y, shapeFlag)` | boolean | 评估显示对象是否与 x 和 y 参数指定的点重叠或相交 |
+| `hitTestObject(targetDisplayObject)` | boolean | 检测两个显示对象的外接矩形是否相交 |
+| `hitTestPoint(x, y, shapeFlag = false)` | boolean | 检测舞台坐标系中的点是否位于外接矩形内。指定 true 时按实际形状检测 |
 | `getLocalVariable(key)` | any | 从类的本地变量空间获取值 |
 | `setLocalVariable(key, value)` | void | 在类的本地变量空间中存储值 |
 | `hasLocalVariable(key)` | boolean | 确定类的本地变量空间中是否有值 |
@@ -73,7 +74,9 @@ DisplayObject 是 Next2D Player 中所有显示对象的基类。
 | 常量 | 说明 |
 |------|------|
 | `BlendMode.NORMAL` | 正常显示 |
-| `BlendMode.ADD` | 叠加 |
+| `BlendMode.LAYER` | 将子对象合并为一个图层后再合成 |
+| `BlendMode.SUBTRACT` | 减法 |
+| `BlendMode.ADD` | 加法 |
 | `BlendMode.MULTIPLY` | 正片叠底 |
 | `BlendMode.SCREEN` | 滤色 |
 | `BlendMode.DARKEN` | 变暗 |
@@ -85,15 +88,19 @@ DisplayObject 是 Next2D Player 中所有显示对象的基类。
 | `BlendMode.ALPHA` | Alpha |
 | `BlendMode.ERASE` | 擦除 |
 
+指定字符串 `"copy"` 时，源颜色将替换目标颜色。
+
 ## 使用示例
 
 ```typescript
-const { Sprite } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { BlurFilter } = next2d.filters;
 
 const sprite = new Sprite();
+const shape = sprite.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 60).endFill();
 
-// 位置和大小
+// 位置、缩放和旋转
 sprite.x = 100;
 sprite.y = 200;
 sprite.scaleX = 1.5;
@@ -103,7 +110,7 @@ sprite.rotation = 30;
 // 显示控制
 sprite.alpha = 0.8;
 sprite.visible = true;
-sprite.blendMode = "add";
+sprite.blendMode = "normal";
 
 // 滤镜
 sprite.filters = [
@@ -117,108 +124,98 @@ stage.addChild(sprite);
 ### 坐标变换示例
 
 ```typescript
+const { Shape } = next2d.display;
 const { Point } = next2d.geom;
+const displayObject = new Shape();
+displayObject.x = 40;
+displayObject.y = 20;
 
 // 将全局坐标转换为本地坐标
 const globalPoint = new Point(100, 100);
-const localPoint = displayObject.globalToLocal(globalPoint);
+const localPoint = displayObject.globalToLocal(globalPoint); // (60, 80)
 
 // 将本地坐标转换为全局坐标
 const localPos = new Point(0, 0);
-const globalPos = displayObject.localToGlobal(localPos);
+const globalPos = displayObject.localToGlobal(localPos); // (40, 20)
 ```
 
 ### 碰撞检测示例
 
 ```typescript
-// 使用边界框检测
-const hit1 = displayObject.hitTestPoint(100, 100, false);
+const { Shape } = next2d.display;
+const circle = new Shape();
+circle.graphics.beginFill(0x3498db).drawCircle(50, 50, 50).endFill();
 
-// 使用实际形状检测
-const hit2 = displayObject.hitTestPoint(100, 100, true);
+console.log(circle.hitTestPoint(5, 5));       // true（在外接矩形内）
+console.log(circle.hitTestPoint(5, 5, true)); // false（在圆外）
 
-// 与另一个 DisplayObject 进行碰撞检测
-if (obj1.hitTestObject(obj2)) {
-    console.log("检测到碰撞");
-}
+const box = new Shape();
+box.graphics.beginFill(0xff0000).drawRect(40, 40, 20, 20).endFill();
+console.log(circle.hitTestObject(box)); // true
 ```
+
+`hitTestPoint(x, y, true)` 检测 Shape 的填充区域。检测时不计入线宽，因此无法命中仅由线条构成的图形。对于加载的图像，检测范围是包含透明部分的矩形。
 
 ### 变量操作示例
 
 ```typescript
-// 本地变量操作
+const { Sprite } = next2d.display;
+const displayObject = new Sprite();
+
+// 操作本地变量
 displayObject.setLocalVariable("score", 100);
 const score = displayObject.getLocalVariable("score");
 if (displayObject.hasLocalVariable("score")) {
     displayObject.deleteLocalVariable("score");
 }
 
-// 全局变量操作
+// 操作全局变量
 displayObject.setGlobalVariable("gameState", "playing");
 const state = displayObject.getGlobalVariable("gameState");
-displayObject.clearGlobalVariable(); // 清除全部
+displayObject.deleteGlobalVariable("gameState");
 ```
 
 ### cacheAsBitmap 示例
 
-`cacheAsBitmap` 将矢量绘制或容器缓存为位图，从第二帧开始重复使用缓存纹理，从而提高性能。
+`cacheAsBitmap` 将 Shape 的矢量图形、TextField 的文本以及 Sprite 和 MovieClip 的显示内容缓存为位图，以便重复使用。此设置对 Video 和 ShapeBatch 的绘制无效。
 
-**适用类：**
-- `Shape` — 缓存矢量绘制
-- `TextField` — 缓存文本渲染
-- `Sprite` — 将容器及其所有子元素一起缓存
-- `MovieClip` — 将容器及其所有子元素一起缓存
+对于以下外观不变的对象，使用缓存可以降低绘制开销。
 
-> ⚠️ 不适用于 `Video`。由于 Video 具有固定的图像尺寸，缓存没有效果。
+- 静态背景以及面板、图标等 UI 组件
+- 路径较多的复杂图形
+- 动画中只有位置或不透明度发生变化的对象
 
-**Matrix 限制：**
-Matrix 中仅可设置缩放值（a, d）。旋转（b, c）和平移（tx, ty）将被忽略。
+如果每帧都改变对象自身的缩放倍数，缓存也会每帧重建，无法提高性能。
 
-```typescript
-// ✅ 正确用法（仅设置缩放）
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);  // 1 倍
-shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);  // 2 倍质量
-
-// ❌ 旋转/平移值将被忽略
-shape.cacheAsBitmap = new Matrix(1, 0.5, 0.5, 1, 100, 200);  // b, c, tx, ty 被忽略
-```
-
-**使用场景：**
-
-1. **高速动画** — 高速移动的对象视觉清晰度低，缓存导致的画质降低几乎不可察觉，同时能显著提高性能
-2. **静态背景和 UI 元素** — 缓存不变的 UI 元素（面板、装饰、图标等）可消除每帧重绘成本
-3. **复杂矢量绘制** — 缓存路径较多的复杂 Shape 可大幅降低绘制开销
+通常使用原始倍率的 `new Matrix()` 即可。**Matrix 的缩放倍数同时影响缓存分辨率和显示大小。** 对于 `new Matrix(a, b, c, d, tx, ty)`，水平缩放倍数为 `√(a² + b²)`，垂直缩放倍数为 `√(c² + d²)`。平移量 `tx` 和 `ty` 不参与计算。
 
 ```typescript
-const { Shape, Sprite } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
-// 以 1 倍比例缓存（1.0 基准 = 相对于 displayObject 自身的 scaleX/scaleY）
-const shape = new Shape();
-shape.graphics.beginFill(0xFF0000).drawCircle(50, 50, 40).endFill();
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+const parent = stage.addChild(new Sprite());
+const shape = parent.addChild(new Shape());
+shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 80).endFill();
+shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);
 
-// 以 2 倍分辨率缓存（自身缩放的 2 倍质量）
-const hqShape = new Shape();
-hqShape.graphics.beginFill(0x00FF00).drawRect(0, 0, 100, 80).endFill();
-hqShape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0);
+console.log(shape.width, shape.height);       // 200, 160
+console.log(shape.scaleX, shape.scaleY);       // 2, 2
+console.log(shape.hitTestPoint(150, 40));      // true
+console.log(shape.getBounds(shape).width);    // 100
+console.log(shape.getBounds(parent).width);   // 100
 
-// scaleX/scaleY 会被反映（缓存质量 = Matrix × 自身缩放 × 舞台缩放）
-shape.scaleX = 2; // 缓存质量: 1 × 2 × stageScale
-shape.scaleY = 2;
-
-// 父级缩放不影响缓存质量（但绘制时会应用）
-const container = new Sprite();
-container.scaleX = 3;
-container.scaleY = 3;
-container.addChild(shape);
-
-// 命中测试、宽度和高度基于矢量
-const bounds = shape.getBounds(shape); // 返回矢量边界
-
-// 禁用缓存
-shape.cacheAsBitmap = null;
+// 恢复原始显示大小
+shape.scaleX = 0.5;
+shape.scaleY = 0.5;
+console.log(shape.width, shape.height);       // 100, 80
 ```
+
+- 读取的 `width` 和 `height` 包含缓存的缩放倍数。例如，100×80 的图形在指定 2 倍缩放后会显示为 200×160。
+- 读取的 `scaleX` 和 `scaleY` 也包含缓存的缩放倍数。赋值时还会再乘以该倍数，因此请避免 `shape.scaleX = shape.scaleX` 这样的重复赋值。
+- `hitTestPoint()` 无论按矩形还是按形状检测，都会计入对象自身的缓存缩放倍数。`getBounds()` 和 `hitTestObject()` 不计入该倍数，因此检测范围可能与实际显示不一致。
+- `matrix`、`concatenatedMatrix`、`localToGlobal()` 和 `globalToLocal()` 均不包含缓存的缩放倍数。
+
+缓存分辨率在水平和垂直方向上分别按“Matrix 的缩放倍数 × 对象自身缩放值的绝对值 × 舞台缩放倍数”计算。在上例中，将自身缩放值设为 0.5 后，分辨率也会按 `2 × 0.5` 恢复到原始倍率。
 
 ### 在 DisplayObjectContainer 上使用 cacheAsBitmap
 
@@ -226,10 +223,10 @@ shape.cacheAsBitmap = null;
 容器的所有子元素将被渲染到单个纹理中并缓存，在后续帧中重复使用。
 
 ```typescript
-const { Shape, Sprite, MovieClip } = next2d.display;
+const { Shape, Sprite, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
-// 包含多个子元素的 Sprite
+// 包含多个子对象的 Sprite
 const sprite = new Sprite();
 const rect = new Shape();
 rect.graphics.beginFill(0xFF0000).drawRect(0, 0, 100, 80).endFill();
@@ -239,54 +236,32 @@ circle.graphics.beginFill(0x00FF00).drawCircle(50, 40, 30).endFill();
 sprite.addChild(circle);
 
 // 将整个容器缓存为位图
-sprite.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-
-// 同样适用于 MovieClip
-const mc = new MovieClip();
-mc.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-
-// 禁用缓存（下一帧恢复正常渲染）
-sprite.cacheAsBitmap = null;
+sprite.cacheAsBitmap = new Matrix();
+stage.addChild(sprite);
 ```
 
-**缓存行为：**
-- 当对象或其祖先的缩放发生变化时，缓存将失效并在下一帧重新生成
-- 位置更改（x, y）会保留缓存 — 仅更新绘制位置
-- 在缩放频繁变化的动画期间，缓存每帧都会重新生成，因此缓存在动画完成后的静态状态下最为有效
+移动对象或改变父对象等祖先对象的缩放倍数时，缓存仍可复用。改变对象自身的缩放倍数或舞台的渲染倍率时，缓存会重建。
 
-**注意事项：**
-- **Matrix 中仅可设置缩放值**（旋转和平移将被忽略）
-- **不适用于 Video**（固定尺寸的图像数据）
-- 缓存期间，子元素的更改（添加/删除/属性更改）不会反映在屏幕上
-- 当 `stage.rendererScale` 更改时，缓存会自动失效
-- 同时设置 `filter` 和 `cacheAsBitmap` 时，`cacheAsBitmap` 优先
+复用缓存期间，子对象的变化可能无法反映在屏幕上。内容发生变化时，请通过 `sprite.cacheAsBitmap = null` 关闭缓存。
+
+**为 Sprite 和 MovieClip 设置 `cacheAsBitmap` 后，对象自身的 `filters` 效果将不会显示。** 在 Shape 和 TextField 上，两者可以同时使用。
 
 ## 类判定（namespace）
 
-判定类的种类时不要使用 `constructor.name`。生产构建中，类名会因 minify 而改变。
+可以通过 `isSprite`、`isShape`、`isShapeBatch`、`isTimelineEnabled` 等标志判断显示对象具有哪些功能。例如，MovieClip 的 `isSprite` 和 `isTimelineEnabled` 均为 true。
 
-请改用 `namespace` 属性（实例用・static 用）。
+由于 `constructor.name` 可能在构建时发生变化，请使用 `namespace` 比较类名。DisplayObject 和 ShapeBatch 没有 `namespace` 属性。可通过 `next2d.display.stage` 获取舞台。
 
 ```typescript
-const { Stage, Sprite } = next2d.display;
-
-// ❌ NG: 类名会因 minify 改变，构建后判定会失效
-if (displayObject.constructor.name === "Stage") { /* ... */ }
-
-// ✅ OK: 用实例的 namespace 判定
-if (displayObject.namespace === "next2d.display.Stage") { /* ... */ }
-
-// ✅ OK: 与 static 的 namespace 比较还能防止拼写错误
-if (displayObject.namespace === Stage.namespace) { /* ... */ }
-
-// ✅ OK: 也可使用 isStage 标志（Stage 独有的 readonly 属性）
-if (displayObject.isStage) { /* ... */ }
+const { MovieClip, stage } = next2d.display;
+const mc = new MovieClip();
+console.log(mc.isTimelineEnabled); // true
+console.log(mc.namespace === MovieClip.namespace); // true
+console.log(stage.namespace); // "next2d.display.Stage"
 ```
 
-**拥有 namespace 的主要类：**
-
 | 类 | namespace 的值 |
-|----|----------------|
+|--------|----------------|
 | `Stage` | `"next2d.display.Stage"` |
 | `Sprite` | `"next2d.display.Sprite"` |
 | `MovieClip` | `"next2d.display.MovieClip"` |
@@ -294,8 +269,6 @@ if (displayObject.isStage) { /* ... */ }
 | `Loader` | `"next2d.display.Loader"` |
 | `TextField` | `"next2d.display.TextField"` |
 | `Video` | `"next2d.media.Video"` |
-
-**补充：** 包含继承在内的功能判定请使用 `isStage` / `isSprite` / `isShape` / `isText` / `isVideo` / `isContainerEnabled` / `isTimelineEnabled` 等各标志。`namespace` 用于完全一致的类判定。
 
 ## 相关
 

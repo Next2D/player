@@ -35,8 +35,7 @@ export class WheelEvent extends Event
                 }
 
                 if (event.type === WheelEvent.WHEEL) {
-                    // @ts-ignore
-                    return name in event ? $event[name] : undefined;
+                    return name in event ? (event as any)[name] : undefined;
                 }
                 return undefined;
             }

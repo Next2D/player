@@ -2,7 +2,6 @@ import { Loader } from "../../Loader";
 import { $headerStringToArray } from "../../DisplayObjectUtil";
 import { execute as loaderLoadJsonUseCase } from "./LoaderLoadJsonUseCase";
 import {
-    Event,
     ProgressEvent as Next2DProgressEvent,
     IOErrorEvent,
     HTTPStatusEvent
@@ -48,11 +47,9 @@ export const execute = async (loader: Loader, event: ProgressEvent): Promise<voi
     }
 
     if (199 < target.status && 400 > target.status) {
+        // complete は、content を作り終えた LoaderBuildService が届ける
+        // LoaderBuildService dispatches complete once content has been built
         await loaderLoadJsonUseCase(loader, target.response);
-
-        if (loaderInfo.willTrigger(Event.COMPLETE)) {
-            loaderInfo.dispatchEvent(new Event(Event.COMPLETE));
-        }
     } else {
         if (loaderInfo.willTrigger(IOErrorEvent.IO_ERROR)) {
             loaderInfo.dispatchEvent(new IOErrorEvent(

@@ -22,15 +22,20 @@ flowchart LR
 Use the `Tween.add()` method to create a `Job` instance for animation.
 
 ```typescript
+const { Shape, stage } = next2d.display;
 const { Tween, Easing } = next2d.ui;
 
+const shape = new Shape();
+shape.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(shape);
+
 const job = Tween.add(
-    target,    // Target object to animate
-    from,      // Starting property values
-    to,        // Ending property values
-    delay,     // Delay in seconds (default: 0)
-    duration,  // Animation duration in seconds (default: 1)
-    ease       // Easing function (default: linear)
+    shape,
+    { x: 0 },
+    { x: 200 },
+    0,              // Delay in seconds
+    1,              // Duration in seconds
+    Easing.outQuad
 );
 
 // Start the animation
@@ -40,13 +45,15 @@ job.start();
 ### Parameters
 
 | Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
+|-----------|------|----------|------|
 | `target` | any | - | Target object to animate |
-| `from` | object | - | Starting property values |
-| `to` | object | - | Ending property values |
+| `from` | IObject | - | Starting property values |
+| `to` | IObject | - | Ending property values |
 | `delay` | number | 0 | Delay before animation starts (seconds) |
 | `duration` | number | 1 | Animation duration (seconds) |
 | `ease` | Function \| null | null | Easing function (defaults to linear) |
+
+Each property of an `IObject` can be a number or another object of the same form. Of the properties listed in `from`, only those that also exist in both `target` and `to` are updated.
 
 ### Return Value
 
@@ -58,35 +65,40 @@ The Job class manages individual animation jobs. It extends EventDispatcher.
 
 ### Methods
 
-| Method | Return | Description |
-|--------|--------|-------------|
+| Method | Return Type | Description |
+|---------|--------|------|
 | `start()` | void | Starts the animation |
 | `stop()` | void | Stops the animation |
-| `chain(nextJob: Job \| null)` | Job \| null | Chains another job to start after this one completes |
+| `chain(nextJob: Job \| null)` | Job \| null | Sets the job to run after this one completes and returns the specified job. Pass `null` to break the chain |
 
 ### Properties
 
 | Property | Type | Description |
-|----------|------|-------------|
-| `target` | any | Target object |
-| `from` | object | Start values |
-| `to` | object | End values |
-| `delay` | number | Delay time |
-| `duration` | number | Duration time |
+|-----------|------|------|
+| `target` | any | Target object (read-only) |
+| `from` | IObject | Starting values |
+| `to` | IObject | Ending values |
+| `delay` | number | Delay in seconds |
+| `duration` | number | Duration in seconds |
 | `ease` | Function | Easing function |
-| `currentTime` | number | Current animation time |
+| `currentTime` | number | Elapsed time in seconds, excluding the delay. May exceed `duration` on the final update |
 | `nextJob` | Job \| null | Next chained job |
 
 ### Events
 
-| Event | Description |
-|-------|-------------|
-| `enterFrame` | Dispatched on each animation frame |
-| `complete` | Dispatched when animation completes |
+Register listeners on the Job returned by `Tween.add()`.
+
+| Event | Constant | Description |
+|----------|------|------|
+| `jobupdate` | `JobEvent.UPDATE` | Dispatched on every property update, including the first and last |
+| `complete` | `JobEvent.COMPLETE` | Dispatched after the final update and before the next chained job starts |
+| `jobstop` | `JobEvent.STOP` | Dispatched every time `stop()` is called |
+
+With no delay, the first update occurs during the call to `start()`. If you specify a delay, the player applies the starting values once the delay ends. Stopping an animation early prevents both the `complete` event and the start of the next chained job.
 
 ## Easing Functions
 
-The `Easing` class provides 32 easing functions across 11 easing types with In, Out, and InOut variants.
+The `Easing` class provides 31 easing functions across 11 easing types with In, Out, and InOut variants.
 
 ### Linear
 - `Easing.linear` - Constant speed
@@ -125,13 +137,17 @@ The `Easing` class provides 32 easing functions across 11 easing types with In, 
 
 ### Easing Function Parameters
 
-All easing functions accept four parameters:
+All easing functions take four numbers in the order `ease(t, b, c, d)` and return the numeric value at time `t`.
 
 ```typescript
-ease(t: number, b: number, c: number, d: number): number
+const { Easing } = next2d.ui;
+
+// Position after 0.5 seconds when moving from 0 to 100 in 1 second
+const x = Easing.outQuad(0.5, 0, 100, 1);
+console.log(x);
 ```
 
-- `t` - Current time (0 to d)
+- `t` - Elapsed time (0 to d)
 - `b` - Beginning value
 - `c` - Change in value (end value - beginning value)
 - `d` - Duration
@@ -141,14 +157,16 @@ ease(t: number, b: number, c: number, d: number): number
 ### Basic Movement Animation
 
 ```typescript
+const { Shape, stage } = next2d.display;
 const { Tween, Easing } = next2d.ui;
 
-const sprite = new Sprite();
-stage.addChild(sprite);
+const shape = new Shape();
+shape.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(shape);
 
 // Move x from 0 to 400 over 1 second
 const job = Tween.add(
-    sprite,
+    shape,
     { x: 0, y: 100 },
     { x: 400, y: 100 },
     0,
@@ -162,11 +180,16 @@ job.start();
 ### Simultaneous Multi-Property Animation
 
 ```typescript
+const { Shape, stage } = next2d.display;
 const { Tween, Easing } = next2d.ui;
+
+const shape = new Shape();
+shape.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(shape);
 
 // Move + Scale + Fade in
 const job = Tween.add(
-    sprite,
+    shape,
     { x: 0, y: 0, scaleX: 1, scaleY: 1, alpha: 0 },
     { x: 200, y: 150, scaleX: 2, scaleY: 2, alpha: 1 },
     0,
@@ -180,11 +203,16 @@ job.start();
 ### Chaining Animations
 
 ```typescript
+const { Shape, stage } = next2d.display;
 const { Tween, Easing } = next2d.ui;
+
+const shape = new Shape();
+shape.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(shape);
 
 // First animation
 const job1 = Tween.add(
-    sprite,
+    shape,
     { x: 0 },
     { x: 100 },
     0, 1,
@@ -193,7 +221,7 @@ const job1 = Tween.add(
 
 // Second animation
 const job2 = Tween.add(
-    sprite,
+    shape,
     { x: 100 },
     { x: 200 },
     0, 1,
@@ -208,11 +236,16 @@ job1.start();
 ### Delayed Animation
 
 ```typescript
+const { Shape, stage } = next2d.display;
 const { Tween, Easing } = next2d.ui;
+
+const shape = new Shape();
+shape.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(shape);
 
 // Fade out over 1 second after 0.5 second delay
 const job = Tween.add(
-    sprite,
+    shape,
     { alpha: 1 },
     { alpha: 0 },
     0.5,
@@ -226,10 +259,16 @@ job.start();
 ### Using Events
 
 ```typescript
+const { Shape, stage } = next2d.display;
+const { JobEvent } = next2d.events;
 const { Tween, Easing } = next2d.ui;
 
+const shape = new Shape();
+shape.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(shape);
+
 const job = Tween.add(
-    sprite,
+    shape,
     { x: 0 },
     { x: 300 },
     0, 2,
@@ -237,12 +276,12 @@ const job = Tween.add(
 );
 
 // Per-frame processing
-job.addEventListener("enterFrame", (event) => {
+job.addEventListener(JobEvent.UPDATE, () => {
     console.log("Progress:", job.currentTime);
 });
 
 // On completion
-job.addEventListener("complete", (event) => {
+job.addEventListener(JobEvent.COMPLETE, () => {
     console.log("Animation complete!");
 });
 
@@ -254,10 +293,17 @@ job.start();
 #### Character Jump
 
 ```typescript
+const { Shape, stage } = next2d.display;
 const { Tween, Easing } = next2d.ui;
 
-function jump(character) {
-    const startY = character.y;
+const character = new Shape();
+character.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(character);
+
+const startY = 160;
+character.y = startY;
+
+function jump() {
     const jumpHeight = 100;
 
     // Ascend
@@ -282,14 +328,25 @@ function jump(character) {
     upJob.chain(downJob);
     upJob.start();
 }
+
+jump();
 ```
 
 #### UI Animation
 
 ```typescript
+const { Shape, stage } = next2d.display;
+const { JobEvent } = next2d.events;
 const { Tween, Easing } = next2d.ui;
 
-function showPopup(popup) {
+const popup = new Shape();
+popup.graphics.beginFill(0x2879be).drawRect(-80, -40, 160, 80).endFill();
+popup.x = 140;
+popup.y = 100;
+stage.addChild(popup);
+
+function showPopup() {
+    popup.visible = true;
     popup.scaleX = 0;
     popup.scaleY = 0;
     popup.alpha = 0;
@@ -305,7 +362,7 @@ function showPopup(popup) {
     job.start();
 }
 
-function hidePopup(popup) {
+function hidePopup() {
     const job = Tween.add(
         popup,
         { scaleX: 1, scaleY: 1, alpha: 1 },
@@ -314,20 +371,32 @@ function hidePopup(popup) {
         Easing.inQuad
     );
 
-    job.addEventListener("complete", () => {
+    job.addEventListener(JobEvent.COMPLETE, () => {
         popup.visible = false;
     });
 
     job.start();
 }
+
+showPopup();
+setTimeout(hidePopup, 1500);
 ```
 
 #### Coin Collect Effect
 
 ```typescript
+const { Shape, stage } = next2d.display;
+const { JobEvent } = next2d.events;
 const { Tween, Easing } = next2d.ui;
 
-function coinCollectEffect(coin) {
+const coin = new Shape();
+coin.graphics.beginFill(0xffb300).drawRect(-9, -14, 18, 28).endFill();
+stage.addChild(coin);
+
+coin.x = 100;
+coin.y = 120;
+
+function coinCollectEffect() {
     const job = Tween.add(
         coin,
         { y: coin.y, alpha: 1, scaleX: 1, scaleY: 1 },
@@ -336,37 +405,48 @@ function coinCollectEffect(coin) {
         Easing.outQuad
     );
 
-    job.addEventListener("enterFrame", () => {
+    job.addEventListener(JobEvent.UPDATE, () => {
         coin.rotation += 15;
     });
 
-    job.addEventListener("complete", () => {
-        coin.parent?.removeChild(coin);
+    job.addEventListener(JobEvent.COMPLETE, () => {
+        coin.visible = false; // Hide it instead of removing it, then reuse it for the next pickup
     });
 
     job.start();
 }
+
+coinCollectEffect();
 ```
+
+This example hides the coin because removing it with `removeChild()` also removes `enterFrame` listeners registered on `stage` and other objects. For details, see [Broadcast Events and removeChild](/en/reference/player/events#broadcast-events-and-removechild).
 
 ### Stopping and Control
 
 ```typescript
+const { Shape, stage } = next2d.display;
+const { JobEvent, PointerEvent } = next2d.events;
 const { Tween, Easing } = next2d.ui;
 
+const shape = new Shape();
+shape.graphics.beginFill(0x2879be).drawRect(0, 0, 32, 32).endFill();
+stage.addChild(shape);
+
 const job = Tween.add(
-    sprite,
+    shape,
     { x: 0 },
     { x: 400 },
     0, 2,
     Easing.linear
 );
 
+// Press the stage to stop the animation early
+const stopJob = () => job.stop();
+const removeListener = () => stage.removeEventListener(PointerEvent.POINTER_DOWN, stopJob);
+stage.addEventListener(PointerEvent.POINTER_DOWN, stopJob);
+job.addEventListener(JobEvent.STOP, removeListener);
+job.addEventListener(JobEvent.COMPLETE, removeListener);
 job.start();
-
-// Stop midway
-stopButton.addEventListener(PointerEvent.POINTER_DOWN, () => {
-    job.stop();
-});
 ```
 
 ## Related

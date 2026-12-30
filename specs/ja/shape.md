@@ -1,6 +1,6 @@
 # Shape
 
-Shapeは、ベクターグラフィックスの描画専用クラスです。Spriteと異なり子オブジェクトを持てませんが、軽量でパフォーマンスに優れています。
+Shapeは、ベクター図形やビットマップ画像を描画する軽量な表示オブジェクトです。子オブジェクトは持てません。ポインター操作を受け付ける場合はSpriteに追加します。
 
 ## 継承関係
 
@@ -19,20 +19,18 @@ classDiagram
 |-----------|------|------|
 | `graphics` | Graphics | この Shape オブジェクトに描画されるベクターの描画コマンドを保持する Graphics オブジェクト（読み取り専用） |
 | `isShape` | boolean | Shapeの機能を所持しているかを返却（読み取り専用） |
-| `cacheKey` | number | ビルドされたキャッシュキー |
-| `cacheParams` | number[] | キャッシュのビルドに利用されるパラメータ（読み取り専用） |
 | `isBitmap` | boolean | ビットマップ描画の判定フラグ |
-| `src` | string | 指定されたパスから画像を読み込み、Graphicsを生成する |
-| `bitmapData` | BitmapData | ビットマップデータを返却（読み取り専用） |
-| `namespace` | string | 指定されたオブジェクトの空間名を返却（読み取り専用） |
+| `src` | string | 指定したURLから画像を読み込み、ビットマップとして表示します |
+| `bitmapData` | BitmapData | 現在の幅と高さで作成したBitmapDataを返します（読み取り専用） |
+| `namespace` | string | クラスの名前空間を含む文字列 `"next2d.display.Shape"`（読み取り専用） |
 
 ## メソッド
 
 | メソッド | 戻り値 | 説明 |
 |---------|--------|------|
-| `load(url: string)` | Promise\<void\> | 指定されたURLから画像を非同期で読み込み、Graphicsを生成する |
-| `clearBitmapBuffer()` | void | ビットマップデータを解放する |
-| `setBitmapBuffer(width: number, height: number, buffer: Uint8Array)` | void | RGBAの画像データを設定する |
+| `load(url: string)` | Promise\<void\> | 指定したURLから画像を読み込み、ビットマップとして表示します |
+| `clearBitmapBuffer()` | void | ビットマップと既存のGraphicsの描画内容を消去します |
+| `setBitmapBuffer(width: number, height: number, buffer: Uint8Array)` | void | 既存の描画内容を消去し、RGBA形式の画素データを設定します |
 
 ## SpriteとShapeの違い
 
@@ -45,25 +43,35 @@ classDiagram
 
 ## Imageの読み込み（推奨）
 
-Shapeで画像（ビットマップ）を使う場合の推奨API:
+画像を読み込むには `await shape.load(url)` を使います。`src` への代入と `load()` のどちらでも、読み込みが完了するとShapeから `Event.COMPLETE`（`complete`）が配信されます。
 
 | 用途 | 推奨API | 備考 |
 |------|---------|------|
-| 単一の画像を読み込む | `shape.load(url)` | 指定されたURLから画像を非同期で読み込み、Graphicsを生成する |
+| 単一の画像を読み込む | `shape.load(url)` | 指定したURLから画像を読み込み、ビットマップとして表示します |
 | 画像の繰り返し描画（タイル） | `graphics.beginBitmapFill(bitmapData, matrix?, repeat?, smooth?)` | `repeat: true` でタイル状に繰り返し描画 |
 | 画像の塗りつぶし | `graphics.beginBitmapFill(bitmapData, ...)` | 矩形・円などの図形をビットマップで塗りつぶす |
 
-- **ShapeでImageを読み込むときは `load()` を推奨**する
-- **Imageを繰り返し描画したり塗りつぶしに使うときは `beginBitmapFill` を利用**する
+`shape.bitmapData` は取得するたびに新しいオブジェクトを返します。画素配列は元の画像と共有します。ベクター図形だけのShapeでは `bitmapData.buffer` は `null` です。
 
-使用例は「[ビットマップ塗りつぶし](#ビットマップ塗りつぶし)」を参照。
+### BitmapData
+
+`new next2d.display.BitmapData(width, height)` で作成します。幅と高さを省略すると、どちらも0になります。画像やCanvasから取り込んだ画素は、[ビットマップ塗りつぶし](/ja/reference/player/shape#ビットマップ塗りつぶし) に使えます。
+
+| プロパティ | 型 | 説明 |
+|-----------|------|------|
+| `width`, `height` | number | 画像の幅と高さ（ピクセル） |
+| `buffer` | Uint8Array \| null | RGBA順の画素データ。初期値はnull |
+| `image` | HTMLImageElement \| null | 読み込み済みの画像から画素とサイズを取り込みます（書き込み専用） |
+| `canvas` | HTMLCanvasElement \| null | Canvasから画素とサイズを取り込みます（書き込み専用） |
+
+画素配列も複製するには `bitmapData.clone()` を使います。
 
 ## 使用例
 
 ### 基本的な描画
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 
@@ -78,7 +86,7 @@ stage.addChild(shape);
 ### 複合図形の描画
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -91,6 +99,7 @@ g.endFill();
 // 枠線
 g.lineStyle(2, 0x2c3e50);
 g.drawRoundRect(0, 0, 200, 150, 10, 10);
+g.endLine();
 
 // 内側の装飾
 g.beginFill(0xe74c3c);
@@ -103,7 +112,7 @@ stage.addChild(shape);
 ### パスの描画
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -131,7 +140,7 @@ stage.addChild(shape);
 ### ベジェ曲線
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -143,6 +152,7 @@ g.moveTo(0, 100);
 g.curveTo(50, 0, 100, 100);  // 制御点, 終点
 
 g.curveTo(150, 200, 200, 100);
+g.endLine();
 
 stage.addChild(shape);
 ```
@@ -150,7 +160,7 @@ stage.addChild(shape);
 ### グラデーション背景
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 const shape = new Shape();
@@ -183,15 +193,14 @@ stage.addChildAt(shape, 0);
 ### 動的な再描画
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
+const { Event } = next2d.events;
 
-const shape = new Shape();
-stage.addChild(shape);
-
+const shape = stage.addChild(new Shape());
 let angle = 0;
 
 // フレームごとに再描画
-stage.addEventListener("enterFrame", () => {
+stage.addEventListener(Event.ENTER_FRAME, () => {
     const g = shape.graphics;
 
     // 前の描画をクリア
@@ -212,7 +221,7 @@ stage.addEventListener("enterFrame", () => {
 ### 複数のShapeで構成
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
 // 背景レイヤー
 const bgShape = new Shape();
@@ -231,6 +240,7 @@ decorShape.graphics.endFill();
 const frontShape = new Shape();
 frontShape.graphics.lineStyle(2, 0xecf0f1);
 frontShape.graphics.drawRect(50, 50, 300, 200);
+frontShape.graphics.endLine();
 
 stage.addChild(bgShape);
 stage.addChild(decorShape);
@@ -239,69 +249,47 @@ stage.addChild(frontShape);
 
 ## パフォーマンスのヒント
 
-1. **静的な描画にはShapeを使用**: インタラクションが不要な背景や装飾にはShapeが最適
-2. **描画の最小化**: 頻繁に変更されない場合は一度だけ描画
-3. **clear()の使用**: 動的な再描画時は必ずclear()を呼ぶ
-4. **複雑な図形はキャッシュ**: cacheAsBitmapプロパティで描画をキャッシュ
-5. **Imageの読み込み**: 単一画像は `load()`、繰り返し描画・塗りつぶしは `beginBitmapFill` を利用
-
-```typescript
-// 複雑な図形をビットマップとしてキャッシュ
-const { Matrix } = next2d.geom;
-shape.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
-```
+- 位置だけが変わる場合は、図形を一度描き、`x` と `y` を更新します。描き直すときは `graphics.clear()` で前の図形を消去します。
+- 1枚の画像を繰り返して領域を塗るには `beginBitmapFill()` を使います。
+- 弾やパーティクルのように、同じ図形や画像を異なる位置や角度で大量に表示する場合は、[ShapeBatch](/ja/reference/player/shape-batch) でまとめて描画できます。
 
 ### graphicsのパスキャッシュ
 
-Shapeの`graphics`は**パス情報をもとにキャッシュキーを生成**します。そのため、`new Shape()`しても同じgraphics情報（パス情報）を持つShapeはキャッシュから描画されます。
+別々のShapeでも、塗りや線を含む描画内容と描画倍率などが一致すると、キャッシュを再利用できます。同じパスでも塗りの色が異なると別の描画内容になります。再利用時にもGPUによる描画は行われます。
+
+`x`、`y`、`rotation`、`alpha` を変えてもキャッシュは再利用されます。`scaleX`、`scaleY` を変えると、その倍率のキャッシュを新しく作ります。
 
 ```typescript
-// 同じパス情報 → キャッシュが再利用される（GPU負荷なし）
-const shape1 = new Shape();
-shape1.graphics.beginFill(0xFF0000).drawCircle(0, 0, 50).endFill();
-
-const shape2 = new Shape();
-shape2.graphics.beginFill(0xFF0000).drawCircle(0, 0, 50).endFill(); // キャッシュヒット
-```
-
-**キャッシュが有効なプロパティ変更:**
-
-色・透明度・x/y座標・回転（`alpha`, `x`, `y`, `rotation`）はキャッシュを再利用したまま変更できるため、描画負荷が非常に小さくなります。
-
-```typescript
-// これらはキャッシュを維持したまま変更可能（低負荷）
-shape.alpha = 0.5;
-shape.x = 100;
-shape.y = 200;
-shape.rotation = 45;
-```
-
-**scaleがある場合のキャッシュ戦略:**
-
-`scaleX` / `scaleY` を使用する場合は、**最終的に表示される最大サイズで`cacheAsBitmap`を設定**し、そのキャッシュをscaleで縮小表示することで描画負荷を抑えられます。
-
-```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
-const shape = new Shape();
-shape.graphics.beginFill(0x3498db).drawRect(0, 0, 100, 100).endFill();
-
-// 最大サイズ（2倍）でキャッシュしてscaleで調整
-shape.cacheAsBitmap = new Matrix(2, 0, 0, 2, 0, 0); // 2倍品質でキャッシュ
-shape.scaleX = 0.5; // キャッシュを縮小して表示（描画負荷なし）
-shape.scaleY = 0.5;
+for (const x of [50, 150]) {
+    const shape = new Shape();
+    shape.graphics.beginFill(0x3498db).drawCircle(0, 0, 40).endFill();
+    shape.x = x;
+    shape.y = 50;
+    shape.cacheAsBitmap = new Matrix();
+    stage.addChild(shape);
+}
 ```
+
+[`cacheAsBitmap`](/ja/reference/player/display-object#cacheasbitmapの例) は等倍での使用が基本です。Matrixの倍率は表示サイズにもかかります。Matrixを2倍、`scaleX` と `scaleY` を0.5にすると、表示サイズもキャッシュの解像度も等倍に戻ります。
 
 ## Graphics クラス
 
 Graphicsクラスは、ベクターグラフィックスを描画するための描画APIを提供します。Shape.graphicsプロパティを通じてアクセスします。
 
+| プロパティ | 型 | 説明 |
+|-----------|------|------|
+| `isDrawable` | boolean | 描画可能な図形があるかどうか（読み取り専用） |
+| `xMin`, `yMin` | number | 描画範囲の左端と上端の座標 |
+| `xMax`, `yMax` | number | 描画範囲の右端と下端の座標 |
+
 ### 塗りつぶしメソッド
 
 | メソッド | 説明 |
 |---------|------|
-| `beginFill(color: number, alpha?: number)` | 単色の塗りつぶしを開始。alphaのデフォルトは1 |
+| `beginFill(color: string \| number = 0, alpha = 1)` | 単色の塗りつぶしを開始。色は数値または文字列で指定 |
 | `beginGradientFill(type, colors, alphas, ratios, matrix?, spreadMethod?, interpolationMethod?, focalPointRatio?)` | グラデーション塗りつぶしを開始 |
 | `beginBitmapFill(bitmapData, matrix?, repeat?, smooth?)` | ビットマップ塗りつぶしを開始 |
 | `endFill()` | 塗りつぶしを終了 |
@@ -311,10 +299,10 @@ Graphicsクラスは、ベクターグラフィックスを描画するための
 | パラメータ | 型 | 説明 |
 |-----------|------|------|
 | `type` | string | "linear" または "radial" |
-| `colors` | number[] | 色の配列（16進数） |
+| `colors` | number[] \| string[] | 色の配列（数値または文字列） |
 | `alphas` | number[] | 各色の透明度（0-1） |
 | `ratios` | number[] | 各色の位置（0-255） |
-| `matrix` | Matrix | グラデーションの変形マトリックス |
+| `matrix` | Matrix \| null | グラデーションの変換行列（デフォルト: null） |
 | `spreadMethod` | string | "pad", "reflect", "repeat"（デフォルト: "pad"） |
 | `interpolationMethod` | string | "rgb" または "linearRGB"（デフォルト: "rgb"） |
 | `focalPointRatio` | number | 放射状グラデーションの焦点位置（-1 to 1） |
@@ -323,22 +311,22 @@ Graphicsクラスは、ベクターグラフィックスを描画するための
 
 | メソッド | 説明 |
 |---------|------|
-| `lineStyle(thickness?, color?, alpha?, pixelHinting?, scaleMode?, caps?, joints?, miterLimit?)` | 線のスタイルを設定 |
+| `lineStyle(thickness?, color?, alpha?, caps?, joints?, miterLimit?)` | 線のスタイルを設定 |
 | `lineGradientStyle(type, colors, alphas, ratios, matrix?, spreadMethod?, interpolationMethod?, focalPointRatio?)` | グラデーション線スタイルを設定 |
 | `lineBitmapStyle(bitmapData, matrix?, repeat?, smooth?)` | ビットマップ線スタイルを設定 |
 | `endLine()` | 線スタイルを終了 |
+
+`lineGradientStyle()` と `lineBitmapStyle()` は、先に `lineStyle()` で線の太さなどを設定してから呼び出します。
 
 #### lineStyle パラメータ
 
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|------|---------|------|
-| `thickness` | number | 0 | 線の太さ（ピクセル） |
-| `color` | number | 0 | 線の色（16進数） |
+| `thickness` | number | 1 | 線の太さ（ピクセル） |
+| `color` | string \| number | 0 | 線の色 |
 | `alpha` | number | 1 | 透明度（0-1） |
-| `pixelHinting` | boolean | false | ピクセルスナップ |
-| `scaleMode` | string | "normal" | "normal", "none", "vertical", "horizontal" |
-| `caps` | string | null | "none", "round", "square" |
-| `joints` | string | null | "bevel", "miter", "round" |
+| `caps` | string | "round" | "none", "round", "square" |
+| `joints` | string | "round" | "bevel", "miter", "round" |
 | `miterLimit` | number | 3 | マイター結合の限界値 |
 
 ### パスメソッド
@@ -367,12 +355,14 @@ Graphicsクラスは、ベクターグラフィックスを描画するための
 | `clone()` | Graphicsオブジェクトを複製 |
 | `copyFrom(source: Graphics)` | 別のGraphicsから描画コマンドをコピー |
 
+`clone()` と `copyFrom()` はGraphicsのメソッドで描いた図形の複製に使います。読み込んだアニメーションの図形は、描画内容が複製されない場合があります。
+
 ### 詳細な使用例
 
 #### 線形グラデーション
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 const shape = new Shape();
@@ -397,7 +387,7 @@ stage.addChild(shape);
 #### 三次ベジェ曲線
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -411,6 +401,7 @@ g.cubicCurveTo(
     150, 200,  // 制御点2
     200, 100   // 終点
 );
+g.endLine();
 
 stage.addChild(shape);
 ```
@@ -418,11 +409,20 @@ stage.addChild(shape);
 #### ビットマップ塗りつぶし
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
-// Shapeのload()メソッドで画像を読み込み
+// サンプル用のタイル画像を作成
+const tile = document.createElement("canvas");
+tile.width = tile.height = 32;
+const ctx = tile.getContext("2d");
+if (ctx) {
+    ctx.fillStyle = "#3498db";
+    ctx.fillRect(0, 0, 16, 16);
+    ctx.fillRect(16, 16, 16, 16);
+}
+
 const textureShape = new Shape();
-await textureShape.load("texture.png");
+await textureShape.load(tile.toDataURL());
 
 // 読み込んだbitmapDataを使ってビットマップ塗りつぶし
 const shape = new Shape();
@@ -438,7 +438,7 @@ stage.addChild(shape);
 #### グラデーション線
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 const { Matrix } = next2d.geom;
 
 const shape = new Shape();
@@ -447,6 +447,7 @@ const g = shape.graphics;
 const matrix = new Matrix();
 matrix.createGradientBox(200, 200, 0, 0, 0);
 
+g.lineStyle(5);
 g.lineGradientStyle(
     "linear",
     [0xff0000, 0x0000ff],
@@ -454,13 +455,13 @@ g.lineGradientStyle(
     [0, 255],
     matrix
 );
-g.lineStyle(5);
 
 g.moveTo(10, 10);
 g.lineTo(190, 10);
 g.lineTo(190, 190);
 g.lineTo(10, 190);
 g.lineTo(10, 10);
+g.endLine();
 
 stage.addChild(shape);
 ```
@@ -468,7 +469,7 @@ stage.addChild(shape);
 #### 複雑な図形の組み合わせ
 
 ```typescript
-const { Shape } = next2d.display;
+const { Shape, stage } = next2d.display;
 
 const shape = new Shape();
 const g = shape.graphics;
@@ -489,6 +490,7 @@ g.moveTo(20, 20);
 g.lineTo(180, 20);
 g.moveTo(20, 130);
 g.lineTo(180, 130);
+g.endLine();
 
 stage.addChild(shape);
 ```
@@ -496,5 +498,6 @@ stage.addChild(shape);
 ## 関連項目
 
 - [DisplayObject](/ja/reference/player/display-object)
+- [ShapeBatch](/ja/reference/player/shape-batch)
 - [Sprite](/ja/reference/player/sprite)
 - [フィルター](/ja/reference/player/filters)

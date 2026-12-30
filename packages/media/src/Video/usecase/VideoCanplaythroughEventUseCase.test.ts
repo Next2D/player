@@ -11,7 +11,7 @@ describe("VideoCanplaythroughEventService.js test", () =>
         let eventState = "";
         const MockVideo = vi.fn(function(this: any) {
             this.autoPlay = true;
-            this.play = vi.fn(() => { playState = "play" });
+            this.play = vi.fn(async () => { playState = "play" });
             this.willTrigger = vi.fn(() => true);
             this.dispatchEvent = vi.fn(() => { eventState = Event.COMPLETE });
         }) as any;
@@ -69,5 +69,50 @@ describe("VideoCanplaythroughEventService.js test", () =>
         await execute(video as unknown as Video);
 
         expect(loaded).toBe(true);
+    });
+
+    it("先に play() されていたら、もう一度再生せずに、毎フレームの更新を始める", async () =>
+    {
+        const request = vi.spyOn(globalThis, "requestAnimationFrame").mockReturnValue(5);
+        const video = {
+            "autoPlay": true, "loaded": false, "paused": false, "$timerId": -1,
+            "$videoElement": { "paused": false, "currentTime": 0.5 },
+            "play": vi.fn(async () => {}), "willTrigger": () => false, "currentTime": 0
+        };
+
+        await execute(video as unknown as Video);
+
+        expect(video.play).not.toHaveBeenCalled();
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(video.currentTime).toBe(0.5);
+        request.mockRestore();
+    });
+
+    it("自動再生が拒否されても、COMPLETE を届ける", async () =>
+    {
+        const dispatchEvent = vi.fn();
+        await execute({
+            "autoPlay": true, "paused": true,
+            "play": () => Promise.reject(new Error("blocked")),
+            "willTrigger": () => true, dispatchEvent
+        } as unknown as Video);
+
+        expect(dispatchEvent).toHaveBeenCalledTimes(1);
+    });
+
+    it("自動再生を待つ間に動画が替わったら、前の動画の COMPLETE は届けない", async () =>
+    {
+        const dispatchEvent = vi.fn();
+        const video = {
+            "autoPlay": true, "paused": true, "$videoElement": { "paused": true },
+            "play": () => {
+                video.$videoElement = { "paused": true };
+                return Promise.reject(new Error("blocked"));
+            },
+            "willTrigger": () => true, dispatchEvent
+        };
+        await execute(video as unknown as Video);
+
+        expect(dispatchEvent).not.toHaveBeenCalled();
     });
 });

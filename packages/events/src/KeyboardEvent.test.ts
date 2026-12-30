@@ -1,4 +1,5 @@
 import { KeyboardEvent } from "./KeyboardEvent";
+import { $setEvent } from "./EventUtil";
 import { describe, expect, it } from "vitest";
 
 describe("KeyboardEvent.js property test", () =>
@@ -11,5 +12,20 @@ describe("KeyboardEvent.js property test", () =>
     it("KEY_UP test", () =>
     {
         expect(KeyboardEvent.KEY_UP).toBe("keyup");
+    });
+});
+
+describe("KeyboardEvent.js ブラウザのイベントの値", () =>
+{
+    it("処理中のブラウザのイベントの値を読める", () =>
+    {
+        for (const type of [KeyboardEvent.KEY_DOWN, KeyboardEvent.KEY_UP]) {
+            $setEvent({ "type": type, "keyCode": 37 } as any);
+            const event = new KeyboardEvent(type) as any;
+            expect(event.keyCode).toBe(37);
+            expect(event.unknown).toBeUndefined();
+        }
+        $setEvent(null);
+        expect((new KeyboardEvent(KeyboardEvent.KEY_DOWN) as any).keyCode).toBeUndefined();
     });
 });

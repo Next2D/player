@@ -26,11 +26,13 @@ describe("LoaderLoadEndEventUseCase.js test", () =>
             });
 
         let completeState = "";
+        let completeCount = 0;
         loader
             .contentLoaderInfo
             .addEventListener(Event.COMPLETE, (event: Event): void =>
             {
                 completeState = event.type;
+                completeCount++;
             });
 
         expect(completeState).toBe("");
@@ -68,6 +70,7 @@ describe("LoaderLoadEndEventUseCase.js test", () =>
         await execute(loader, new MockEvent());
 
         expect(completeState).toBe(Event.COMPLETE);
+        expect(completeCount).toBe(1);
         expect(openState).toBe(Next2DProgressEvent.PROGRESS);
     });
 

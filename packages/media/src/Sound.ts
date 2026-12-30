@@ -57,6 +57,13 @@ export class Sound extends EventDispatcher
     private _$currentCount: number;
 
     /**
+     * @type {boolean}
+     * @default false
+     * @private
+     */
+    private _$loopEnded: boolean;
+
+    /**
      * @type {number}
      * @default 1
      * @private
@@ -99,6 +106,7 @@ export class Sound extends EventDispatcher
         // private
         this._$volume       = 1;
         this._$currentCount = 0;
+        this._$loopEnded    = false;
         this._$stopFlag     = true;
         this._$source       = null;
         this._$gainNode     = null;
@@ -148,7 +156,8 @@ export class Sound extends EventDispatcher
         if (this._$stream) {
             return this._$stream.canLoop;
         }
-        return !this._$stopFlag && this.loopCount >= this._$currentCount;
+        return !this._$stopFlag && !this._$loopEnded && !!this.audioBuffer
+            && this.loopCount >= this._$currentCount;
     }
 
     /**
@@ -208,6 +217,8 @@ export class Sound extends EventDispatcher
             this._$stream.play(start_time);
             return;
         }
+        this._$loopEnded = false;
+
         // 再生中なら終了
         if (!this._$stopFlag) {
             return ;
@@ -225,20 +236,72 @@ export class Sound extends EventDispatcher
         this._$gainNode.connect(audioContext.destination);
         this._$gainNode.gain.value = Math.min(SoundMixer.volume, this._$volume);
 
-        this._$source = audioContext.createBufferSource();
-        this._$source.addEventListener("ended", (): void =>
-        {
-            soundEndedEventService(this);
-        });
-
-        this._$source.buffer = this.audioBuffer;
-        this._$source.connect(this._$gainNode);
-        this._$source.start(start_time);
-
+        this._$startSource(start_time);
         this._$stopFlag = false;
-        this._$currentCount++;
 
         $getPlayingSounds().push(this);
+    }
+
+    /**
+     * @description 再生中の状態と音量を保ったまま、先頭から鳴らし直します（ループ用）。
+     *              Restart from the beginning while keeping the playing state and volume (for looping).
+     *
+     * @return {void}
+     * @method
+     * @protected
+     */
+    $replay (): void
+    {
+        if (!this.canLoop) {
+            return ;
+        }
+
+        if (this._$source) {
+            this._$source.disconnect();
+        }
+        this._$startSource(0);
+    }
+
+    /**
+     * @description いま鳴っている分で終わりにし、繰り返さないようにします（画面から外れた MovieClip 用）。
+     *              Let the current playback finish without repeating (for MovieClips removed from the stage).
+     *
+     * @return {void}
+     * @method
+     * @protected
+     */
+    $endLoop (): void
+    {
+        this._$loopEnded = true;
+    }
+
+    /**
+     * @description 音源を 1 回分作って鳴らし、再生回数を数えます。
+     *              Create and start a source for one playback, and count it.
+     *
+     * @param  {number} start_time
+     * @return {void}
+     * @method
+     * @private
+     */
+    private _$startSource (start_time: number): void
+    {
+        const source = $getAudioContext().createBufferSource();
+        source.addEventListener("ended", (): void =>
+        {
+            // 止めた再生の ended は後から届く。いま鳴っている音を終わらせない
+            // ended of a stopped playback arrives later, and must not affect the current one
+            if (this._$source === source) {
+                soundEndedEventService(this);
+            }
+        });
+
+        source.buffer = this.audioBuffer;
+        source.connect(this._$gainNode as GainNode);
+        source.start(start_time);
+
+        this._$source = source;
+        this._$currentCount++;
     }
 
     /**

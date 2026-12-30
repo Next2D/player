@@ -1,10 +1,11 @@
 import { execute } from "./DisplayObjectContainerRemovedToStageService";
 import { Shape } from "../../Shape";
+import { MovieClip } from "../../MovieClip";
 import { DisplayObjectContainer } from "../../DisplayObjectContainer";
 import { TextField } from "@next2d/text";
-import { Video } from "@next2d/media";
+import { Sound, Video } from "@next2d/media";
 import { $stageAssignedMap } from "../../DisplayObjectUtil";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 describe("DisplayObjectContainerRemovedToStageService.js test", () =>
 {
@@ -39,5 +40,24 @@ describe("DisplayObjectContainerRemovedToStageService.js test", () =>
         $stageAssignedMap.delete(shape.instanceId);
         $stageAssignedMap.delete(textField.instanceId);
         $stageAssignedMap.delete(video.instanceId);
+    });
+
+    it("画面から外れた MovieClip の音は、孫も含めてループを終わらせる", () =>
+    {
+        const createMovieClip = (): [MovieClip, Sound] =>
+        {
+            const movieClip = new MovieClip();
+            const sound = new Sound();
+            sound.$endLoop = vi.fn();
+            movieClip.$sounds = new Map([[1, [sound]]]);
+            return [movieClip, sound];
+        };
+        const [parent, parentSound] = createMovieClip();
+        const [child, childSound] = createMovieClip();
+        parent.addChild(new DisplayObjectContainer()).addChild(child);
+
+        execute(parent);
+        expect(parentSound.$endLoop).toHaveBeenCalledOnce();
+        expect(childSound.$endLoop).toHaveBeenCalledOnce();
     });
 });

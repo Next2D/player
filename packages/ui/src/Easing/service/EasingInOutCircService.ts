@@ -11,7 +11,7 @@
  */
 export const execute = (t: number, b: number, c: number, d: number): number =>
 {
-    return (t /= d * 2) < 1
+    return (t /= d / 2) < 1
         ? (Math.sqrt(1 - t * t) - 1) / -2 * c + b
         : (Math.sqrt(1 - (t -= 2) * t) + 1) / 2 * c + b;
 };

@@ -10,7 +10,7 @@ describe("SoundEndedEventService.js test", () =>
         let state = "";
         const MockSound = vi.fn(function(this: any) {
             this.canLoop = true;
-            this.play = vi.fn(() => { state = "play" });
+            this.$replay = vi.fn(() => { state = "play" });
             this.stop = vi.fn();
             this.hasEventListener = vi.fn();
             this.dispatchEvent = vi.fn();
