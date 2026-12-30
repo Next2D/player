@@ -301,8 +301,15 @@ sprite.addEventListener(PointerEvent.DOUBLE_CLICK, () => {
 
 有关调用 `removeChild` 时如何处理侦听器，请参阅[广播事件与 removeChild](/cn/reference/player/events#广播事件与-removechild)。
 
+> `next2d.events` 中的 `KeyboardEvent` 可在 Player 3.40.0 之后的版本中使用。
+
 ```typescript
+const { Shape, stage } = next2d.display;
 const { KeyboardEvent } = next2d.events;
+
+const player = stage.addChild(new Shape());
+player.graphics.beginFill(0x3498db).drawRect(0, 0, 32, 32).endFill();
+player.x = 100;
 
 stage.addEventListener(KeyboardEvent.KEY_DOWN, (event) => {
     console.log("键码：", event.keyCode);
@@ -399,7 +406,10 @@ stage.addChild(textField);
 |----------|------|------|
 | `wheel` | `WheelEvent.WHEEL` | 鼠标滚轮旋转 |
 
+> `next2d.events` 中的 `WheelEvent` 可在 Player 3.40.0 之后的版本中使用。
+
 ```typescript
+const { stage } = next2d.display;
 const { WheelEvent } = next2d.events;
 
 stage.addEventListener(WheelEvent.WHEEL, (event) => {

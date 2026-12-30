@@ -301,8 +301,15 @@ sprite.addEventListener(PointerEvent.DOUBLE_CLICK, () => {
 
 `removeChild` 時のリスナーの扱いは「[ブロードキャストイベントと removeChild](/ja/reference/player/events#ブロードキャストイベントと-removechild)」を参照してください。
 
+> `next2d.events` の `KeyboardEvent` は、Player 3.40.0 より後のバージョンで使えます。
+
 ```typescript
+const { Shape, stage } = next2d.display;
 const { KeyboardEvent } = next2d.events;
+
+const player = stage.addChild(new Shape());
+player.graphics.beginFill(0x3498db).drawRect(0, 0, 32, 32).endFill();
+player.x = 100;
 
 stage.addEventListener(KeyboardEvent.KEY_DOWN, (event) => {
     console.log("キーコード:", event.keyCode);
@@ -399,7 +406,10 @@ stage.addChild(textField);
 |----------|------|------|
 | `wheel` | `WheelEvent.WHEEL` | マウスホイールが回転した |
 
+> `next2d.events` の `WheelEvent` は、Player 3.40.0 より後のバージョンで使えます。
+
 ```typescript
+const { stage } = next2d.display;
 const { WheelEvent } = next2d.events;
 
 stage.addEventListener(WheelEvent.WHEEL, (event) => {
