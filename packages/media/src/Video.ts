@@ -382,7 +382,16 @@ export class Video extends DisplayObject
             this.dispatchEvent(new VideoEvent(VideoEvent.PLAY));
         }
 
-        await promise;
+        try {
+            await promise;
+        } catch (error) {
+            // 再生できなかったときは止まった状態に戻し、もう一度 play() できるようにする
+            // Go back to the paused state when playback was refused, so that play() can be called again
+            if (playId === this._$playId) {
+                this.pause();
+            }
+            throw error;
+        }
 
         // 待つ間に再生し直されたときは、新しい再生のほうが続きを行う
         // When playback was requested again while waiting, the newer request carries on

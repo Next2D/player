@@ -84,4 +84,34 @@ describe("Video.js 再生イベント test", () =>
         await promise;
         expect(types).toEqual([VideoEvent.PLAY, VideoEvent.PAUSE]);
     });
+
+    it("拒否されたら止まった状態に戻り、もう一度 play() できる", async () =>
+    {
+        const element = video.$videoElement as any;
+        element.play.mockImplementationOnce(() => Promise.reject(new Error("blocked")));
+        await expect(video.play()).rejects.toThrow("blocked");
+        expect(video.paused).toBe(true);
+        expect(types).toEqual([VideoEvent.PLAY, VideoEvent.PAUSE]);
+
+        const promise = video.play();
+        start();
+        await promise;
+        expect(video.paused).toBe(false);
+        expect(types.slice(2)).toEqual([VideoEvent.PLAY, VideoEvent.PLAYING]);
+    });
+
+    it("古い再生が拒否されても、後から始めた再生は止めない", async () =>
+    {
+        const element = video.$videoElement as any;
+        let refuse!: (error: Error) => void;
+        element.play.mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject }));
+        const first = video.play();
+        video.pause();
+        const second = video.play();
+        refuse(new Error("aborted"));
+        await expect(first).rejects.toThrow("aborted");
+        start();
+        await second;
+        expect(video.paused).toBe(false);
+    });
 });
