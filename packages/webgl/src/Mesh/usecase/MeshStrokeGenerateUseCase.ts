@@ -1,6 +1,6 @@
 import type { IFillMesh } from "../../interface/IFillMesh";
 import type { IPath } from "../../interface/IPath";
-import { execute as meshGenerateStrokeOutlineUseCase } from "./MeshGenerateStrokeOutlineUseCase";
+import { strokeOutlineGenerateUseCase, strokeOutlinePixelScaleService } from "@next2d/render-queue";
 import { execute as meshFillGenerateUseCase } from "./MeshFillGenerateUseCase";
 import { $context, $getArray, $poolArray } from "../../WebGLUtil";
 
@@ -15,12 +15,16 @@ import { $context, $getArray, $poolArray } from "../../WebGLUtil";
  */
 export const execute = (vertices: IPath[]): IFillMesh =>
 {
-    const thickness = $context.thickness / 2;
+    const thickness  = $context.thickness / 2;
+    const pixelScale = strokeOutlinePixelScaleService($context.$matrix);
 
     // プールから配列を取得して再利用
     const fillVertices: IPath[] = $getArray();
     for (let idx = 0; idx < vertices.length; ++idx) {
-        const vertex = meshGenerateStrokeOutlineUseCase(vertices[idx], thickness);
+        const vertex = strokeOutlineGenerateUseCase(
+            vertices[idx], thickness, pixelScale,
+            $context.joints, $context.caps, $context.miterLimit
+        );
         // スプレッド演算子の代わりにループで追加（より効率的）
         for (let i = 0; i < vertex.length; ++i) {
             fillVertices.push(vertex[i]);

@@ -65,4 +65,9 @@ export interface IComplexBlendItem {
      *              Global alpha transparency
      */
     "global_alpha": number;
+    /**
+     * @description 読み書きする範囲 [左, 上, 右, 下]
+     *              Area it reads and writes, as [left, top, right, bottom]
+     */
+    "rect": Float32Array;
 }

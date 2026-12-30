@@ -69,9 +69,9 @@ export class Video extends DisplayObject
     public autoPlay: boolean;
 
     /**
-     * @description 現在のキーフレーム
-     *              Current keyframe
-     *
+     * @description 現在の再生位置 (秒)。再生中は毎フレーム更新します。位置を変えるときは seek() を使います。
+     *              Current playback position in seconds, updated on every frame during playback.
+     *              Use seek() to change the position.
      *
      * @member {number}
      * @public
@@ -157,11 +157,14 @@ export class Video extends DisplayObject
     public paused: boolean;
 
     /**
+     * @description 次のフレームの更新の予約 id
+     *              Id of the update scheduled for the next frame
+     *
      * @type {number}
      * @default -1
-     * @private
+     * @protected
      */
-    private _$timerId: number;
+    public $timerId: number;
 
     /**
      * @type {number}
@@ -204,7 +207,7 @@ export class Video extends DisplayObject
 
         // private params
         this._$src       = "";
-        this._$timerId   = -1;
+        this.$timerId    = -1;
         this._$volume    = 1;
 
         // element
@@ -331,8 +334,9 @@ export class Video extends DisplayObject
 
         this.paused = true;
         this.$videoElement.pause();
+        this.currentTime = this.$videoElement.currentTime;
 
-        cancelAnimationFrame(this._$timerId);
+        cancelAnimationFrame(this.$timerId);
 
         if (this.willTrigger(VideoEvent.PAUSE)) {
             this.dispatchEvent(new VideoEvent(VideoEvent.PAUSE));
@@ -365,7 +369,10 @@ export class Video extends DisplayObject
         this.$videoElement.volume = this._$volume;
         await this.$videoElement.play();
 
-        this._$timerId = videoPlayEventUseCase(this);
+        // 更新が二重に動かないよう、残っている予約を取り消してから始める
+        // Cancel any scheduled update first so that only one update loop runs
+        cancelAnimationFrame(this.$timerId);
+        videoPlayEventUseCase(this);
     }
 
     /**

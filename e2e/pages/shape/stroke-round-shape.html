@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Stroke Round Shape</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // ?type=cap  太い線の丸い端 / ?type=join  鋭く折り返す線の丸いつなぎ目
+    // ?type=overlap  折り返した線の本体に重なる丸い端
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape } = next2d.display;
+        const type = new URLSearchParams(location.search).get("type");
+        const shape = new Shape();
+        const graphics = shape.graphics;
+        if (type === "cap") {
+            graphics.lineStyle(200, 0x000000, 1, "round", "round");
+            graphics.moveTo(140, 160);
+            graphics.lineTo(340, 160);
+        } else if (type === "overlap") {
+            graphics.lineStyle(100, 0x000000, 1, "round", "bevel");
+            graphics.moveTo(100, 160);
+            graphics.lineTo(340, 160);
+            graphics.lineTo(240, 160);
+        } else {
+            graphics.lineStyle(100, 0x000000, 1, "none", "round");
+            graphics.moveTo(100, 158);
+            graphics.lineTo(340, 160);
+            graphics.lineTo(100, 162);
+        }
+        graphics.endLine();
+        root.addChild(shape);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

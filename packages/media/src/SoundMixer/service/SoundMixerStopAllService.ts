@@ -16,8 +16,12 @@ import {
  */
 export const execute = (): void =>
 {
+    // 止めたものは自分で一覧から外れる。一覧を直接回すと番号が詰まって飛ばすので、先に全部取り出しておく
+    // Each item removes itself from the list when stopped, which would shift the rest and skip some of them,
+    // so take everything out of the list first
+
     // sounds
-    const playingSounds: Sound[] = $getPlayingSounds();
+    const playingSounds: Sound[] = $getPlayingSounds().splice(0);
     for (let idx: number = 0; idx < playingSounds.length; ++idx) {
         const sound = playingSounds[idx];
         if (!sound) {
@@ -27,7 +31,7 @@ export const execute = (): void =>
     }
 
     // videos
-    const playingVideos: Video[] = $getPlayingVideos();
+    const playingVideos: Video[] = $getPlayingVideos().splice(0);
     for (let idx: number = 0; idx < playingVideos.length; ++idx) {
         const video: Video = playingVideos[idx];
         if (!video) {
@@ -36,8 +40,5 @@ export const execute = (): void =>
         video.pause();
     }
 
-    // reset
-    playingSounds.length = 0;
-    playingVideos.length = 0;
     stopAll();
 };

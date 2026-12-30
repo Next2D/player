@@ -14,6 +14,8 @@ import { $getBoundsArray } from "../../DisplayObjectUtil";
  * @param  {ShapeBatch} shape_batch
  * @param  {Float32Array | null} [matrix=null]
  * @param  {boolean} [use_own_matrix=true]
+ * @param  {boolean} [is_render=false] true なら、線のはみ出しを含む描画用の範囲を使う
+ *                                     / true uses the render bounds, including what strokes add outside
  * @return {Float32Array}
  * @method
  * @public
@@ -21,7 +23,8 @@ import { $getBoundsArray } from "../../DisplayObjectUtil";
 export const execute = (
     shape_batch: ShapeBatch,
     matrix: Float32Array | null = null,
-    use_own_matrix: boolean = true
+    use_own_matrix: boolean = true,
+    is_render: boolean = false
 ): Float32Array => {
 
     const rawMatrix = use_own_matrix ? displayObjectGetRawMatrixUseCase(shape_batch) : null;
@@ -48,8 +51,13 @@ export const execute = (
         }
 
         const graphics = source.graphics;
-        const gxMin = graphics.xMin, gyMin = graphics.yMin;
-        const gxMax = graphics.xMax, gyMax = graphics.yMax;
+        const renderBounds = is_render && graphics.$hasStroke && !source.bitmap
+            ? graphics.$renderBounds
+            : null;
+        const gxMin = renderBounds ? renderBounds[0] : graphics.xMin;
+        const gyMin = renderBounds ? renderBounds[1] : graphics.yMin;
+        const gxMax = renderBounds ? renderBounds[2] : graphics.xMax;
+        const gyMax = renderBounds ? renderBounds[3] : graphics.yMax;
         if (!(gxMax >= gxMin) || !(gyMax >= gyMin)) {
             continue;
         }

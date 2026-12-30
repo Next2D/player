@@ -3,10 +3,16 @@ import type { ITextFieldAutoSize } from "../../interface/ITextFieldAutoSize";
 import type { ITextSetting } from "../../interface/ITextSetting";
 import { $cacheStore } from "@next2d/cache";
 import { decodeTextData } from "@next2d/render-queue";
+import { execute as displayObjectGetFilterMatrixService } from "../../DisplayObject/service/DisplayObjectGetFilterMatrixService";
 import { execute as displayObjectGetBlendModeService } from "../../DisplayObject/service/DisplayObjectGetBlendModeService";
 import { execute as displayObjectFitRasterScaleService } from "../../DisplayObject/service/DisplayObjectFitRasterScaleService";
 import { execute as textFieldDrawOffscreenCanvasUseCase } from "./TextFieldDrawOffscreenCanvasUseCase";
+import { execute as displayObjectCreateNodeService } from "../../DisplayObject/service/DisplayObjectCreateNodeService";
+import { execute as displayObjectApplyFilterUseCase } from "../../DisplayObject/usecase/DisplayObjectApplyFilterUseCase";
+import { execute as displayObjectIsRasterScaleDriftedService } from "../../DisplayObject/service/DisplayObjectIsRasterScaleDriftedService";
+import { execute as displayObjectSkipBlendAndFilterService } from "../../DisplayObject/service/DisplayObjectSkipBlendAndFilterService";
 import { $context } from "../../RendererUtil";
+import { execute as displayObjectGetFilterColorTransformService } from "../../DisplayObject/service/DisplayObjectGetFilterColorTransformService";
 
 /**
  * @type {TextDecoder}
@@ -51,7 +57,6 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
     // text state (bit 0 = changed, bit 1 = cacheAsBitmap)
     const changedFlag = render_queue[index++];
-    const changed = Boolean(changedFlag & 1);
     let xScale = render_queue[index++];
     let yScale = render_queue[index++];
 
@@ -68,7 +73,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     // 文字列化はフィルター使用時のみ行う
     const filterKeyNumber = render_queue[index++];
 
-    let node: Node;
+    let node: Node | null;
     const hasCache = render_queue[index++];
     if (!hasCache) {
 
@@ -77,8 +82,11 @@ export const execute = (render_queue: Float32Array, index: number): number =>
 
         const hasNode = Boolean(render_queue[index++]);
 
-        if (hasNode) {
-            node = $cacheStore.get(uniqueKey, cacheKey) as Node;
+        // 前に確保できなかったなど、Worker にノードが無いこともあるので、有無は実物で決める
+        // The worker may have no node (an earlier allocation failed), so check the node itself
+        const cachedNode = hasNode ? $cacheStore.get(uniqueKey, cacheKey) as Node | null : null;
+        if (cachedNode) {
+            node = cachedNode;
             // 描き直す前に、ノードがあるページを選ぶ。別のページが選ばれたままだと、
             // そのページの同じ座標に描いてしまう
             // Select the page of the node before redrawing into it; otherwise the text
@@ -96,7 +104,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
                 if (oldNode) {
                     $context.removeNode(oldNode);
                 }
-                node = $context.createNode(width, height);
+                node = displayObjectCreateNodeService(width, height);
             }
             $cacheStore.set(uniqueKey, cacheKey, node);
         }
@@ -158,6 +166,13 @@ export const execute = (render_queue: Float32Array, index: number): number =>
             "defaultSize": render_queue[index++]
         };
 
+        if (!node) {
+            return displayObjectSkipBlendAndFilterService(render_queue, index);
+        }
+
+        node.scaleX = xScale;
+        node.scaleY = yScale;
+
         const canvas = textFieldDrawOffscreenCanvasUseCase(
             decodeTextData($textDecoder.decode(buffer)),
             textSetting,
@@ -196,7 +211,7 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     } else {
         node = $cacheStore.get(uniqueKey, cacheKey) as Node;
         if (!node) {
-            return index;
+            return displayObjectSkipBlendAndFilterService(render_queue, index);
         }
     }
 
@@ -212,14 +227,17 @@ export const execute = (render_queue: Float32Array, index: number): number =>
         const length = render_queue[index++];
         const params = render_queue.subarray(index, index + length);
 
-        const width  = Math.ceil(Math.abs(bounds[2] - bounds[0]));
-        const height = Math.ceil(Math.abs(bounds[3] - bounds[1]));
-
-        const colorTransform = render_queue.subarray(colorTransformIndex, colorTransformIndex + 8);
-        $context.applyFilter(
-            node, `${filterKeyNumber}`, Boolean(Math.max(+changed, +updated)),
-            width, height, false,
-            matrix, colorTransform, displayObjectGetBlendModeService(blendMode),
+        const colorTransform = displayObjectGetFilterColorTransformService(
+            render_queue.subarray(colorTransformIndex, colorTransformIndex + 8)
+        );
+        // 文字を描き直したことは node.drawId で伝わる。changed は移動だけでも立つので使わない
+        // A redraw is known from node.drawId. changed is also set by a mere move, so it is not used here
+        displayObjectApplyFilterUseCase(
+            node, `${filterKeyNumber}`, updated,
+            Math.abs(bounds[2] - bounds[0]), Math.abs(bounds[3] - bounds[1]),
+            xMax - xMin, yMax - yMin, false,
+            displayObjectGetFilterMatrixService(matrix, xMin, yMin),
+            colorTransform, blendMode,
             filterBounds, params
         );
 
@@ -233,16 +251,19 @@ export const execute = (render_queue: Float32Array, index: number): number =>
     $context.imageSmoothingEnabled = true;
     $context.globalCompositeOperation = displayObjectGetBlendModeService(blendMode);
 
-    if (isCacheAsBitmap) {
+    if (isCacheAsBitmap || displayObjectIsRasterScaleDriftedService(
+        node, xMax - xMin, yMax - yMin, xScale, yScale
+    )) {
 
         // cacheAsBitmap: Bitmapと同様の描画パスで、cacheScaleを補正
+        // 使い回した絵は少し違う倍率で描かれていることがあるので、描いたときの倍率で補正する
         // baseBounds原点(xMin,yMin)のスクリーン座標をtranslationに反映
         const screenX = matrix[0] * xMin + matrix[2] * yMin + matrix[4];
         const screenY = matrix[1] * xMin + matrix[3] * yMin + matrix[5];
 
         $context.setTransform(
-            matrix[0] / xScale, matrix[1] / xScale,
-            matrix[2] / yScale, matrix[3] / yScale,
+            matrix[0] / node.scaleX, matrix[1] / node.scaleX,
+            matrix[2] / node.scaleY, matrix[3] / node.scaleY,
             screenX, screenY
         );
 

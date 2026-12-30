@@ -97,6 +97,16 @@ export class DisplayObjectContainer extends InteractiveObject
     public $layerScaleY: number;
 
     /**
+     * @description filterレイヤーをテクスチャの上限に収めるためにかけた縮小率。上限に収まるときは 1。
+     *              The ratio applied to fit the filter layer within the texture limit, or 1 when it fits.
+     *
+     * @type {number}
+     * @default 1
+     * @public
+     */
+    public $layerRatio: number;
+
+    /**
      * @description コンテナの機能を所持しているかを返却
      *              Returns whether the display object has container functionality.
      *
@@ -127,6 +137,16 @@ export class DisplayObjectContainer extends InteractiveObject
     public $renderRecordLength: number;
 
     /**
+     * @description $renderRecord の番号。覚え直すたびに変わる
+     *              The id of $renderRecord, changed whenever it is stored again
+     *
+     * @type {number}
+     * @default 0
+     * @protected
+     */
+    public $renderRecordId: number;
+
+    /**
      * @description 描画データを作ったときの入力の値。
      *              The input values the render record was made with.
      *
@@ -155,6 +175,28 @@ export class DisplayObjectContainer extends InteractiveObject
      * @private
      */
     public $renderRecordShapes: IRenderCacheHolder[] | null;
+
+    /**
+     * @description 中身のうち、Matrix か ColorTransform を外から渡されたもの。
+     *              渡した側が値を直接書き換えても通知が無いので、使い回す前に値を比べる。
+     *              Objects inside that were given a Matrix or ColorTransform from outside. Writing to those
+     *              directly sends no notice, so their values are compared before the record is reused.
+     *
+     * @type {DisplayObject[]}
+     * @default null
+     * @protected
+     */
+    public $renderRecordAssigned: DisplayObject[] | null;
+
+    /**
+     * @description $renderRecordAssigned の値の控え（1 つにつき 14 要素）
+     *              Copies of the values of $renderRecordAssigned (14 elements each)
+     *
+     * @type {number[]}
+     * @default null
+     * @protected
+     */
+    public $renderRecordAssignedInput: number[] | null;
 
     /**
      * @description 覚えた描画データを、次に写してよいか。
@@ -216,10 +258,14 @@ export class DisplayObjectContainer extends InteractiveObject
         this.$container  = null;
         this.$layerScaleX = -1;
         this.$layerScaleY = -1;
+        this.$layerRatio  = 1;
 
         this.$renderRecord        = null;
         this.$renderRecordLength  = 0;
+        this.$renderRecordId      = 0;
         this.$renderRecordInput   = null;
+        this.$renderRecordAssigned = null;
+        this.$renderRecordAssignedInput = null;
         this.$renderRecordRefs    = null;
         this.$renderRecordShapes  = null;
         this.$renderRecordValid   = false;
@@ -273,12 +319,18 @@ export class DisplayObjectContainer extends InteractiveObject
 
         // 初期化
         if (this._$mask) {
+            // マスクだった図形は、元の親の中でまた描かれるので、その親にも変更を伝える
+            // The former mask is drawn again inside its own parent, so tell that parent too
             this._$mask.isMask = false;
+            displayObjectApplyChangesService(this._$mask);
             this._$mask = null;
         }
 
         if (mask) {
+            // マスクになった図形は、元の親の中では描かれなくなる
+            // The new mask is no longer drawn inside its own parent
             mask.isMask = true;
+            displayObjectApplyChangesService(mask);
             this._$mask = mask;
         }
 

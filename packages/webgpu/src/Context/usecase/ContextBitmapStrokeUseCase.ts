@@ -1,7 +1,8 @@
 import type { IPath } from "../../interface/IPath";
 import type { BufferManager } from "../../BufferManager";
 import type { PipelineManager } from "../../Shader/PipelineManager";
-import { execute as meshBitmapStrokeGenerateUseCase } from "../../Mesh/usecase/MeshBitmapStrokeGenerateUseCase";
+import { execute as meshPatternStrokeGenerateUseCase } from "../../Mesh/usecase/MeshPatternStrokeGenerateUseCase";
+import { execute as meshApplyGridService } from "../../Mesh/service/MeshApplyGridService";
 import { execute as contextComputeBitmapMatrixService } from "../service/ContextComputeBitmapMatrixService";
 import { $acquireFillTexture, $releaseFillTexture } from "../../FillTexturePool";
 
@@ -48,6 +49,7 @@ const $entries3: GPUBindGroupEntry[] = [
  * @param {number} viewport_height ビューポート高さ / Viewport height
  * @param {boolean} use_atlas_target アトラスターゲット使用フラグ / Whether to use atlas target
  * @param {boolean} use_stencil_pipeline ステンシルパイプライン使用フラグ / Whether to use stencil pipeline
+ * @param {Float32Array | null} grid_data 9 分割のデータ (無ければ null) / scale9Grid data, or null
  * @return {GPUTexture | null} ビットマップテクスチャまたはnull / Bitmap texture or null
  */
 export const execute = (
@@ -68,13 +70,20 @@ export const execute = (
     viewport_width: number,
     viewport_height: number,
     use_atlas_target: boolean,
-    use_stencil_pipeline: boolean
+    use_stencil_pipeline: boolean,
+    grid_data: Float32Array | null = null
 ): GPUTexture | null => {
     // ビットマップストローク用メッシュを生成（4 floats/vertex: position + bezier）
-    const mesh = meshBitmapStrokeGenerateUseCase(vertices, thickness);
+    const mesh = meshPatternStrokeGenerateUseCase(vertices, thickness);
 
     if (mesh.indexCount === 0) {
         return null;
+    }
+
+    // 線のメッシュは曲線の係数を使わないので、9 分割のときは、そこへ模様の位置を入れて描く
+    // Stroke meshes do not use the curve coefficients, so scale9Grid stores the pattern position there
+    if (grid_data) {
+        meshApplyGridService(mesh.buffer, mesh.indexCount, grid_data, context_matrix, mesh.buffer);
     }
 
     // 頂点バッファを取得（プールから再利用）
@@ -123,7 +132,7 @@ export const execute = (
     $uniformData32[12] = width;
     $uniformData32[13] = height;
     $uniformData32[14] = repeat ? 1.0 : 0.0;
-    $uniformData32[15] = 0; // padding
+    $uniformData32[15] = grid_data ? 1 : 0; // 模様の位置を頂点の3・4番目の値から取る
     // color
     $uniformData32[16] = red;
     $uniformData32[17] = green;

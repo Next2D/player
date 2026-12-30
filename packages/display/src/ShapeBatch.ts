@@ -146,7 +146,7 @@ export class ShapeBatch extends DisplayObject
 
         this.$renderRecord        = null;
         this.$renderRecordLength  = 0;
-        this.$renderRecordInput   = new Float32Array(17);
+        this.$renderRecordInput   = new Float32Array(31);
         this.$renderRecordValid   = false;
         this.$renderRecordSources = [];
     }

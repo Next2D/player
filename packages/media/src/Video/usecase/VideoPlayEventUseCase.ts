@@ -18,6 +18,10 @@ export const execute = (video: Video): number =>
         return 0;
     }
 
+    if (video.$videoElement) {
+        video.currentTime = video.$videoElement.currentTime;
+    }
+
     if (video.willTrigger(VideoEvent.PLAY)) {
         video.dispatchEvent(new VideoEvent(VideoEvent.PLAY));
     }
@@ -29,8 +33,12 @@ export const execute = (video: Video): number =>
         playingVideos.push(video);
     }
 
-    return requestAnimationFrame((): void =>
+    // pause() で止められるよう、毎フレーム、最新の予約 id を残す
+    // Keep the latest id on every frame so that pause() can cancel it
+    video.$timerId = requestAnimationFrame((): void =>
     {
         execute(video);
     });
+
+    return video.$timerId;
 };

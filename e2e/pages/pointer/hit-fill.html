@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Hit Test of Fills</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // グラデーションや画像を使った図形の当たり判定。?scene=塗り方-塗りか線か
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite, BitmapData } = next2d.display;
+        const { Matrix } = next2d.geom;
+        const { PointerEvent } = next2d.events;
+        const [style, target] = new URLSearchParams(location.search).get("scene").split("-");
+
+        const count = +style.replace(/\D/g, "");
+        const gradient = () => [
+            style.startsWith("radial") ? "radial" : "linear",
+            Array.from({ "length": count }, (_, index) => index * 0x070503),
+            Array(count).fill(1),
+            Array.from({ "length": count }, (_, index) => Math.round(index * 255 / (count - 1)))
+        ];
+        const bitmap = () => {
+            // 画素の値が描画命令の番号 (0〜14) と重なる画像。bitmap は模様、bitmap0 などはその値の 1 色
+            const bitmapData = new BitmapData(16, 16);
+            bitmapData.buffer = Uint8Array.from({ "length": 1024 }, (_, index) => index % 4 === 3 ? 255 : style === "bitmap" ? index * 7 % 15 : count);
+            return bitmapData;
+        };
+
+        const button = new Sprite();
+        const shape = button.addChild(new Shape());
+        const graphics = shape.graphics;
+        const plain = (x) => graphics.beginFill(0x0000ff).drawRect(x, 20, 100, 100).endFill();
+        if (target === "fill") {
+            // 左 (20-120) が調べる塗り、右 (220-320) が普通の塗り
+            if (style === "solid") {
+                graphics.beginFill(0xff0000);
+            } else if (style.startsWith("bitmap")) {
+                graphics.beginBitmapFill(bitmap(), new Matrix(1, 0, 0, 1, 20, 20));
+            } else {
+                graphics.beginGradientFill(...gradient());
+            }
+            graphics.drawRect(20, 20, 100, 100).endFill();
+        } else {
+            // 左右は普通の塗り。その間に描く順で、中央 (130-210) に線だけの四角。線の内側は当たらない
+            plain(20);
+            graphics.lineStyle(4, 0xff0000);
+            if (style.startsWith("bitmap")) {
+                graphics.lineBitmapStyle(bitmap(), new Matrix(1, 0, 0, 1, 20, 20));
+            } else if (style !== "solid") {
+                graphics.lineGradientStyle(...gradient());
+            }
+            graphics.drawRect(130, 20, 80, 100).endLine();
+        }
+        plain(220);
+
+        window.pressed = 0;
+        button.addEventListener(PointerEvent.POINTER_DOWN, () => { ++window.pressed });
+        root.addChild(button);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

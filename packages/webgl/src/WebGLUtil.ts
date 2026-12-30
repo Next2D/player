@@ -7,6 +7,13 @@ export const $setRenderMaxSize = (size: number): void =>
     $RENDER_MAX_SIZE = Math.max(2048, size / 2);
 };
 
+export let $maxTextureSize: number = 2048;
+
+export const $setMaxTextureSize = (size: number): void =>
+{
+    $maxTextureSize = size;
+};
+
 export let $samples: number = 4;
 
 export const $setSamples = (samples: number): void =>

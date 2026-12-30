@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Atlas Batch</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // ?type=batch すべてを 1 フレームで描く / ?type=single 1 フレームに 1 つずつ描く
+    // 描く順やまとめ方が違っても、同じ絵にならなければならない
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite, BitmapData } = next2d.display;
+        const { Matrix } = next2d.geom;
+        const { TextField } = next2d.text;
+        const single = new URLSearchParams(location.search).get("type") === "single";
+        const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+        const makers = [];
+
+        // 作業面 1 枚 (512 四方) に入りきらない数の、形も大きさも違う図形
+        for (let idx = 0; idx < 160; ++idx) {
+            makers.push(() => {
+                const shape = new Shape();
+                const size = 12 + idx * 7 % 60;
+                const color = idx * 1234567 % 0xffffff;
+                const matrix = new Matrix();
+                matrix.createGradientBox(size, size, idx, 0, 0);
+                switch (idx % 5) {
+                    case 0: shape.graphics.beginFill(color).drawCircle(size / 2, size / 2, size / 2).endFill(); break;
+                    case 1: shape.graphics.beginGradientFill("linear", [color, 0xffffff], [1, 1], [0, 255], matrix).drawRect(0, 0, size, size + idx % 9).endFill(); break;
+                    case 2: shape.graphics.beginGradientFill("radial", [0xffff00, color], [1, 0.5], [0, 255], matrix).drawRoundRect(0, 0, size + 9, size, 12, 12).endFill(); break;
+                    case 3: shape.graphics.lineStyle(3 + idx % 4, color).moveTo(4, 4).curveTo(size, 0, size, size).lineTo(4, size).endLine(); break;
+                    case 4: shape.graphics.lineStyle(6).lineGradientStyle("linear", [color, 0x000000], [1, 1], [0, 255], matrix).drawRect(4, 4, size, size).endLine(); break;
+                }
+                shape.x = idx * 29 % 440;
+                shape.y = idx * 53 % 280;
+                shape.scaleX = shape.scaleY = 1 + idx % 3 * 0.25;
+                return shape;
+            });
+        }
+
+        // 1 枚の作業面より大きい図形と、細長い図形
+        makers.push(() => {
+            const shape = new Shape();
+            shape.graphics.beginFill(0x3366cc, 0.25).drawEllipse(0, 0, 1400, 900).endFill();
+            shape.x = -300; shape.y = -200;
+            return shape;
+        });
+        makers.push(() => {
+            const shape = new Shape();
+            shape.graphics.beginFill(0xcc3366, 0.5).drawRect(0, 0, 2200, 7).endFill();
+            shape.x = -40; shape.y = 150;
+            return shape;
+        });
+
+        // 画像、画像の塗り、文字、cacheAsBitmap の入れ物
+        const pixels = new Uint8Array(24 * 16 * 4);
+        for (let idx = 0; idx < 24 * 16; ++idx) {
+            pixels.set([idx % 24 * 10, (idx / 24 | 0) * 15, 128, 255], idx * 4);
+        }
+        const bitmapData = new BitmapData(24, 16);
+        bitmapData.buffer = pixels;
+        makers.push(() => {
+            const shape = new Shape();
+            shape.setBitmapBuffer(24, 16, pixels.slice());
+            shape.x = 20; shape.y = 30; shape.scaleX = shape.scaleY = 3;
+            return shape;
+        });
+        makers.push(() => {
+            const shape = new Shape();
+            shape.graphics.beginBitmapFill(bitmapData, null, true, false).drawCircle(40, 40, 40).endFill();
+            shape.x = 150; shape.y = 40;
+            return shape;
+        });
+        makers.push(() => {
+            const text = new TextField();
+            text.text = "Atlas 123";
+            text.autoSize = "left";
+            text.x = 260; text.y = 40;
+            text.scaleX = text.scaleY = 2;
+            return text;
+        });
+        makers.push(() => {
+            const sprite = new Sprite();
+            const inner = new Shape();
+            inner.graphics.beginFill(0x118844).drawCircle(30, 30, 30).endFill();
+            sprite.addChild(inner);
+            sprite.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0);
+            sprite.x = 300; sprite.y = 180;
+            return sprite;
+        });
+
+        for (const make of makers) {
+            root.addChild(make());
+            if (single) {
+                await nextFrame();
+                await nextFrame();
+            }
+        }
+
+        // 毎フレーム、違う形に描き直す
+        const target = root.addChild(new Shape());
+        window.redraw = async (times) => {
+            for (let idx = 0; idx < times; ++idx) {
+                target.graphics.clear().beginFill(0x000000).drawRect(0, 0, 10 + idx % 40, 12).endFill();
+                await nextFrame();
+            }
+        };
+
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

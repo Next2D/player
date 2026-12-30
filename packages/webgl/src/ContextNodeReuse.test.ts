@@ -2,9 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Context } from "./Context";
 import { Node, TexturePacker } from "@next2d/texture-packer";
 import { $rootNodes, $setActiveAtlasIndex, $activeAtlasIndex } from "./AtlasManager";
-const { flushNode } = vi.hoisted(() => ({ flushNode: vi.fn() }));
+const { flushNode, queueText } = vi.hoisted(() => ({ flushNode: vi.fn(), queueText: vi.fn() }));
 vi.mock("./TextUploadBatch", () => ({
-    queueTextUpload: vi.fn(), flushTextUploads: vi.fn(), disposeTextUploads: vi.fn(),
+    queueTextUpload: queueText, flushTextUploads: vi.fn(), disposeTextUploads: vi.fn(),
     flushTextUploadsForNode: flushNode
 }));
 const makeContext = (): Context => {
@@ -63,5 +63,21 @@ describe("cached atlas node reuse", () => {
         expect(context.reuseNode(node)).toBe(true);
         expect(flushNode).toHaveBeenLastCalledWith(node);
         expect($activeAtlasIndex).toBe(0);
+    });
+});
+describe("text redraw", () => {
+    it("gives the node a new drawId only when the text was queued", () => {
+        const context = makeContext();
+        Reflect.set(context, "_drawId", 0);
+        const node = context.createNode(17, 19);
+        const canvas = {} as OffscreenCanvas;
+        queueText.mockReturnValueOnce(false);
+        expect(context.queueTextElement(node, canvas)).toBe(false);
+        expect(node.drawId).toBe(0);
+        queueText.mockReturnValue(true);
+        expect(context.queueTextElement(node, canvas)).toBe(true);
+        expect(node.drawId).toBe(1);
+        expect(context.queueTextElement(node, canvas)).toBe(true);
+        expect(node.drawId).toBe(2);
     });
 });

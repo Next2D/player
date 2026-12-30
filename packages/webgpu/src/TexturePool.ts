@@ -121,11 +121,11 @@ export class TexturePool
      * @description テクスチャをプールに返却する
      *              Release a texture back to the pool for reuse
      * @param {GPUTexture} texture - 返却するテクスチャ / texture to release
-     * @return {void}
+     * @return {boolean} プールのテクスチャなら true / true when the texture belongs to the pool
      */
-    release(texture: GPUTexture): void
+    release(texture: GPUTexture): boolean
     {
-        texturePoolReleaseService(this.buckets, texture, this.currentFrame, this.entries);
+        return texturePoolReleaseService(this.buckets, texture, this.currentFrame, this.entries);
     }
 
     /**

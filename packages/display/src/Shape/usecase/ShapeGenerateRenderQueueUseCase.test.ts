@@ -1,5 +1,6 @@
 import { execute } from "./ShapeGenerateRenderQueueUseCase";
 import { Shape } from "../../Shape";
+import { Matrix } from "@next2d/geom";
 import { renderQueue } from "@next2d/render-queue";
 import { describe, expect, it } from "vitest";
 
@@ -163,5 +164,71 @@ describe("ShapeGenerateRenderQueueUseCase.js test", () =>
 
         // スケールが0でなければ描画キューに積まれる
         expect(enqueue(new Float32Array([r, r, -r, r, 100, 100]))).toBeGreaterThan(1);
+    });
+
+    it.each([
+        ["倍率をかけると左上の端に入る", 2, -150, -150, 1],
+        ["倍率をかけても左上の外", 2, -250, -250, 0],
+        ["倍率をかけると画面の外になる", 0.5, -75, -75, 0],
+        ["倍率なし (等倍) で画面の外", 1, -150, -150, 0]
+    ])("cacheAsBitmap は、%s", (_name, scale, x, y, visible) =>
+    {
+        const object = new Shape();
+        object.graphics.beginFill(0xff0000).drawRect(0, 0, 100, 100).endFill();
+        object.cacheAsBitmap = new Matrix(scale, 0, 0, scale, 0, 0);
+        object.x = x;
+        object.y = y;
+
+        renderQueue.offset = 0;
+        execute(object, new Float32Array([1, 0, 0, 1, 0, 0]), new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]), 800, 600);
+        const length = renderQueue.offset;
+        renderQueue.offset = 0;
+
+        expect(renderQueue.buffer[0]).toBe(visible);
+        if (visible) {
+            // 送る範囲も、倍率をかけた後のもの
+            expect(Array.from(renderQueue.buffer.subarray(16, 20))).toEqual([x, y, x + 100 * scale, y + 100 * scale]);
+        } else {
+            expect(length).toBe(1);
+        }
+    });
+
+    it("画面の外が続いたあと、位置・大きさ・形・線・倍率のどれで画面に入っても描く", () =>
+    {
+        const enqueue = (object: Shape, matrix = [1, 0, 0, 1, 0, 0]): number =>
+        {
+            renderQueue.offset = 0;
+            execute(object, new Float32Array(matrix), new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]), 800, 600);
+            renderQueue.offset = 0;
+            return renderQueue.buffer[0];
+        };
+
+        const changes: ((object: Shape) => void)[] = [
+            (object) => { object.x = 700 },
+            (object) => { object.scaleX = -20 },
+            (object) => { object.rotation = 180; object.x = 810 },
+            (object) => { object.graphics.beginFill(0x00ff00).drawRect(-300, 0, 10, 10).endFill() },
+            (object) => { object.graphics.lineStyle(300, 0x0000ff).moveTo(0, 0).lineTo(50, 50).endLine() },
+            (object) => { object.cacheAsBitmap = new Matrix(1, 0, 0, 1, 0, 0); object.x = 700 }
+        ];
+        for (const change of changes) {
+            const object = new Shape();
+            object.graphics.beginFill(0xff0000).drawRect(0, 0, 50, 50).endFill();
+            object.x = 900;
+            for (let idx = 0; idx < 3; ++idx) {
+                expect(enqueue(object)).toBe(0);
+                expect(object.$offscreen).toBe(true);
+            }
+            change(object);
+            expect(enqueue(object), change.toString()).toBe(1);
+            expect(object.$offscreen).toBe(false);
+        }
+
+        // 親の行列だけが変わっても描く
+        const object = new Shape();
+        object.graphics.beginFill(0xff0000).drawRect(0, 0, 50, 50).endFill();
+        object.x = 900;
+        expect(enqueue(object)).toBe(0);
+        expect(enqueue(object, [1, 0, 0, 1, -200, 0])).toBe(1);
     });
 });

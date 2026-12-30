@@ -1,3 +1,4 @@
+import { strokeOutlinePixelScaleService } from "@next2d/render-queue";
 import { $getVertices } from "../../PathCommand";
 import { execute as meshStrokeGenerateUseCase } from "./MeshStrokeGenerateUseCase";
 import {
@@ -37,14 +38,10 @@ export const execute = (): number =>
 
         $setNativePathActive(false);
 
-        // 曲線の分割数を決める拡大率 (MeshGenerateStrokeOutlineUseCase と同じ計算)
         const matrix = $context.$matrix;
-        const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
-        const scaleY = Math.sqrt(matrix[3] * matrix[3] + matrix[4] * matrix[4]);
-
         const size = $nativeShape.strokeSize(
             $context.thickness / 2, $context.joints, $context.caps,
-            scaleX > scaleY ? scaleX : scaleY
+            strokeOutlinePixelScaleService(matrix), $context.miterLimit
         );
         if (!size) {
             $nativeShape.reset();

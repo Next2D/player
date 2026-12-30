@@ -69,8 +69,9 @@ export const execute = (): void =>
         return ;
     }
 
-    // 上位レベルのステンシルバッファをクリア
-    $gl.stencilMask(1 << currentAttachmentObject.clipLevel);
+    // 抜けた段以上のビットを消す。親のマスクのビットは残す
+    // Clear the bits at or above the level just left, keeping those of the parent masks
+    $gl.stencilMask(0xff & ~((1 << currentAttachmentObject.clipLevel) - 1));
     $gl.stencilFunc($gl.ALWAYS, 0, 0xff);
     $gl.stencilOp($gl.REPLACE, $gl.REPLACE, $gl.REPLACE);
     $gl.colorMask(false, false, false, false);

@@ -4,21 +4,22 @@ import { execute as displayObjectContainerRenderRecordIsSameInputService } from 
 import { execute as displayObjectContainerRenderRecordStoreInputService } from "./DisplayObjectContainerRenderRecordStoreInputService";
 import {
     $renderRecordState,
-    $RENDER_RECORD_BACKOFF
+    $RENDER_RECORD_BACKOFF,
+    $RENDER_RECORD_ID_LIMIT
 } from "../../DisplayObjectUtil";
 
 /**
  * @description 中身が変わっていない入れ物の描画データを作り終えたあとに、使い回せるなら中身ごと覚えます。
  *              入力が 2 回続けて同じだったときだけ覚え、変わったときはしばらく覚え直しません。
  *              フィルター・マスク・ビットマップキャッシュ・合成・タイムライン配置の入れ物と、
- *              中に使い回せないもの（文字、動画、作り直した Shape など）がある入れ物は覚えず、
+ *              中に使い回せないもの（動画、作り直した Shape や文字など）がある入れ物は覚えず、
  *              親にも覚えさせません。
  *
  *              After generating an unchanged container, stores its whole render record when it can be reused.
  *              It is stored only when the inputs were the same twice in a row, and after a change it waits
  *              a while before trying again. A container with filters, a mask, cacheAsBitmap, a blend mode
- *              or a timeline placement, or with something that cannot be reused inside (text, video, a Shape
- *              whose cache was regenerated and so on), is not stored, and neither is its parent.
+ *              or a timeline placement, or with something that cannot be reused inside (video, a Shape or
+ *              text whose cache was regenerated and so on), is not stored, and neither is its parent.
  *
  * @param  {DisplayObjectContainer} display_object_container
  * @param  {number} record_start      描画データの始まりの位置 / start offset of the record
@@ -29,6 +30,7 @@ import {
  * @param  {number} renderer_width
  * @param  {number} renderer_height
  * @param  {boolean} in_filter_layer
+ * @param  {number} [assigned_start]
  * @return {void}
  * @method
  * @protected
@@ -42,7 +44,8 @@ export const execute = <P extends DisplayObjectContainer>(
     color_transform: Float32Array,
     renderer_width: number,
     renderer_height: number,
-    in_filter_layer: boolean
+    in_filter_layer: boolean,
+    assigned_start: number = $renderRecordState.assigned.length
 ): void => {
 
     display_object_container.$renderRecordValid   = false;
@@ -96,6 +99,7 @@ export const execute = <P extends DisplayObjectContainer>(
     }
     record.set(renderQueue.buffer.subarray(record_start, renderQueue.offset));
     display_object_container.$renderRecordLength = length;
+    display_object_container.$renderRecordId = $renderRecordState.id = ($renderRecordState.id + 1) % $RENDER_RECORD_ID_LIMIT;
 
     // 写すときにキャッシュが残っているか調べるため、中の Shape を覚える
     // Keep the Shapes inside, to check that their caches remain when copying
@@ -105,6 +109,27 @@ export const execute = <P extends DisplayObjectContainer>(
     shapes.length = 0;
     for (let idx = hit_shapes_start; idx < hitShapes.length; ++idx) {
         shapes.push(hitShapes[idx]);
+    }
+
+    // 外から渡された Matrix / ColorTransform は、直接書き換えられても通知が無いので、値の控えを取る
+    // Matrices and color transforms given from outside can be written to without notice, so copy their values
+    const assigned = $renderRecordState.assigned;
+    if (assigned.length > assigned_start) {
+        const objects = display_object_container.$renderRecordAssigned = assigned.slice(assigned_start);
+        const values: number[] = display_object_container.$renderRecordAssignedInput = [];
+        for (let idx = 0; idx < objects.length; ++idx) {
+            const matrixData = objects[idx].$matrix?.rawData;
+            for (let i = 0; i < 6; ++i) {
+                values.push(matrixData ? matrixData[i] : 0);
+            }
+            const colorData = objects[idx].$colorTransform?.rawData;
+            for (let i = 0; i < 8; ++i) {
+                values.push(colorData ? colorData[i] : 0);
+            }
+        }
+    } else {
+        display_object_container.$renderRecordAssigned = null;
+        display_object_container.$renderRecordAssignedInput = null;
     }
 
     display_object_container.$renderRecordValid = true;

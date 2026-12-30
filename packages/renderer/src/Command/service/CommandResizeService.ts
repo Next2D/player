@@ -1,4 +1,4 @@
-import { $cacheStore } from "@next2d/cache";
+import { execute as commandClearCacheService } from "./CommandClearCacheService";
 import {
     $setRendererSize,
     $context,
@@ -32,11 +32,13 @@ export const execute = (
     // resize
     $setRendererSize(renderer_width, renderer_height);
 
+    // cache clear
+    // resize がアトラスを作り直す前に解放する (後にすると、作り直したアトラスへ古い領域を返してしまう)
+    // Release before resize rebuilds the atlas; doing it later would return old areas to the new atlas
+    if (cache_clear) {
+        commandClearCacheService();
+    }
+
     // context reset and update
     $context.resize(renderer_width, renderer_height, cache_clear);
-
-    // cache clear
-    if (cache_clear) {
-        $cacheStore.reset();
-    }
 };

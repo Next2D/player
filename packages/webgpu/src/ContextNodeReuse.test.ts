@@ -53,8 +53,8 @@ describe("cached atlas node reuse", () => {
         Reflect.set(context, "_pendingAtlasNodes", []);
         context.containerBeginLayer(0, 0);
         context.containerBeginAtlasNode(0, 12);
-        expect(createAttachment).toHaveBeenNthCalledWith(1, "container_layer", 1, 1, true, true);
-        expect(createAttachment.mock.calls[1].slice(0, 3)).toEqual(["container_layer", 1, 12]);
+        expect(createAttachment).toHaveBeenNthCalledWith(1, "container_layer_1", 1, 1, true, true);
+        expect(createAttachment.mock.calls[1].slice(0, 3)).toEqual(["container_layer_2", 1, 12]);
     });
     it("selects an owned node's page while keeping both allocations", () => {
         const context = makeContext();

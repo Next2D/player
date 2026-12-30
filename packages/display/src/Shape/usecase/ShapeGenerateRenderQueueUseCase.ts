@@ -6,8 +6,16 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
+import { execute as displayObjectIsOutsideViewService } from "../../DisplayObject/service/DisplayObjectIsOutsideViewService";
 import { stage } from "../../Stage";
-import { execute as shapeRenderRecordIsSameInputService } from "../service/ShapeRenderRecordIsSameInputService";
+import { execute as shapeGetRenderBoundsService } from "../service/ShapeGetRenderBoundsService";
+import { execute as shapeIsGridEnabledService } from "../service/ShapeIsGridEnabledService";
+import {
+    execute as shapeRenderRecordCompareInputService,
+    $INPUT_DIFFERENT,
+    $INPUT_SAME
+} from "../service/ShapeRenderRecordCompareInputService";
+import { execute as shapeRenderRecordMoveService } from "../service/ShapeRenderRecordMoveService";
 import { execute as shapeRenderRecordStoreInputService } from "../service/ShapeRenderRecordStoreInputService";
 import { execute as shapeRenderRecordStoreService } from "../service/ShapeRenderRecordStoreService";
 import { execute as shapeIsRenderCacheAliveService } from "../service/ShapeIsRenderCacheAliveService";
@@ -62,15 +70,49 @@ export const execute = (
 
     const graphics   = shape.graphics;
 
-    // 入力が前と同じで、描画キャッシュも残っていれば、覚えた描画データをそのまま写す
-    // If the inputs are unchanged and the render cache remains, copy the stored render record as is
+    // 前の回に画面の外だったものは、まだ外にいるかを位置だけで先に調べる。
+    // 描いているものに余分な手間をかけないよう、外だったものだけにする
+    // What was off-screen last time is first checked by position alone.
+    // Only those, so that drawn shapes pay nothing extra
+    if (shape.$offscreen) {
+        if (!shape.cacheAsBitmap && !shape.scale9Grid) {
+            const renderBounds = graphics.$hasStroke
+                ? shapeGetRenderBoundsService(shape, false)
+                : null;
+            if (displayObjectIsOutsideViewService(
+                renderBounds ? renderBounds[0] : graphics.xMin,
+                renderBounds ? renderBounds[1] : graphics.yMin,
+                renderBounds ? renderBounds[2] : graphics.xMax,
+                renderBounds ? renderBounds[3] : graphics.yMax,
+                matrix,
+                shape.$matrix
+                    ? shape.$matrix.rawData
+                    : shape.placeObject !== null || shape.placeId !== -1
+                        ? displayObjectGetRawMatrixUseCase(shape)
+                        : null,
+                renderer_width, renderer_height
+            )) {
+                renderQueue.push1(0);
+                return ;
+            }
+        }
+        shape.$offscreen = false;
+    }
+
+    // 入力が前と同じで、描画キャッシュも残っていれば、覚えた描画データをそのまま写す。
+    // 位置だけが違うときは、覚えた描画データの位置を書き換えてから写す
+    // If the inputs are unchanged and the render cache remains, copy the stored render record as is.
+    // If only the position differs, update it in the stored record before copying
     let inputChanged = false;
     if (shape.$renderRecordValid) {
-        if (!shapeRenderRecordIsSameInputService(
+        const compared = shapeRenderRecordCompareInputService(
             shape, graphics, matrix, color_transform, renderer_width, renderer_height
-        )) {
+        );
+        if (compared === $INPUT_DIFFERENT) {
             inputChanged = true;
-        } else if (shapeIsRenderCacheAliveService(shape)) {
+        } else if (shapeIsRenderCacheAliveService(shape) && (compared === $INPUT_SAME
+            || shapeRenderRecordMoveService(shape, graphics, matrix, renderer_width, renderer_height))
+        ) {
             const record = shape.$renderRecord as Float32Array;
             const offset = renderQueue.offset;
             if (renderQueue.buffer.length < offset + record.length) {
@@ -133,16 +175,50 @@ export const execute = (
         ? Matrix.multiply(matrix, rawMatrix)
         : matrix;
 
-    const bounds = displayObjectCalcBoundsMatrixService(
-        graphics.xMin, graphics.yMin,
-        graphics.xMax, graphics.yMax,
-        tMatrix, $shapeBounds
-    );
+    // cacheAsBitmap の倍率は表示の大きさにもかかる。画面の外かどうかも、かけた後の範囲で判定する
+    // The cacheAsBitmap scale also applies to the displayed size, so the off-screen check uses the scaled bounds
+    const cacheMatrix = shape.cacheAsBitmap;
+    let cacheScaleX = 1;
+    let cacheScaleY = 1;
+    let boundsMatrix = tMatrix;
+    if (cacheMatrix) {
+        const m = cacheMatrix.rawData;
+        cacheScaleX = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
+        cacheScaleY = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+        if (cacheScaleX !== 1 || cacheScaleY !== 1) {
+            boundsMatrix = $getFloat32Array6(
+                tMatrix[0] * cacheScaleX, tMatrix[1] * cacheScaleX,
+                tMatrix[2] * cacheScaleY, tMatrix[3] * cacheScaleY,
+                tMatrix[4], tMatrix[5]
+            );
+        }
+    }
 
-    let xMin = bounds[0];
-    let yMin = bounds[1];
-    let xMax = bounds[2];
-    let yMax = bounds[3];
+    const isGridEnabled = shapeIsGridEnabledService(shape, rawMatrix);
+
+    // 線が図形の範囲からはみ出すときは、広げた範囲で描く (width などの値は変えない)
+    // Use the expanded bounds when strokes extend outside the shape's own bounds (width and so on stay the same)
+    const renderBounds = graphics.$hasStroke
+        ? shapeGetRenderBoundsService(shape, isGridEnabled)
+        : null;
+    const graphicsXMin = renderBounds ? renderBounds[0] : graphics.xMin;
+    const graphicsYMin = renderBounds ? renderBounds[1] : graphics.yMin;
+    const graphicsXMax = renderBounds ? renderBounds[2] : graphics.xMax;
+    const graphicsYMax = renderBounds ? renderBounds[3] : graphics.yMax;
+
+    const bounds = displayObjectCalcBoundsMatrixService(
+        graphicsXMin, graphicsYMin,
+        graphicsXMax, graphicsYMax,
+        boundsMatrix, $shapeBounds
+    );
+    if (boundsMatrix !== tMatrix) {
+        $poolFloat32Array6(boundsMatrix);
+    }
+
+    const xMin = bounds[0];
+    const yMin = bounds[1];
+    const xMax = bounds[2];
+    const yMax = bounds[3];
 
     const width  = Math.ceil(Math.abs(xMax - xMin));
     const height = Math.ceil(Math.abs(yMax - yMin));
@@ -173,6 +249,7 @@ export const execute = (
         || xMin > renderer_width
         || yMin > renderer_height
     ) {
+        shape.$offscreen = true;
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
         }
@@ -182,10 +259,6 @@ export const execute = (
         renderQueue.push1(0);
         return;
     }
-
-    const isGridEnabled: boolean = rawMatrix && shape.scale9Grid
-        ? Math.abs(rawMatrix[1]) < 0.001 && Math.abs(rawMatrix[2]) < 0.0001
-        : false;
 
     // キャッシュの ID は表から受け取る。ハッシュをそのまま使うと、中身の違う画像や図形が
     // 同じ値になったときに、別のもののキャッシュで描かれてしまう
@@ -205,16 +278,9 @@ export const execute = (
 
     // cacheAsBitmap: 指定Matrix × 自身のスケール × stageのrendererScaleでキャッシュ品質を決定
     // 1.0基準: Matrix(1,0,0,1)はdisplayObjectの等倍スケールを意味する
-    const cacheMatrix = shape.cacheAsBitmap;
     let renderXScale: number;
     let renderYScale: number;
-    let cacheScaleX = 1;
-    let cacheScaleY = 1;
     if (cacheMatrix) {
-        const m = cacheMatrix.rawData;
-        cacheScaleX = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
-        cacheScaleY = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
-
         const ownScaleX = rawMatrix
             ? Math.sqrt(rawMatrix[0] * rawMatrix[0] + rawMatrix[1] * rawMatrix[1])
             : 1;
@@ -224,26 +290,6 @@ export const execute = (
 
         renderXScale = cacheScaleX * ownScaleX * stage.rendererScale;
         renderYScale = cacheScaleY * ownScaleY * stage.rendererScale;
-
-        // cacheMatrix倍率をスクリーン座標のboundsにも反映
-        if (cacheScaleX !== 1 || cacheScaleY !== 1) {
-            const modMatrix = $getFloat32Array6(
-                tMatrix[0] * cacheScaleX, tMatrix[1] * cacheScaleX,
-                tMatrix[2] * cacheScaleY, tMatrix[3] * cacheScaleY,
-                tMatrix[4], tMatrix[5]
-            );
-            const modBounds = displayObjectCalcBoundsMatrixService(
-                graphics.xMin, graphics.yMin,
-                graphics.xMax, graphics.yMax,
-                modMatrix
-            );
-            xMin = modBounds[0];
-            yMin = modBounds[1];
-            xMax = modBounds[2];
-            yMax = modBounds[3];
-            $poolBoundsArray(modBounds);
-            $poolFloat32Array6(modMatrix);
-        }
     } else {
         renderXScale = Math.sqrt(
             tMatrix[0] * tMatrix[0]
@@ -308,10 +354,6 @@ export const execute = (
     const greenOffset = tColorTransform[5];
     const blueOffset = tColorTransform[6];
     const alphaOffset = tColorTransform[7];
-    const graphicsXMin = graphics.xMin;
-    const graphicsYMin = graphics.yMin;
-    const graphicsXMax = graphics.xMax;
-    const graphicsYMax = graphics.yMax;
     const bitmapMode = shape.isBitmap ? 1 : cacheMatrix ? 2 : 0;
     const uniqueKey = +shape.uniqueKey;
     const instanceId = shape.instanceId;
@@ -501,7 +543,7 @@ export const execute = (
     if (filters) {
 
         const bounds = $getBoundsArray(0, 0, 0, 0);
-        const paramsLength = $prepareFilterBuffers(filters, bounds);
+        const paramsLength = $prepareFilterBuffers(filters, bounds, shape);
 
         if (paramsLength > 0) {
             renderQueue.push7(
@@ -509,7 +551,7 @@ export const execute = (
                 bounds[0], bounds[1], bounds[2], bounds[3],
                 paramsLength
             );
-            $pushFilterBuffers(filters);
+            $pushFilterBuffers(filters, shape);
         } else {
             renderQueue.push1(0);
         }
@@ -519,11 +561,11 @@ export const execute = (
         renderQueue.push1(0);
     }
 
-    // 描画データを覚える。入力が 2 回続けて同じだったときだけ覚え、変わったものはしばらく覚え直さない
-    // （動き続けるものに、覚える手間を毎回かけないため）
+    // 描画データを覚える。入力が 2 回続けて、位置のほかは同じだったときだけ覚え、変わったものはしばらく覚え直さない
+    // （回転や色が変わり続けるものに、覚える手間を毎回かけないため）
     // フィルター・9 分割・タイムライン配置・キャッシュを作り直したものは覚えず、親の入れ物にも覚えさせない
-    // Store the render record only when the inputs were the same twice in a row; after a change,
-    // wait a while before trying again so that moving shapes do not pay for it every time.
+    // Store the render record only when the inputs other than the position were the same twice in a row; after a change,
+    // wait a while before trying again so that shapes that keep changing do not pay for it every time.
     // Shapes with filters, scale9Grid, a timeline placement or a regenerated cache are not stored,
     // and neither are their parent containers.
     if (cacheHit && !filters && !isGridEnabled && !timelinePlaced) {
@@ -531,19 +573,24 @@ export const execute = (
         if (shape.$renderRecordSkip > 0) {
             shape.$renderRecordSkip--;
             shape.$renderRecordValid = false;
-        } else if (!inputChanged && shapeRenderRecordIsSameInputService(
-            shape, graphics, matrix, color_transform, renderer_width, renderer_height
-        )) {
-            shapeRenderRecordStoreService(shape, recordStart);
-            shape.$renderRecordValid = true;
         } else {
-            if (shape.$renderRecordInput) {
+            const compared = inputChanged
+                ? $INPUT_DIFFERENT
+                : shapeRenderRecordCompareInputService(
+                    shape, graphics, matrix, color_transform, renderer_width, renderer_height
+                );
+            if (compared === $INPUT_DIFFERENT && shape.$renderRecordInput) {
                 shape.$renderRecordSkip = $RENDER_RECORD_BACKOFF;
             }
-            shapeRenderRecordStoreInputService(
-                shape, graphics, matrix, color_transform, renderer_width, renderer_height
-            );
-            shape.$renderRecordValid = false;
+            if (compared !== $INPUT_SAME) {
+                shapeRenderRecordStoreInputService(
+                    shape, graphics, matrix, color_transform, renderer_width, renderer_height
+                );
+            }
+            shape.$renderRecordValid = compared !== $INPUT_DIFFERENT;
+            if (shape.$renderRecordValid) {
+                shapeRenderRecordStoreService(shape, recordStart);
+            }
         }
     } else {
         shape.$renderRecordValid = false;

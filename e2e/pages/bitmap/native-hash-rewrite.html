@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Native Hash Rewrite</title>
+    <script>
+        // ハッシュの計算を提供する実行環境 (JIT の無いホスト) と同じ条件にする。
+        // この環境では、大きな画像は一部の区間だけを調べて登録される
+        window.hashLengths = [];
+        window.__next2dShape = {
+            "hash": (buffer) => {
+                window.hashLengths.push(buffer.length);
+                const bits = new Uint32Array(buffer.buffer, buffer.byteOffset, buffer.length);
+                let hash = 1;
+                for (let idx = 0; idx < bits.length; ++idx) {
+                    hash = Math.imul(hash ^ bits[idx], 0x9E3779B1);
+                    hash ^= hash >>> 15;
+                }
+                return hash >>> 1;
+            }
+        };
+    </script>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(550, 300, 60, { "bgColor": "#ffffff" });
+        const { Shape } = next2d.display;
+        const size = 256;
+
+        const add = (buffer, x) => {
+            const shape = new Shape();
+            shape.setBitmapBuffer(size, size, buffer);
+            shape.x = x;
+            shape.y = 20;
+            root.addChild(shape);
+        };
+        const wait = async () => {
+            for (let idx = 0; idx < 10; ++idx) {
+                await new Promise((resolve) => { requestAnimationFrame(resolve) });
+            }
+        };
+
+        // 左: 青い画像を表示する
+        const first = new Uint8Array(size * size * 4);
+        for (let idx = 0; idx < first.length; idx += 4) {
+            first[idx + 2] = first[idx + 3] = 255;
+        }
+        add(first, 10);
+        await wait();
+
+        // 表示した後で、調べる区間 (先頭から末尾まで均等に 32 個、1 個 1024 バイト) の外だけを赤に書き換える
+        const hashed = new Uint8Array(first.length);
+        for (let idx = 0; idx < 32; ++idx) {
+            const start = Math.floor((first.length - 1024) * idx / 31);
+            hashed.fill(1, start, start + 1024);
+        }
+        for (let idx = 0; idx < first.length; idx += 4) {
+            if (!hashed[idx] && !hashed[idx + 3]) {
+                first[idx]     = 255;
+                first[idx + 2] = 0;
+            }
+        }
+
+        // 右: 書き換えた後と同じ中身の、別の画像を表示する
+        add(first.slice(), 280);
+        await wait();
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

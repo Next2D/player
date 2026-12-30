@@ -3,6 +3,7 @@ import type { ISprite } from "./interface/ISprite";
 import type { IDisplayObject } from "./interface/IDisplayObject";
 import type { IURLRequestHeader } from "./interface/IURLRequestHeader";
 import type { IFilterArray } from "./interface/IFilterArray";
+import type { DisplayObject } from "./DisplayObject";
 import type { LoaderInfo } from "./LoaderInfo";
 import type { Graphics } from "./Graphics";
 import type { MovieClip } from "./MovieClip";
@@ -38,27 +39,34 @@ export const $changeFrame: { "value": number } = { "value": 0 };
 
 /**
  * @description 描画データの使い回しの状態。
- *              block: 使い回せないもの（文字、動画、作り直した Shape、フィルターつきの入れ物など）を作るたびに増える。
+ *              block: 使い回せないもの（動画、作り直した Shape や文字、フィルターつきの入れ物など）を作るたびに増える。
  *                     入れ物は、自分の中を作るあいだにこれが増えなければ、中身ごと描画データを覚えてよい。
  *              reused: 直前に作った入れ物が、覚えた描画データを写したか。
- *              hitShapes: 作った描画データに含まれる、描画キャッシュを使う Shape の一覧。
+ *              hitShapes: 作った描画データに含まれる、描画キャッシュを使う Shape と文字の一覧。
  *                         入れ物が写すときに、キャッシュが残っているかを調べるために覚える。
+ *              assigned: Matrix か ColorTransform を外から渡されたものの一覧。写す前に値を比べるために覚える。
+ *              id: 最後に付けた番号。覚え直すたびに新しい番号にするので、番号が同じなら描画データも同じ。
  *
  *              The state of render record reuse.
- *              block: incremented whenever something that cannot be reused (text, video, a regenerated Shape,
+ *              block: incremented whenever something that cannot be reused (video, a regenerated Shape or text,
  *                     a container with filters and so on) is generated. A container may store the record of its
  *                     whole subtree only when this did not grow while its children were generated.
  *              reused: whether the container just generated copied its stored record.
- *              hitShapes: the Shapes using a render cache in the generated records, kept so that a container
+ *              hitShapes: the Shapes and texts using a render cache in the generated records, kept so that a container
  *                         can check their caches remain before copying.
+ *              assigned: the objects given a Matrix or ColorTransform from outside, whose values are compared
+ *                        before copying.
+ *              id: the last id given. A new one is given whenever a record is stored, so the same id means the same record.
  *
  * @type {object}
  * @private
  */
-export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": IRenderCacheHolder[] } = {
+export const $renderRecordState: { "block": number; "reused": boolean; "hitShapes": IRenderCacheHolder[]; "assigned": DisplayObject[]; "id": number } = {
     "block": 0,
     "reused": false,
-    "hitShapes": []
+    "hitShapes": [],
+    "assigned": [],
+    "id": 0
 };
 
 /**
@@ -88,6 +96,33 @@ export const $RENDERER_TEXT_TYPE: number = 0x02;
  * @const
  */
 export const $RENDERER_VIDEO_TYPE: number = 0x03;
+
+/**
+ * @description 中身が前と同じ入れ物。後ろに番号と長さ、入れ物の描画データが続く
+ *              A container with the same content as before, followed by its id, length and render record
+ *
+ * @type {number}
+ * @const
+ */
+export const $RENDERER_RECORD_TYPE: number = 0x04;
+
+/**
+ * @description この要素数より短い入れ物には番号を付けない (覚える手間のほうが大きいため)
+ *              Containers with shorter data get no id, as keeping them costs more than it saves
+ *
+ * @type {number}
+ * @const
+ */
+export const $RENDER_RECORD_ID_MIN_LENGTH: number = 256;
+
+/**
+ * @description 描画データに付ける番号の上限。Float32 で正確に表せる整数の範囲
+ *              Upper limit of the ids, within the integers a Float32 represents exactly
+ *
+ * @type {number}
+ * @const
+ */
+export const $RENDER_RECORD_ID_LIMIT: number = 0x1000000;
 
 /**
  * @typs {Float32Array}
@@ -392,20 +427,28 @@ export const $getFilterUpdated = (): boolean => $filterUpdated;
  *              適用可能なフィルターのバウンディングボックスと合計パラメータ数を算出。
  *              Refresh each filter's serialized $buffer (invalidated by $updated),
  *              collect bounds of applicable filters and return the total parameter count.
+ *              更新の有無は、その表示物が前回送った $buffer と比べて決める。フィルターは複数の表示物で
+ *              共有でき、$updated は最初に処理した表示物が下ろすので、それだけでは残りに伝わらない。
+ *              Whether anything changed is decided against the $buffers the display object sent last time.
+ *              A filter can be shared, and $updated is cleared by the first object that handles it.
  *
  * @param  {array} filters
  * @param  {Float32Array} bounds
+ * @param  {DisplayObject} owner
  * @return {number}
  * @method
  * @protected
  */
 export const $prepareFilterBuffers = (
     filters: IFilterArray,
-    bounds: Float32Array
+    bounds: Float32Array,
+    owner: DisplayObject
 ): number => {
 
-    $filterUpdated = false;
+    const sent = owner.$sentFilterBuffers;
+    $filterUpdated = !sent;
 
+    let count  = 0;
     let length = 0;
     for (let idx = 0; idx < filters.length; idx++) {
 
@@ -416,7 +459,6 @@ export const $prepareFilterBuffers = (
 
         // フィルターが更新されたかをチェック
         if (filter.$updated) {
-            $filterUpdated = true;
             filter.$buffer = null;
         }
         filter.$updated = false;
@@ -427,7 +469,16 @@ export const $prepareFilterBuffers = (
             filter.$buffer = filter.toNumberArray();
         }
 
+        if (sent && sent[count] !== filter.$buffer) {
+            $filterUpdated = true;
+        }
+        ++count;
+
         length += filter.$buffer.length;
+    }
+
+    if (sent && sent.length !== count) {
+        $filterUpdated = true;
     }
 
     return length;
@@ -438,12 +489,19 @@ export const $prepareFilterBuffers = (
  *              Write each filter's $buffer (refreshed by $prepareFilterBuffers) to the renderQueue.
  *
  * @param  {array} filters
+ * @param  {DisplayObject} [owner] 渡すと、送った内容を次回の更新の判定のために覚える
  * @return {void}
  * @method
  * @protected
  */
-export const $pushFilterBuffers = (filters: IFilterArray): void =>
+export const $pushFilterBuffers = (filters: IFilterArray, owner?: DisplayObject): void =>
 {
+    let sent: Float32Array[] | null = null;
+    if (owner) {
+        sent = owner.$sentFilterBuffers || (owner.$sentFilterBuffers = []);
+        sent.length = 0;
+    }
+
     for (let idx = 0; idx < filters.length; idx++) {
 
         const filter = filters[idx];
@@ -452,6 +510,9 @@ export const $pushFilterBuffers = (filters: IFilterArray): void =>
         }
 
         renderQueue.set(filter.$buffer);
+        if (sent) {
+            sent.push(filter.$buffer);
+        }
     }
 };
 

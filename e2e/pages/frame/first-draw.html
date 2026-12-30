@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - First Draw</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 背景の塗りつぶしは、フレームで最初に描くパスが引き受ける。最初に描くものが何であっても
+    // (何も描かなくても)、背景と、その上の絵が正しいこと。背景を隠す図形は置かない。
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#4080c0" });
+        const { Shape, Sprite } = next2d.display;
+        const scene = new URLSearchParams(location.search).get("scene");
+
+        const rect = (color, x, y, w, h) => {
+            const shape = new Shape();
+            shape.graphics.beginFill(color).drawRect(0, 0, w, h).endFill();
+            shape.x = x;
+            shape.y = y;
+            return shape;
+        };
+        const frames = async (count) => {
+            for (let i = 0; i < count; ++i) {
+                await new Promise((resolve) => requestAnimationFrame(resolve));
+            }
+        };
+        const masked = (x, mask) => {
+            const sprite = new Sprite();
+            sprite.addChild(rect(0xC83C28, x, 100, 100, 100));
+            sprite.mask = mask;
+            return sprite;
+        };
+
+        switch (scene) {
+
+            case "empty":
+                break;
+
+            case "removed": {
+                const shape = root.addChild(rect(0xC83C28, 100, 100, 100, 100));
+                await frames(10);
+                shape.remove();
+                break;
+            }
+
+            case "shape":
+                root.addChild(rect(0xC83C28, 100, 100, 100, 100));
+                break;
+
+            case "multiply": {
+                const shape = root.addChild(rect(0x808080, 100, 100, 100, 100));
+                shape.blendMode = "multiply";
+                break;
+            }
+
+            case "multiplyContainer": {
+                const sprite = root.addChild(new Sprite());
+                sprite.addChild(rect(0x808080, 100, 100, 100, 100));
+                sprite.blendMode = "multiply";
+                break;
+            }
+
+            case "filter": {
+                const shape = root.addChild(rect(0xC83C28, 100, 100, 100, 100));
+                shape.filters = [new next2d.filters.BlurFilter(4, 4)];
+                break;
+            }
+
+            // 前のマスクの形が、次のマスクやマスクの無い図形に残らないこと
+            case "mask":
+                root.addChild(masked(100, rect(0, 100, 100, 50, 100)));
+                break;
+
+            case "maskTwice":
+                root.addChild(masked(250, rect(0, 250, 100, 100, 100)));
+                root.addChild(masked(100, rect(0, 100, 100, 50, 100)));
+                root.addChild(rect(0x28A050, 250, 100, 100, 100));
+                break;
+
+            case "maskMoved": {
+                const sprite = root.addChild(masked(100, rect(0, 100, 100, 100, 100)));
+                await frames(10);
+                sprite.mask = rect(0, 100, 100, 50, 100);
+                break;
+            }
+
+            // 表示した後に同じ中間のテクスチャを読んでも、古い絵にならないこと
+            case "capture": {
+                root.addChild(rect(0xC83C28, 100, 100, 100, 100));
+                await frames(10);
+                const canvas = document.createElement("canvas");
+                await next2d.captureToCanvas(rect(0x28A050, 0, 0, 100, 100), { canvas });
+                const context = canvas.getContext("2d");
+                window.__CAPTURE__ = Array.from(context.getImageData(50, 50, 1, 1).data);
+                break;
+            }
+        }
+
+        await frames(10);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

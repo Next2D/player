@@ -275,9 +275,10 @@ export class PathCommand
      * @param {number} x
      * @param {number} y
      * @param {number} radius
+     * @param {number} [pixel_scale=0] 曲線の座標 1 単位が画面上で何ピクセルになるか (bezierCurveTo と同じ)
      * @return {void}
      */
-    arc(x: number, y: number, radius: number): void
+    arc(x: number, y: number, radius: number, pixel_scale: number = 0): void
     {
         const r = radius;
         const k = radius * 0.5522847498307936; // 円を三次ベジェで近似するための定数
@@ -290,28 +291,28 @@ export class PathCommand
         this.bezierCurveTo(
             x + r, y + k,
             x + k, y + r,
-            x, y + r
+            x, y + r, pixel_scale
         );
 
         // 第2象限: (x, y + r) -> (x - r, y)
         this.bezierCurveTo(
             x - k, y + r,
             x - r, y + k,
-            x - r, y
+            x - r, y, pixel_scale
         );
 
         // 第3象限: (x - r, y) -> (x, y - r)
         this.bezierCurveTo(
             x - r, y - k,
             x - k, y - r,
-            x, y - r
+            x, y - r, pixel_scale
         );
 
         // 第4象限: (x, y - r) -> (x + r, y) - 終点は始点と同じ
         this.bezierCurveTo(
             x + k, y - r,
             x + r, y - k,
-            x + r, y
+            x + r, y, pixel_scale
         );
 
         // 閉じた円の終点を始点座標で強制上書き（浮動小数点誤差を排除）
@@ -336,6 +337,10 @@ export class PathCommand
             // 始点に戻る直線
             if (this.$currentX !== this.$startX || this.$currentY !== this.$startY) {
                 this.$currentPath.push(this.$startX, this.$startY, false);
+
+                // 続きは始点から描く
+                this.$currentX = this.$startX;
+                this.$currentY = this.$startY;
             }
         }
     }
@@ -415,13 +420,18 @@ export class PathCommand
      * @param  {number} joints
      * @param  {number} caps
      * @param  {number} pixel_scale 座標 1 単位が画面上で何ピクセルになるか
+     * @param  {number} miter_limit とがった角を bevel に切り替える上限
+     * @param  {boolean} flat グラデーションや画像で描く線かどうか (曲線の所も直線の三角形で塗る)
      * @return {IPath[]}
      */
-    getStrokeSource(half_thickness: number, joints: number, caps: number, pixel_scale: number): IPath[]
-    {
-        if (this.$native && $nativeStroke) {
-            const size = ($nativeShape as { "strokeSize": (t: number, j: number, c: number, p: number) => number })
-                .strokeSize(half_thickness, joints, caps, pixel_scale);
+    getStrokeSource(
+        half_thickness: number, joints: number, caps: number, pixel_scale: number,
+        miter_limit: number, flat: boolean
+    ): IPath[] {
+        if (this.$native && $nativeStroke && $nativeShape && $nativeShape.strokeSize) {
+            const size = $nativeShape.strokeSize(
+                half_thickness, joints, caps, pixel_scale, miter_limit, flat
+            );
             if (!size) {
                 return $EMPTY_VERTICES;
             }

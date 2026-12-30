@@ -3,7 +3,7 @@ import type { IMessage } from "./interface/IMessage";
 import { CommandController } from "./CommandController";
 
 const mocks = vi.hoisted(() => ({
-    context: {} as { getRenderCompletion?: () => Promise<void> },
+    context: {} as { getRenderCompletion?: () => Promise<void>, recoverFrame?: (present: boolean) => void },
     render: vi.fn(), resize: vi.fn(), remove: vi.fn(), post: vi.fn(), capture: vi.fn(), clear: vi.fn()
 }));
 vi.mock("./RendererUtil", () => ({ $context: mocks.context }));
@@ -12,7 +12,7 @@ vi.mock("./Command/service/CommandResizeService", () => ({ execute: mocks.resize
 vi.mock("./Command/service/CommandRemoveCacheService", () => ({ execute: mocks.remove }));
 vi.mock("./Command/usecase/CommandRenderUseCase", () => ({ execute: mocks.render }));
 vi.mock("./Command/usecase/CommandCaptureUseCase", () => ({ execute: mocks.capture }));
-vi.mock("@next2d/cache", () => ({ $cacheStore: { reset: mocks.clear } }));
+vi.mock("./Command/service/CommandClearCacheService", () => ({ execute: mocks.clear }));
 
 const frame = (): IMessage => ({ command: "render", buffer: new Float32Array([1, 2, 3]), length: 2, bgColor: 0, bgAlpha: 0 });
 const deferred = () => {
@@ -117,5 +117,63 @@ describe("CommandController frame capacity", () => {
         controller.queue.push({ ...frame(), command: "initialize" });
         await controller.execute();
         expect(mocks.post).toHaveBeenCalledWith({ message: "renderFlowControl", enabled: true });
+    });
+
+    it("描画で例外が出ても、次の命令を受け付ける状態に戻る", async () => {
+        mocks.render.mockImplementationOnce(() => { throw new Error("render failed") });
+        const controller = new CommandController();
+        controller.queue.push(frame());
+        await controller.execute().catch(() => undefined);
+        expect(mocks.render).toHaveBeenCalledTimes(1);
+        expect(controller.state).toBe("deactivate");
+    });
+
+    it("描画と取り込みで例外が出ても、状態を戻し、バッファを返して、後ろの命令を続ける", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const recover = mocks.context.recoverFrame = vi.fn();
+        mocks.render.mockImplementationOnce(() => { throw new Error("render failed 2") });
+        mocks.capture.mockRejectedValueOnce(new Error("capture failed"));
+        const controller = new CommandController(), a = frame(), b = frame(), c = frame();
+        controller.queue.push(a, { ...b, command: "capture" }, c);
+        await controller.execute();
+
+        expect(recover.mock.calls).toEqual([[true], [false]]);
+        expect(mocks.post.mock.calls).toEqual([
+            [{ message: "rendererFailure", reason: "render" }],
+            [{ message: "render", buffer: a.buffer }, [a.buffer.buffer]],
+            [{ message: "capture", buffer: b.buffer, imageBitmap: null }, [b.buffer.buffer]],
+            [{ message: "render", buffer: c.buffer }, [c.buffer.buffer]]
+        ]);
+        expect(controller.state).toBe("deactivate");
+        delete mocks.context.recoverFrame;
+        error.mockRestore();
+    });
+    it("状態を戻す処理が失敗しても、命令を受け付け続ける", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        mocks.context.recoverFrame = () => { throw new Error("recover failed") };
+        mocks.render.mockImplementationOnce(() => { throw new Error("render failed 3") });
+        const controller = new CommandController();
+        controller.queue.push(frame(), frame());
+        await controller.execute();
+        expect(mocks.post.mock.calls.filter(([m]) => m.message === "render")).toHaveLength(2);
+        expect(controller.state).toBe("deactivate");
+        delete mocks.context.recoverFrame;
+        error.mockRestore();
+    });
+
+    it("失敗が続く間は送り直しを 1 回だけ頼み、成功したあとの失敗でまた頼む", async () => {
+        const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+        mocks.context.recoverFrame = vi.fn();
+        const fail = () => { throw new Error("render failed 4") };
+        mocks.render.mockImplementationOnce(fail).mockImplementationOnce(fail)
+            .mockImplementationOnce(() => undefined).mockImplementationOnce(fail);
+        const controller = new CommandController();
+        controller.queue.push(frame(), frame(), frame(), frame());
+        await controller.execute();
+        expect(mocks.post.mock.calls.map(([m]) => m.message)).toEqual([
+            "rendererFailure", "render", "render", "render", "rendererFailure", "render"
+        ]);
+        delete mocks.context.recoverFrame;
+        error.mockRestore();
     });
 });

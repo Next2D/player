@@ -1,4 +1,5 @@
 import type { IAttachmentObject } from "../../interface/IAttachmentObject";
+import { $pushMaskState } from "../../Mask";
 import { execute as frameBufferManagerGetAttachmentObjectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetAttachmentObjectUseCase";
 import { $context } from "../../WebGLUtil";
 
@@ -28,9 +29,10 @@ export const execute = (width: number, height: number): void => {
 
     // 現在のmainAttachmentObjectをスタックに保存
     $containerLayerStack.push(mainAttachment);
+    $pushMaskState();
 
     // メインと同じサイズの一時アタッチメントを作成
-    const layerAttachment = frameBufferManagerGetAttachmentObjectUseCase(width, height, false);
+    const layerAttachment = frameBufferManagerGetAttachmentObjectUseCase(width, height, false, true);
 
     // 一時アタッチメントをmainに設定
     $context.$mainAttachmentObject = layerAttachment;

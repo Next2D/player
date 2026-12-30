@@ -1,3 +1,16 @@
+import type { IInstanceRecord } from "@next2d/render-queue";
+import {
+    $beginInstanceRecording,
+    $breakInstanceRecording,
+    $endInstanceRecording,
+    $appendInstances
+} from "@next2d/render-queue";
+import { $currentBlendMode } from "./Blend";
+import { execute as blendFlushBatchService } from "./Blend/service/BlendFlushBatchService";
+import { execute as blendDrawComplexQueueUseCase } from "./Blend/usecase/BlendDrawComplexQueueUseCase";
+import { $complexBlendQueue } from "./Blend/ComplexBlendQueue";
+import { execute as blendSwitchInstanceBatchService } from "./Blend/service/BlendSwitchInstanceBatchService";
+import { execute as variantsBlendInstanceShaderService } from "./Shader/Variants/Blend/service/VariantsBlendInstanceShaderService";
 import {
     $nativeShape,
     $nativePathActive,
@@ -53,6 +66,7 @@ import { execute as blendBootUseCase } from "./Blend/usecase/BlendBootUseCase";
 import { execute as maskBeginMaskService } from "./Mask/service/MaskBeginMaskService";
 import { execute as maskSetMaskBoundsService } from "./Mask/service/MaskSetMaskBoundsService";
 import { execute as maskEndMaskService } from "./Mask/service/MaskEndMaskService";
+import { execute as maskMergeShapesUseCase } from "./Mask/usecase/MaskMergeShapesUseCase";
 import { execute as maskLeaveMaskUseCase } from "./Mask/usecase/MaskLeaveMaskUseCase";
 import { execute as contextDrawPixelsUseCase } from "./Context/usecase/ContextDrawPixelsUseCase";
 import { execute as contextDrawElementUseCase } from "./Context/usecase/ContextDrawElementUseCase";
@@ -63,6 +77,7 @@ import { execute as contextApplyFilterUseCase } from "./Context/usecase/ContextA
 import { execute as contextContainerBeginLayerUseCase } from "./Context/usecase/ContextContainerBeginLayerUseCase";
 import { execute as contextContainerEndLayerUseCase } from "./Context/usecase/ContextContainerEndLayerUseCase";
 import { execute as contextContainerEndAtlasNodeUseCase } from "./Context/usecase/ContextContainerEndAtlasNodeUseCase";
+import { execute as contextRecoverFrameUseCase } from "./Context/usecase/ContextRecoverFrameUseCase";
 import { execute as contextContainerDrawCachedFilterUseCase } from "./Context/usecase/ContextContainerDrawCachedFilterUseCase";
 import { execute as contextUpdateTransferBoundsService } from "./Context/service/ContextUpdateTransferBoundsService";
 import { execute as contextDrawFillUseCase } from "./Context/usecase/ContextDrawFillUseCase";
@@ -76,7 +91,8 @@ import {
     $setAtlasPageDirty,
     $rootNodes,
     $setActiveAtlasIndex,
-    $setAtlasOwnerChangeHandler
+    $setAtlasOwnerChangeHandler,
+    $currentAtlasIndex
 } from "./AtlasManager";
 import { execute as frameBufferManagerTransferAtlasTextureService } from "./FrameBufferManager/service/FrameBufferManagerTransferAtlasTextureService";
 import {
@@ -90,17 +106,24 @@ import {
 import {
     $RENDER_MAX_SIZE,
     $setRenderMaxSize,
+    $setMaxTextureSize,
+    $maxTextureSize,
     $setWebGL2RenderingContext,
     $setSamples,
     $getFloat32Array9,
     $getArray,
     $setContext,
-    $setDevicePixelRatio
+    $setDevicePixelRatio,
+    $viewportWidth,
+    $viewportHeight
 } from "./WebGLUtil";
 
 export class Context
 {
     private readonly _nodeRoots = new WeakMap<Node, TexturePacker>();
+
+    /** Serial number given to a node every time it is drawn into. */
+    private _drawId: number = 0;
 
     public readonly $stack: Float32Array[];
     public readonly $matrix: Float32Array;
@@ -139,7 +162,11 @@ export class Context
             flushTextUploads();
             frameBufferManagerTransferAtlasTextureService();
         });
-        $setRenderMaxSize(gl.getParameter(gl.MAX_TEXTURE_SIZE));
+        const maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
+        $setRenderMaxSize(maxTextureSize);
+        // レイヤーはステンシルやマルチサンプルのレンダーバッファも同じ大きさで持つ
+        // A layer also holds stencil and multisample renderbuffers of the same size
+        $setMaxTextureSize(Math.min(maxTextureSize, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) || maxTextureSize));
         $setSamples(samples);
         $setDevicePixelRatio(device_pixel_ratio);
 
@@ -280,7 +307,13 @@ export class Context
 
     queueTextElement (node: Node, canvas: OffscreenCanvas): boolean
     {
-        return queueTextUpload(node, canvas);
+        if (!queueTextUpload(node, canvas)) {
+            return false;
+        }
+        // beginNodeRendering() を通らないので、描き直したことをここで番号に残す
+        // This skips beginNodeRendering(), so mark the node as redrawn here
+        node.drawId = ++this._drawId;
+        return true;
     }
 
     save (): void
@@ -508,6 +541,19 @@ export class Context
     }
 
     /**
+     * @description 描画先にできるテクスチャの一辺の上限 (px)
+     *              Maximum side length (px) of a texture that can be rendered to
+     *
+     * @return {number}
+     * @readonly
+     * @public
+     */
+    get maxTextureSize (): number
+    {
+        return $maxTextureSize;
+    }
+
+    /**
      * @description アトラスに確保できるノードの一辺の上限 (px)
      *              Maximum side length (px) of a node allocated in the atlas
      *
@@ -531,7 +577,7 @@ export class Context
     reuseNode (node: Node): boolean
     {
         const root = this._nodeRoots.get(node);
-        if (!root || root !== $rootNodes[node.index] || !node.used) {
+        if (!root || root !== $rootNodes[node.index] || !node.used || node.pending) {
             return false;
         }
         flushTextUploadsForNode(node);
@@ -579,6 +625,7 @@ export class Context
         }
         flushTextUploads();
         this.newDrawState = true;
+        node.drawId = ++this._drawId;
 
         // このページには未解決の描き込みがある(次回の解決対象)
         $setAtlasPageDirty(node.index);
@@ -623,11 +670,74 @@ export class Context
 
     drawArraysInstanced (): void
     {
+        $breakInstanceRecording();
+
         if ($attachmentDeferred) {
             contextSyncAttachmentUseCase(this);
         }
         flushTextUploads();
         blnedDrawArraysInstancedUseCase();
+        blendDrawComplexQueueUseCase();
+    }
+
+    /**
+     * @description これから追加するインスタンスを、使い回すために写し取り始める
+     *              Starts recording the instances added from now on, to reuse them
+     *
+     * @return {void}
+     */
+    beginInstanceRecord (): void
+    {
+        // 前にためたブレンドと重なって途中で描き出すと、写し取れなくなるので、先に済ませる
+        // Drawing queued blends in the middle would spoil the recording, so finish them first
+        if ($complexBlendQueue.length) {
+            blendFlushBatchService();
+        }
+        $beginInstanceRecording();
+    }
+
+    /**
+     * @description 写し取りを終える。インスタンスだけでは同じ絵にならないときは null を返す
+     *              Ends recording. Returns null when the instances alone do not give the same result
+     *
+     * @return {IInstanceRecord | null}
+     */
+    endInstanceRecord (): IInstanceRecord | null
+    {
+        const data = $endInstanceRecording();
+        return data ? {
+            data,
+            "count": data.length / 22,
+            "blendMode": $currentBlendMode,
+            "atlasIndex": $currentAtlasIndex,
+            "viewportWidth": $viewportWidth,
+            "viewportHeight": $viewportHeight
+        } : null;
+    }
+
+    /**
+     * @description 写し取ったインスタンスを追加する。描画先の大きさが違うときは追加せずに false を返す
+     *              Appends the recorded instances. Returns false without appending when the target size differs
+     *
+     * @param  {IInstanceRecord} record
+     * @return {boolean}
+     */
+    drawInstanceRecord (record: IInstanceRecord): boolean
+    {
+        if (record.viewportWidth !== $viewportWidth || record.viewportHeight !== $viewportHeight) {
+            return false;
+        }
+        if (record.count) {
+            // 写したデータの位置は調べないので、たまっているブレンドを先に描いて順番を守る
+            // The recorded positions are not checked, so draw queued blends first to keep the order
+            if ($complexBlendQueue.length) {
+                blendFlushBatchService();
+            }
+            blendSwitchInstanceBatchService(record.blendMode as IBlendMode, record.atlasIndex);
+            $appendInstances(record.data);
+            variantsBlendInstanceShaderService().count += record.count;
+        }
+        return true;
     }
 
     clearArraysInstanced (): void
@@ -642,6 +752,11 @@ export class Context
         }
         flushTextUploads();
         frameBufferManagerTransferMainCanvasService();
+
+        // このフレームで返された領域を木へ戻す
+        for (let idx = 0; idx < $rootNodes.length; ++idx) {
+            $rootNodes[idx]?.flush();
+        }
     }
 
     drawPixels (node: Node, pixels: Uint8Array): void
@@ -690,6 +805,7 @@ export class Context
             contextSyncAttachmentUseCase(this);
         }
         flushTextUploads();
+        maskMergeShapesUseCase();
         maskEndMaskService();
     }
 
@@ -710,19 +826,20 @@ export class Context
         updated: boolean,
         width: number,
         height: number,
-        is_bitmap: boolean,
+        is_scaled: boolean,
         matrix: Float32Array,
         color_transform: Float32Array,
         blend_mode: IBlendMode,
         bounds: Float32Array,
-        params: Float32Array
+        params: Float32Array,
+        scale: number = 1
     ): void {
         this.drawArraysInstanced();
         contextApplyFilterUseCase(
             node, unique_key, updated,
-            width, height, is_bitmap,
+            width, height, is_scaled,
             matrix, color_transform, blend_mode,
-            bounds, params
+            bounds, params, scale
         );
     }
 
@@ -741,8 +858,7 @@ export class Context
         filter_params: Float32Array | null,
         unique_key: string,
         filter_key: string,
-        layer_scale_x: number = 1,
-        layer_scale_y: number = 1
+        scale: number = 1
     ): void {
         if ($attachmentDeferred) {
             contextSyncAttachmentUseCase(this);
@@ -752,7 +868,7 @@ export class Context
             blend_mode, matrix, color_transform,
             use_filter, filter_bounds, filter_params,
             unique_key, filter_key,
-            layer_scale_x, layer_scale_y
+            scale
         );
     }
 
@@ -786,7 +902,8 @@ export class Context
         color_transform: Float32Array,
         filter_bounds: Float32Array,
         unique_key: string,
-        filter_key: string
+        filter_key: string,
+        scale: number = 1
     ): void {
         if ($attachmentDeferred) {
             contextSyncAttachmentUseCase(this);
@@ -794,8 +911,31 @@ export class Context
 
         contextContainerDrawCachedFilterUseCase(
             blend_mode, matrix, color_transform,
-            filter_bounds, unique_key, filter_key
+            filter_bounds, unique_key, filter_key, scale
         );
+    }
+
+    /**
+     * @description 描画の途中で例外が出たあと、次のフレームを正しく描けるように状態を戻す
+     *              Puts the state back after an error in the middle of drawing, so that the next frame draws correctly
+     *
+     * @param  {boolean} present 途中まで描いた画面を出すか / whether to show what was drawn so far
+     * @return {void}
+     * @method
+     * @public
+     */
+    recoverFrame (present: boolean): void
+    {
+        // 確保したまま使われなかったノードを返す
+        while (this._pendingAtlasNodes.length) {
+            this.removeNode(this._pendingAtlasNodes.pop() as Node);
+        }
+
+        contextRecoverFrameUseCase(this);
+
+        if (present) {
+            this.transferMainCanvas();
+        }
     }
 
     async createImageBitmap (width: number, height: number): Promise<ImageBitmap>

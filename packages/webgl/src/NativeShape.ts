@@ -26,7 +26,10 @@ export interface INativeShape {
     // いまの経路を「線の外周をなぞる経路」に置き換え、それを塗りのメッシュにしたときの要素数を返す
     // (0 なら描く線が無い)。続けて fill を呼ぶと線のメッシュが得られる。thickness は太さの半分。
     // この関数を持たない実行環境もある (その場合、線は JavaScript で処理する)
-    strokeSize? (thickness: number, joints: number, caps: number, pixel_scale: number): number;
+    // miter_limit を超えてとがる角は bevel になる (古い実行環境は、この引数を使わない)
+    strokeSize? (
+        thickness: number, joints: number, caps: number, pixel_scale: number, miter_limit: number
+    ): number;
 }
 
 /**

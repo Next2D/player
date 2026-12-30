@@ -1,6 +1,7 @@
 
 import type { IRenderMessage } from "../../interface/IRenderMessage";
 import { $rendererWorker } from "../../RendererWorker";
+import { $cacheStore } from "@next2d/cache";
 import { stage } from "@next2d/display";
 import { renderQueue } from "@next2d/render-queue";
 import { $renderMatrix } from "../../CoreUtil";
@@ -106,6 +107,9 @@ $rendererWorker.addEventListener("message", (event: MessageEvent): void =>
 {
     if (event.data.message === "renderFlowControl") {
         $limitRenderQueue = Boolean(event.data.enabled);
+        if (event.data.maxTextureSize > 0) {
+            stage.$maxTextureSize = event.data.maxTextureSize;
+        }
         if ($resolveRendererReady) {
             $resolveRendererReady();
         }
@@ -120,6 +124,13 @@ $rendererWorker.addEventListener("message", (event: MessageEvent): void =>
         }
         $resolveRendererReady = null;
         $rejectRendererReady  = null;
+        return;
+    }
+    // 描画に失敗し、送った画像などが Worker に残っていない。送信済みの記録を消して、送り直す
+    // Rendering failed and what was sent is not kept in the worker. Forget what was sent and send it again
+    if (event.data.message === "rendererFailure" && event.data.reason === "render") {
+        $cacheStore.reset();
+        stage.changed = true;
         return;
     }
     if (event.data.message !== "render") {

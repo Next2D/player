@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Filtered Container Position</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // フィルター付きの入れ物を、端数の位置に置く。
+    // &redraw を付けると毎フレーム描き直し、付けなければ 1 度作った結果を使い回す。どちらも同じ絵になること
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const scene  = params.get("scene");
+        const redraw = params.has("redraw");
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#e8d8c0" });
+        const { Shape, Sprite } = next2d.display;
+        const { ColorMatrixFilter, BlurFilter } = next2d.filters;
+        const { ColorTransform } = next2d.geom;
+
+        // 上の図形に隠れて見えない、動く図形。入れ物の中に置くと、その入れ物は毎フレーム描き直される
+        const createMover = () => {
+            const mover = new Shape();
+            mover.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
+            mover.x = mover.y = 10;
+            return mover;
+        };
+        const cover = new Shape();
+        cover.graphics.beginFill(0xe8d8c0).drawRect(0, 0, 40, 40).endFill();
+        const corner = root.addChild(new Sprite());
+        corner.x = 440;
+        corner.y = 280;
+        const movers = [corner.addChild(createMover())];
+        corner.addChild(cover);
+
+        for (let idx = 0; idx < 6; ++idx) {
+            const box = root.addChild(new Sprite());
+            if (redraw) {
+                movers.push(box.addChild(createMover()));
+            }
+            const shape = box.addChild(new Shape());
+            shape.graphics.beginFill(0x3060a0 + idx * 0x201000).drawRect(0, 0, 70, 50).endFill();
+            shape.graphics.beginFill(0xffe040).drawCircle(35, 25, 15).endFill();
+            box.x = (scene === "edge" ? -20 : 20) + idx % 3 * 220 + idx * 0.15 + 0.3;
+            box.y = (scene === "edge" ? -20 : 40) + (idx / 3 | 0) * (scene === "edge" ? 300 : 140) + idx * 0.17 + 0.1;
+            if (scene !== "edge") {
+                box.x -= idx % 3 * 80;
+            }
+            box.filters = [idx % 2 ? new BlurFilter(4, 4) : new ColorMatrixFilter()];
+            if (scene === "alpha") {
+                box.alpha = 0.6;
+            }
+            if (scene === "color") {
+                box.colorTransform = new ColorTransform(0.9, 0.5, 1.5, 0.8, 30, -20, 10, 0);
+            }
+            if (scene === "add" || scene === "multiply") {
+                box.blendMode = scene;
+            }
+        }
+        if (scene === "mask") {
+            const mask = new Shape();
+            mask.graphics.beginFill(0).drawCircle(240, 160, 130).endFill();
+            root.mask = mask;
+        }
+
+        // 変化が無いとフレームは描かれないので、見えない所で毎フレーム動かす
+        root.addEventListener("enterFrame", () => {
+            for (const mover of movers) {
+                mover.x = 10 + (mover.x + 1) % 5;
+            }
+        });
+        for (let idx = 0; idx < 30; ++idx) {
+            await new Promise((resolve) => { requestAnimationFrame(resolve) });
+        }
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

@@ -212,7 +212,7 @@ export const execute = (
     if (video.filters?.length) {
 
         const bounds = $getBoundsArray(0, 0, 0, 0);
-        const paramsLength = $prepareFilterBuffers(video.filters, bounds);
+        const paramsLength = $prepareFilterBuffers(video.filters, bounds, video);
 
         if (paramsLength > 0) {
             renderQueue.push7(
@@ -220,7 +220,7 @@ export const execute = (
                 bounds[0], bounds[1], bounds[2], bounds[3],
                 paramsLength
             );
-            $pushFilterBuffers(video.filters);
+            $pushFilterBuffers(video.filters, video);
         } else {
             renderQueue.push1(0);
         }

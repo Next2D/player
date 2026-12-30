@@ -91,6 +91,16 @@ export class Stage extends DisplayObjectContainer
     public rendererHeight: number;
 
     /**
+     * @description 描画側で作れるテクスチャの一辺の上限 (px)。描画側の準備が終わったときに届く
+     *              Maximum side length (px) of a texture in the renderer, received when the renderer is ready
+     *
+     * @member {number}
+     * @default Infinity
+     * @protected
+     */
+    public $maxTextureSize: number;
+
+    /**
      * @description 背景色
      *              Background color
      *
@@ -124,6 +134,7 @@ export class Stage extends DisplayObjectContainer
         this.rendererScale  = 1;
         this.rendererWidth  = 0;
         this.rendererHeight = 0;
+        this.$maxTextureSize = Infinity;
 
         // private
         this._$ready           = false;

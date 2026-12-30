@@ -8,6 +8,7 @@ import { Matrix } from "@next2d/geom";
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as shapeCalcBoundsMatrixUseCase } from "../../Shape/usecase/ShapeCalcBoundsMatrixUseCase";
 import { execute as shapeBatchCalcBoundsMatrixUseCase } from "../../ShapeBatch/usecase/ShapeBatchCalcBoundsMatrixUseCase";
+import { execute as shapeBatchHasBoundsService } from "../../ShapeBatch/service/ShapeBatchHasBoundsService";
 import { execute as videoCalcBoundsMatrixUseCase } from "../../Video/usecase/VideoCalcBoundsMatrixUseCase";
 import { execute as textFieldCalcBoundsMatrixUseCase } from "../../TextField/usecase/TextFieldCalcBoundsMatrixUseCase";
 import {
@@ -18,17 +19,30 @@ import {
 } from "../../DisplayObjectUtil";
 
 /**
+ * @description Shape の範囲の受け取り先。受け取った直後に 4 値を読むので、入れ子で呼ばれても混ざらない
+ *              Receives the bounds of a Shape. All four values are read right away, so nested calls never mix them
+ *
+ * @type {Float32Array}
+ * @private
+ */
+const $shapeBounds: Float32Array = new Float32Array(4);
+
+/**
  * @description DisplayObjectContainerのバウンディングボックスを計算
  *              Calculate the bounding box of the DisplayObjectContainer
  *
  * @param  {DisplayObjectContainer} display_object_container
+ * @param  {Float32Array | null} [matrix=null]
+ * @param  {boolean} [is_render=false] true なら、線のはみ出しを含む描画用の範囲を使う
+ *                                     / true uses the render bounds, including what strokes add outside
  * @return {Float32Array}
  * @method
  * @protected
  */
 export const execute = <C extends DisplayObjectContainer>(
     display_object_container: C,
-    matrix: Float32Array | null = null
+    matrix: Float32Array | null = null,
+    is_render: boolean = false
 ): Float32Array => {
 
     const children = display_object_container.children;
@@ -76,17 +90,27 @@ export const execute = <C extends DisplayObjectContainer>(
             continue;
         }
 
-        let bounds: Float32Array;
         if (child.isShape) {
-            bounds = shapeCalcBoundsMatrixUseCase(child as Shape, tMatrix);
-        } else if (child.isContainerEnabled) {
-            bounds = execute(child as DisplayObjectContainer, tMatrix);
+            shapeCalcBoundsMatrixUseCase(child as Shape, tMatrix, is_render, $shapeBounds);
+            xMin = Math.min(xMin, $shapeBounds[0]);
+            yMin = Math.min(yMin, $shapeBounds[1]);
+            xMax = Math.max(xMax, $shapeBounds[2]);
+            yMax = Math.max(yMax, $shapeBounds[3]);
+            continue;
+        }
+
+        let bounds: Float32Array;
+        if (child.isContainerEnabled) {
+            bounds = execute(child as DisplayObjectContainer, tMatrix, is_render);
         } else if (child.isText) {
             bounds = textFieldCalcBoundsMatrixUseCase(child as TextField, tMatrix);
         } else if (child.isVideo) {
             bounds = videoCalcBoundsMatrixUseCase(child as Video, tMatrix);
         } else if (child.isShapeBatch) {
-            bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
+            if (!shapeBatchHasBoundsService(child as ShapeBatch)) {
+                continue;
+            }
+            bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix, true, is_render);
         } else {
             continue;
         }

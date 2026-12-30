@@ -6,14 +6,25 @@ import type { DisplayObject } from "../../DisplayObject";
 import type { DisplayObjectContainer } from "../../DisplayObjectContainer";
 import { Matrix } from "@next2d/geom";
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
+import { execute as shapeCalcBoundsMatrixUseCase } from "../../Shape/usecase/ShapeCalcBoundsMatrixUseCase";
 import { execute as shapeCalcLayerBoundsUseCase } from "../../Shape/usecase/ShapeCalcLayerBoundsUseCase";
 import { execute as shapeBatchCalcBoundsMatrixUseCase } from "../../ShapeBatch/usecase/ShapeBatchCalcBoundsMatrixUseCase";
+import { execute as shapeBatchHasBoundsService } from "../../ShapeBatch/service/ShapeBatchHasBoundsService";
 import { execute as videoCalcLayerBoundsUseCase } from "../../Video/usecase/VideoCalcLayerBoundsUseCase";
 import { execute as textFieldCalcLayerBoundsUseCase } from "../../TextField/usecase/TextFieldCalcLayerBoundsUseCase";
 import {
     $getBoundsArray,
     $poolBoundsArray
 } from "../../DisplayObjectUtil";
+
+/**
+ * @description フィルターの無い Shape の範囲の受け取り先。受け取った直後に 4 値を読む
+ *              Receives the bounds of a Shape without filters. All four values are read right away
+ *
+ * @type {Float32Array}
+ * @private
+ */
+const $shapeBounds: Float32Array = new Float32Array(4);
 
 /**
  * @description DisplayObjectContainerのレイヤー境界を取得します。
@@ -23,13 +34,15 @@ import {
  *
  * @param  {DisplayObjectContainer} display_object_container
  * @param  {Float32Array | null} matrix
+ * @param  {boolean} [use_own_matrix=true] false なら、自身の変換を含めない / false leaves out its own transform
  * @return {Float32Array}
  * @method
  * @public
  */
 export const execute = <P extends DisplayObjectContainer> (
     display_object_container: P,
-    matrix: Float32Array | null = null
+    matrix: Float32Array | null = null,
+    use_own_matrix: boolean = true
 ): Float32Array => {
 
     const children = display_object_container.children;
@@ -37,7 +50,9 @@ export const execute = <P extends DisplayObjectContainer> (
         return $getBoundsArray(0, 0, 0, 0);
     }
 
-    const rawMatrix = displayObjectGetRawMatrixUseCase(display_object_container);
+    const rawMatrix = use_own_matrix
+        ? displayObjectGetRawMatrixUseCase(display_object_container)
+        : null;
     const tMatrix = rawMatrix
         ? matrix
             ? Matrix.multiply(matrix, rawMatrix)
@@ -54,6 +69,17 @@ export const execute = <P extends DisplayObjectContainer> (
 
         const child = children[idx] as DisplayObject;
         if (!child || !child.visible) {
+            continue;
+        }
+
+        // フィルターが無ければ、広がる分が無いので描画用の範囲と同じ
+        // Without filters nothing is added, so this equals the render bounds
+        if (child.isShape && !child.filters) {
+            shapeCalcBoundsMatrixUseCase(child as Shape, tMatrix, true, $shapeBounds);
+            xMin = Math.min(xMin, $shapeBounds[0]);
+            yMin = Math.min(yMin, $shapeBounds[1]);
+            xMax = Math.max(xMax, $shapeBounds[2]);
+            yMax = Math.max(yMax, $shapeBounds[3]);
             continue;
         }
 
@@ -77,7 +103,9 @@ export const execute = <P extends DisplayObjectContainer> (
                 break;
 
             case child.isShapeBatch:
-                bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix);
+                if (shapeBatchHasBoundsService(child as ShapeBatch)) {
+                    bounds = shapeBatchCalcBoundsMatrixUseCase(child as ShapeBatch, tMatrix, true, true);
+                }
                 break;
 
         }

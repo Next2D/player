@@ -189,4 +189,24 @@ describe("ShapeCommandService.js test", () => {
 
         expect($context.beginPath).not.toHaveBeenCalled();
     });
+
+    // 線の命令の後に、塗りの四角 (moveTo, lineTo, fill) が続くマスク
+    const NEXT = [9, 0, 10, 20, 2, 30, 40, 7];
+    it.each([
+        ["グラデーションの線 (色 2 つ)", [11, 4, 1, 2, 3, 0, 2, ...Array(10).fill(7), 1, 0, 0, 1, 0, 0, 2, 1, 0]],
+        ["グラデーションの線 (色 8 つ)", [11, 4, 1, 2, 3, 0, 8, ...Array(40).fill(7), 1, 0, 0, 1, 0, 0, 2, 1, 0]],
+        ["画像の線", [14, 4, 1, 2, 3, 1, 1, 4, 7, 7, 7, 7, 1, 0, 0, 1, 0, 0, 1, 0]]
+    ])("マスクでは、%sを読み飛ばし、形にも含めない", async (_name, line) =>
+    {
+        const { $context } = await import("../../RendererUtil");
+        vi.mocked($context.fill).mockClear();
+        vi.mocked($context.moveTo).mockClear();
+        vi.mocked($context.lineTo).mockClear();
+
+        execute(new Float32Array([...line, ...NEXT]), true);
+
+        expect(vi.mocked($context.moveTo).mock.calls).toEqual([[10, 20]]);
+        expect(vi.mocked($context.lineTo).mock.calls).toEqual([[30, 40]]);
+        expect($context.fill).toHaveBeenCalledTimes(1);
+    });
 });

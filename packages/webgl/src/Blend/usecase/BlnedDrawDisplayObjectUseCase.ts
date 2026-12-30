@@ -1,35 +1,23 @@
 import type { Node } from "@next2d/texture-packer";
-import type { ITextureObject } from "../../interface/ITextureObject";
 import { execute as variantsBlendInstanceShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendInstanceShaderService";
-import { execute as variantsBlendDrawShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendDrawShaderService";
-import { $getFloat32Array6, $RENDER_MAX_SIZE } from "../../WebGLUtil";
-import { $setActiveAtlasIndex } from "../../AtlasManager";
-import { execute as frameBufferManagerGetTextureFromNodeUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromNodeUseCase";
-import { execute as textureManagerReleaseTextureObjectUseCase } from "../../TextureManager/usecase/TextureManagerReleaseTextureObjectUseCase";
-import { execute as textureManagerBind0UseCase } from "../../TextureManager/usecase/TextureManagerBind0UseCase";
-import { execute as textureManagerBind01UseCase } from "../../TextureManager/usecase/TextureManagerBind01UseCase";
-import { execute as frameBufferManagerGetTextureFromBoundsUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetTextureFromBoundsUseCase";
-import { execute as frameBufferManagerReleaseAttachmentObjectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerReleaseAttachmentObjectUseCase";
-import { execute as frameBufferManagerGetAttachmentObjectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerGetAttachmentObjectUseCase";
-import { execute as shaderManagerDrawTextureUseCase } from "../../Shader/ShaderManager/usecase/ShaderManagerDrawTextureUseCase";
-import { execute as frameBufferManagerTransferTextureFromRectUseCase } from "../../FrameBufferManager/usecase/FrameBufferManagerTransferTextureFromRectUseCase";
-import { execute as shaderManagerSetBlendWithColorTransformUniformService } from "../../Shader/ShaderManager/service/ShaderManagerSetBlendWithColorTransformUniformService";
-import { execute as variantsBlendMatrixTextureShaderService } from "../../Shader/Variants/Blend/service/VariantsBlendMatrixTextureShaderService";
-import { execute as shaderManagerSetMatrixTextureUniformService } from "../../Shader/ShaderManager/service/ShaderManagerSetMatrixTextureUniformService";
+import { execute as blendSwitchInstanceBatchService } from "../service/BlendSwitchInstanceBatchService";
+import { execute as blendFlushBatchService } from "../service/BlendFlushBatchService";
+import {
+    $COMPLEX_BLEND_QUEUE_LIMIT,
+    $complexBlendQueue,
+    $overlapsComplexBlendQueue,
+    $pushComplexBlendQueue
+} from "../ComplexBlendQueue";
 import {
     $context,
+    $RENDER_MAX_SIZE,
     $viewportHeight,
     $viewportWidth
 } from "../../WebGLUtil";
 import {
-    $currentBlendMode,
-    $setCurrentBlendMode
-} from "../../Blend";
-import {
-    $currentAtlasIndex,
-    $setCurrentAtlasIndex
-} from "../../AtlasManager";
-import { renderQueue } from "@next2d/render-queue";
+    renderQueue,
+    $breakInstanceRecording
+} from "@next2d/render-queue";
 
 /**
  * @description DisplayObject単体の描画を実行
@@ -75,24 +63,25 @@ export const execute = (
         case "erase":
         case "copy":
             {
-                // アトラスはTEXTURE_2D_ARRAY化され、レイヤー番号をインスタンス属性で
-                // 渡すため、ページ切替ではバッチを分断しない。ブレンドモード変更時のみflushする。
-                if ($currentBlendMode !== $context.globalCompositeOperation) {
-
-                    const currentOperation = $context.globalCompositeOperation;
-                    $context.globalCompositeOperation = $currentBlendMode;
-                    $context.drawArraysInstanced();
-
-                    // ブレンドモードをセット
-                    $context.globalCompositeOperation = currentOperation;
-                    $setCurrentBlendMode($context.globalCompositeOperation);
+                // インスタンスは、たまっているブレンドより先に描かれる。重なるときは順番が変わらないように描き出す
+                // Instances are drawn before the queued blends, so flush first when they overlap
+                if ($complexBlendQueue.length) {
+                    const widthX  = matrix[0] * node.w;
+                    const widthY  = matrix[1] * node.w;
+                    const heightX = matrix[3] * node.h;
+                    const heightY = matrix[4] * node.h;
+                    const left = matrix[6] + Math.min(0, widthX) + Math.min(0, heightX);
+                    const top  = matrix[7] + Math.min(0, widthY) + Math.min(0, heightY);
+                    if ($overlapsComplexBlendQueue(
+                        Math.floor(left) - 1, Math.floor(top) - 1,
+                        Math.ceil(left + Math.abs(widthX) + Math.abs(heightX)) + 1,
+                        Math.ceil(top + Math.abs(widthY) + Math.abs(heightY)) + 1
+                    )) {
+                        blendFlushBatchService();
+                    }
                 }
 
-                // indexをセット(他経路のアタッチメント参照用に維持)
-                if ($currentAtlasIndex !== node.index) {
-                    $setCurrentAtlasIndex(node.index);
-                    $setActiveAtlasIndex(node.index);
-                }
+                blendSwitchInstanceBatchService($context.globalCompositeOperation, node.index);
 
                 // 描画するまで配列に変数を保持
                 const shaderInstancedManager = variantsBlendInstanceShaderService();
@@ -114,134 +103,47 @@ export const execute = (
 
         default:
             {
-                const currentAttachmentObject = $context.currentAttachmentObject;
-
-                // これまでの描画を実行
-                $context.drawArraysInstanced();
-
                 const width  = Math.ceil(Math.abs(x_max - x_min));
                 const height = Math.ceil(Math.abs(y_max - y_min));
 
-                let offsetX = 0;
-                let offsetY = 0;
+                // 伸縮や回転があるときは、範囲の中央に合わせて描く
+                // With scaling or rotation, the content is centered in the area
+                let x = matrix[6];
+                let y = matrix[7];
+                if (matrix[0] !== 1 || matrix[1] !== 0 || matrix[3] !== 0 || matrix[4] !== 1) {
+                    x -= width  / 2 - (matrix[0] * node.w + matrix[3] * node.h) / 2;
+                    y -= height / 2 - (matrix[1] * node.w + matrix[4] * node.h) / 2;
+                }
 
-                let srcTextureObject = frameBufferManagerGetTextureFromNodeUseCase(node);
-                if (matrix[0] !== 1 || matrix[1] !== 0
-                    || matrix[3] !== 0 || matrix[4] !== 1
+                const rect = new Float32Array([
+                    Math.floor(x) - 1, Math.floor(y) - 1,
+                    Math.ceil(x + width) + 1, Math.ceil(y + height) + 1
+                ]);
+
+                // 互いに重ならないものは、背景をまとめて読み、まとめて書き戻せる。重なるときだけ先に描き出す
+                // Items that do not overlap can read the backdrop and be written back together.
+                // Draw the pending ones first only when they overlap
+                if ($complexBlendQueue.length && ($complexBlendQueue.length >= $COMPLEX_BLEND_QUEUE_LIMIT
+                    || $overlapsComplexBlendQueue(rect[0], rect[1], rect[2], rect[3]))
                 ) {
-
-                    const attachmentObject = frameBufferManagerGetAttachmentObjectUseCase(
-                        width, height, false
-                    );
-
-                    const a = $getFloat32Array6(
-                        matrix[0], matrix[1],
-                        matrix[3], matrix[4],
-                        width / 2, height / 2
-                    );
-
-                    const b = $getFloat32Array6(
-                        1, 0, 0, 1,
-                        -node.w / 2,
-                        -node.h / 2
-                    );
-
-                    const tMatrix = $getFloat32Array6(
-                        a[0] * b[0] + a[2] * b[1],
-                        a[1] * b[0] + a[3] * b[1],
-                        a[0] * b[2] + a[2] * b[3],
-                        a[1] * b[2] + a[3] * b[3],
-                        a[0] * b[4] + a[2] * b[5] + a[4],
-                        a[1] * b[4] + a[3] * b[5] + a[5]
-                    );
-
-                    $context.save();
-                    $context.bind(attachmentObject);
-                    $context.setTransform(
-                        tMatrix[0], tMatrix[1],
-                        tMatrix[2], tMatrix[3],
-                        tMatrix[4], tMatrix[5]
-                    );
-
-                    offsetX = tMatrix[4];
-                    offsetY = tMatrix[5];
-
-                    // 元の描画をフィルター用のテクスチャに描画
-                    const shaderManager = variantsBlendMatrixTextureShaderService();
-                    shaderManagerSetMatrixTextureUniformService(
-                        shaderManager, srcTextureObject.width, srcTextureObject.height
-                    );
-
-                    textureManagerBind0UseCase(srcTextureObject, true);
-                    shaderManagerDrawTextureUseCase(shaderManager);
-
-                    // 元のテクスチャを解放
-                    textureManagerReleaseTextureObjectUseCase(srcTextureObject);
-
-                    // フィルター用のテクスチャをセットしてコピー用のAttachmentObjectをリリース
-                    srcTextureObject = attachmentObject.texture as ITextureObject;
-                    frameBufferManagerReleaseAttachmentObjectUseCase(attachmentObject, false);
-
-                    if (currentAttachmentObject) {
-                        $context.bind(currentAttachmentObject);
-                    }
-
-                    $context.restore();
+                    blendFlushBatchService();
                 }
 
-                // offset値があれば、座標を移動
-                if (offsetX || offsetY) {
-                    matrix[6] -= offsetX;
-                    matrix[7] -= offsetY;
-                }
+                // インスタンスだけでは同じ絵にならないので、写し取りを止める
+                // Instances alone no longer give the same result, so stop recording
+                $breakInstanceRecording();
 
-                const dstTextureObject = frameBufferManagerGetTextureFromBoundsUseCase(
-                    matrix[6], matrix[7], width, height
-                );
-
-                const attachmentObject = frameBufferManagerGetAttachmentObjectUseCase(width, height, false);
-                $context.bind(attachmentObject);
-
-                // ブレンドするテクスチャをバインド
-                textureManagerBind01UseCase(dstTextureObject, srcTextureObject);
-
-                // blend用のシェーダーを取得
-                const shaderManager = variantsBlendDrawShaderService($context.globalCompositeOperation, true);
-                shaderManagerSetBlendWithColorTransformUniformService(
-                    shaderManager,
-                    ct0, ct1, ct2, ct3, ct4, ct5, ct6, 0
-                );
-
-                shaderManagerDrawTextureUseCase(shaderManager);
-
-                if (currentAttachmentObject) {
-                    $context.bind(currentAttachmentObject);
-                }
-
-                // ブレンドしたtextureを元の座標に描画
-                frameBufferManagerTransferTextureFromRectUseCase(
-                    attachmentObject.texture as ITextureObject
-                );
-
-                // matrixを元に戻す
-                if (offsetX || offsetY) {
-                    matrix[6] += offsetX;
-                    matrix[7] += offsetY;
-                }
-
-                // テクスチャを解放
-                textureManagerReleaseTextureObjectUseCase(srcTextureObject);
-                textureManagerReleaseTextureObjectUseCase(dstTextureObject);
-
-                // フレームバッファを解放
-                frameBufferManagerReleaseAttachmentObjectUseCase(attachmentObject);
-
-                // ブレンドモードをセット
-                $setCurrentBlendMode($context.globalCompositeOperation);
-
-                // indexをセット
-                $setCurrentAtlasIndex(node.index);
-                $setActiveAtlasIndex(node.index);
+                $pushComplexBlendQueue({
+                    node,
+                    "blendMode": $context.globalCompositeOperation,
+                    "matrix": new Float32Array(matrix),
+                    "color": new Float32Array([ct0, ct1, ct2, ct3, ct4, ct5, ct6]),
+                    x,
+                    y,
+                    width,
+                    height,
+                    rect
+                });
             }
             break;
 

@@ -11,8 +11,8 @@ const GPUTextureUsage = {
 };
 (globalThis as any).GPUTextureUsage = GPUTextureUsage;
 
-// Mock MeshGradientStrokeGenerateUseCase - now only takes (vertices, thickness)
-vi.mock("../../Mesh/usecase/MeshGradientStrokeGenerateUseCase", () => ({
+// Mock MeshPatternStrokeGenerateUseCase - now only takes (vertices, thickness)
+vi.mock("../../Mesh/usecase/MeshPatternStrokeGenerateUseCase", () => ({
     "execute": vi.fn(() => ({
         "buffer": new Float32Array([0, 0, 1, 1, 2, 2]),
         "indexCount": 6
@@ -49,7 +49,7 @@ vi.mock("../../FillTexturePool", () => ({
     "$acquireFillTexture": vi.fn(() => mockFillTexture)
 }));
 
-import { execute as meshGradientStrokeGenerateUseCase } from "../../Mesh/usecase/MeshGradientStrokeGenerateUseCase";
+import { execute as meshPatternStrokeGenerateUseCase } from "../../Mesh/usecase/MeshPatternStrokeGenerateUseCase";
 
 describe("ContextGradientStrokeUseCase", () =>
 {
@@ -107,7 +107,7 @@ describe("ContextGradientStrokeUseCase", () =>
     {
         it("should return null when mesh indexCount is 0", () =>
         {
-            vi.mocked(meshGradientStrokeGenerateUseCase).mockReturnValueOnce({
+            vi.mocked(meshPatternStrokeGenerateUseCase).mockReturnValueOnce({
                 "buffer": new Float32Array(0),
                 "indexCount": 0
             });
@@ -140,7 +140,7 @@ describe("ContextGradientStrokeUseCase", () =>
             expect(result).toBe(null);
         });
 
-        it("should call meshGradientStrokeGenerateUseCase with only (vertices, thickness)", () =>
+        it("should call meshPatternStrokeGenerateUseCase with only (vertices, thickness)", () =>
         {
             const device = createMockDevice();
             const renderPassEncoder = createMockRenderPassEncoder();
@@ -167,8 +167,8 @@ describe("ContextGradientStrokeUseCase", () =>
                 false
             );
 
-            // meshGradientStrokeGenerateUseCase now only takes (vertices, thickness)
-            expect(meshGradientStrokeGenerateUseCase).toHaveBeenCalledWith(vertices, 10);
+            // meshPatternStrokeGenerateUseCase now only takes (vertices, thickness)
+            expect(meshPatternStrokeGenerateUseCase).toHaveBeenCalledWith(vertices, 10);
         });
 
         it("should return null after drawing (LUT is cached, not returned)", () =>

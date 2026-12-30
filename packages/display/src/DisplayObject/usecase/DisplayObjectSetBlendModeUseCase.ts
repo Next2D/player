@@ -1,5 +1,5 @@
 import type { DisplayObject } from "../../DisplayObject";
-import { execute as displayObjectApplyChangesService } from "../service/DisplayObjectApplyChangesService";
+import { execute as displayObjectApplyPlacementChangesService } from "../service/DisplayObjectApplyPlacementChangesService";
 import type { IBlendMode } from "../../interface/IBlendMode";
 
 /**
@@ -18,5 +18,5 @@ export const execute = <D extends DisplayObject>(display_object: D, blend_mode: 
         return ;
     }
     display_object.$blendMode = blend_mode;
-    displayObjectApplyChangesService(display_object);
+    displayObjectApplyPlacementChangesService(display_object);
 };

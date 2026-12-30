@@ -161,6 +161,16 @@ export class Shape extends DisplayObject
     public $renderRecordSkip: number;
 
     /**
+     * @description 前に描画データを作ったとき、画面の外だったか
+     *              Whether it was off-screen the last time its render data was generated
+     *
+     * @type {boolean}
+     * @default false
+     * @public
+     */
+    public $offscreen: boolean;
+
+    /**
      * @constructor
      * @public
      */
@@ -189,6 +199,7 @@ export class Shape extends DisplayObject
         this.$renderRecordRefs  = null;
         this.$renderRecordValid = false;
         this.$renderRecordSkip  = 0;
+        this.$offscreen         = false;
     }
 
     /**

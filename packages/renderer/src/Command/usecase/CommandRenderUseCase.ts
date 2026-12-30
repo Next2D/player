@@ -1,4 +1,6 @@
 import { execute as displayObjectContainerRenderUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerRenderUseCase";
+import { execute as displayObjectContainerRecordRenderUseCase } from "../../DisplayObjectContainer/usecase/DisplayObjectContainerRecordRenderUseCase";
+import { $endInstanceRecordFrame } from "../../DisplayObjectContainer/service/DisplayObjectContainerInstanceRecordService";
 import { execute as shapeRenderUseCase } from "../../Shape/usecase/ShapeRenderUseCase";
 import { execute as textFieldRenderUseCase } from "../../TextField/usecase/TextFieldRenderUseCase";
 import { execute as videoRenderUseCase } from "../../Video/usecase/VideoRenderUseCase";
@@ -90,6 +92,12 @@ export const execute = (
                 index = videoRenderUseCase(render_queue, index, image_bitmaps);
                 break;
 
+            case 0x04: // 中身が前と同じ入れ物 / container with the same content as before
+                index = displayObjectContainerRecordRenderUseCase(
+                    render_queue, index, image_bitmaps, displayObjectContainerRenderUseCase
+                );
+                break;
+
             default:
                 console.error("unknown type", type);
                 break;
@@ -100,4 +108,6 @@ export const execute = (
     $context.drawArraysInstanced();
 
     $context.transferMainCanvas();
+
+    $endInstanceRecordFrame();
 };

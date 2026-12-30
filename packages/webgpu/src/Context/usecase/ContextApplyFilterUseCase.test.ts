@@ -4,6 +4,7 @@ import type { FrameBufferManager } from "../../FrameBufferManager";
 import type { TextureManager } from "../../TextureManager";
 import type { PipelineManager } from "../../Shader/PipelineManager";
 import type { BufferManager } from "../../BufferManager";
+import { $cacheStore } from "@next2d/cache";
 import { execute } from "./ContextApplyFilterUseCase";
 
 // Mock GPUBufferUsage
@@ -200,7 +201,7 @@ describe("ContextApplyFilterUseCase", () =>
                 return {} as GPUBindGroup;
             });
             const bufferManager = createMockBufferManager();
-            execute(createMockNode(), 100, 80, false,
+            execute(createMockNode(), "1", true, 100, 80, false,
                 new Float32Array([0.8, 0.6, -0.6, 0.8, 0, 0]),
                 new Float32Array([0.8, 1, 1, 0.5, 0, 0, 0, 0]), "normal",
                 new Float32Array([0, 0, 100, 80]), new Float32Array([1, 5, 5, 1]),
@@ -213,6 +214,34 @@ describe("ContextApplyFilterUseCase", () =>
             ]);
             expect(bufferManager.acquireAndWriteUniformBuffer).not.toHaveBeenCalled();
             expect(device.queue.writeBuffer).not.toHaveBeenCalled();
+        });
+
+        it("does not resolve the MSAA attachment on every output, and only marks it dirty", () =>
+        {
+            const frameBufferManager = createMockFrameBufferManager();
+            const mainAttachment = {
+                "width": 800,
+                "height": 600,
+                "msaa": true,
+                "msaaDirty": false,
+                "msaaTexture": { "view": { "label": "msaaView" } },
+                "texture": { "resource": {}, "view": { "label": "mainTextureView" } }
+            };
+            const bufferManager = createMockBufferManager();
+            execute(createMockNode(), "1", true, 100, 80, false,
+                new Float32Array([1, 0, 0, 1, 0, 0]),
+                new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]), "normal",
+                new Float32Array([0, 0, 100, 80]), new Float32Array([1, 5, 5, 1]),
+                { "device": createMockDevice(), "commandEncoder": createMockCommandEncoder(), bufferManager,
+                    frameBufferManager, "pipelineManager": createMockPipelineManager(),
+                    "textureManager": createMockTextureManager(), "mainAttachment": mainAttachment as any },
+                {} as GPUTextureView, bufferManager);
+
+            const calls = vi.mocked(frameBufferManager.createRenderPassDescriptor).mock.calls
+                .filter((args) => args[0] === mainAttachment.msaaTexture.view as unknown);
+            expect(calls.length).toBe(1);
+            expect(calls[0][6]).toBe(null);
+            expect(mainAttachment.msaaDirty).toBe(true);
         });
 
         it("should apply blur filter (type 1)", () =>
@@ -239,6 +268,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -284,6 +314,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -324,6 +355,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -364,6 +396,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -404,6 +437,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -443,6 +477,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -485,6 +520,7 @@ describe("ContextApplyFilterUseCase", () =>
             try {
                 execute(
                     node,
+                    "1", true,
                     100, 80,
                     false,
                     new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -525,6 +561,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -572,6 +609,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -611,6 +649,7 @@ describe("ContextApplyFilterUseCase", () =>
 
             execute(
                 node,
+                "1", true,
                 100, 80,
                 false,
                 new Float32Array([1, 0, 0, 1, 0, 0]),
@@ -625,6 +664,91 @@ describe("ContextApplyFilterUseCase", () =>
 
             expect(pipelineManager.getPipeline).toHaveBeenCalledWith("filter_output");
             expect(commandEncoder._mockPassEncoder.draw).toHaveBeenCalled();
+        });
+    });
+
+    describe("フィルター結果の使い回し", () =>
+    {
+        const IDENTITY = [1, 1, 1, 1, 0, 0, 0, 0];
+
+        const setup = () =>
+        {
+            const frameBufferManager = createMockFrameBufferManager();
+            const bufferManager = createMockBufferManager();
+            const config = {
+                "device": createMockDevice(), "commandEncoder": createMockCommandEncoder(), bufferManager,
+                frameBufferManager, "pipelineManager": createMockPipelineManager(),
+                "textureManager": createMockTextureManager()
+            };
+            const node = createMockNode();
+            const draw = (option: {
+                updated?: boolean; matrix?: number[]; color?: number[]; width?: number; blendMode?: string;
+            } = {}): boolean => {
+                vi.mocked(filterApplyBlurFilterUseCase).mockClear();
+                execute(
+                    node, "reuse", option.updated ?? false, option.width ?? 100, 80, false,
+                    new Float32Array(option.matrix ?? [1, 0, 0, 1, 0, 0]),
+                    new Float32Array(option.color ?? IDENTITY), (option.blendMode ?? "normal") as any,
+                    new Float32Array([0, 0, 100, 80]), new Float32Array([1, 5, 5, 1]),
+                    config as any, {} as GPUTextureView, bufferManager
+                );
+                return vi.mocked(filterApplyBlurFilterUseCase).mock.calls.length > 0;
+            };
+            // 作ったものから、返したものを引いた数
+            const held = (): number => vi.mocked(frameBufferManager.createTemporaryAttachment).mock.calls.length
+                - vi.mocked(frameBufferManager.releaseTemporaryAttachment).mock.calls.length;
+            return { node, draw, held };
+        };
+
+        beforeEach(() => { $cacheStore.reset() });
+
+        it("同じ条件が続いたら覚え、次からはフィルターをかけ直さない", () =>
+        {
+            const { draw } = setup();
+            expect(draw({ "updated": true })).toBe(true);
+            expect($cacheStore.get("reuse", "fTexture")).toBeFalsy();
+            expect(draw()).toBe(true);
+            expect($cacheStore.get("reuse", "fTexture")).toBeTruthy();
+            expect(draw()).toBe(false);
+        });
+
+        it("位置・色・ブレンドだけの変更では、かけ直さない", () =>
+        {
+            const { draw } = setup();
+            draw(); draw();
+            expect(draw({ "matrix": [1, 0, 0, 1, 30, 40] })).toBe(false);
+            expect(draw({ "color": [1, 1, 1, 0.5, 0, 0, 0, 0] })).toBe(false);
+            expect(draw({ "blendMode": "add" })).toBe(false);
+        });
+
+        it("描き直し・大きさ・行列・フィルターが変わったら、かけ直す", () =>
+        {
+            const { draw, node } = setup();
+            for (const change of [
+                () => draw({ "updated": true }),
+                () => draw({ "width": 101 }),
+                () => draw({ "matrix": [2, 0, 0, 1, 0, 0] }),
+                () => { node.drawId = 99; return draw() }
+            ]) {
+                draw(); draw();
+                expect(draw()).toBe(false);
+                expect(change()).toBe(true);
+            }
+        });
+
+        it("変わり続けるあいだは 1 枚も持たず、止まっても持つのは 1 枚だけ", () =>
+        {
+            const { draw, held } = setup();
+            draw({ "updated": true });
+            const base = held();
+            for (let idx = 0; idx < 10; ++idx) {
+                draw({ "matrix": [1 + idx, 0, 0, 1, 0, 0] });
+            }
+            expect(held()).toBe(base);
+            for (let round = 0; round < 5; ++round) {
+                draw({ "updated": true }); draw(); draw(); draw({ "color": [1, 1, 1, 0.5, 0, 0, 0, 0] });
+                expect(held()).toBe(base + 1);
+            }
         });
     });
 });

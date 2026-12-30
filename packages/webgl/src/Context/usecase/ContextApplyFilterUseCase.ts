@@ -18,6 +18,7 @@ import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/G
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/usecase/FilterApplyGradientGlowFilterUseCase";
 import { execute as filterApplyConvolutionFilterUseCase } from "../../Filter/ConvolutionFilter/usecase/FilterApplyConvolutionFilterUseCase";
 import { execute as filterApplyDisplacementMapFilterUseCase } from "../../Filter/DisplacementMapFilter/usecase/FilterApplyDisplacementMapFilterUseCase";
+import { execute as filterStretchToViewUseCase } from "../../Filter/usecase/FilterStretchToViewUseCase";
 import { execute as blendDrawFilterToMainUseCase } from "../../Blend/usecase/BlendDrawFilterToMainUseCase";
 import { $cacheStore } from "@next2d/cache";
 import { $offset } from "../../Filter";
@@ -52,6 +53,7 @@ const $colorMatrixBuffer: Float32Array = new Float32Array(20);
  * @param  {IBlendMode} blend_mode
  * @param  {Float32Array} bounds
  * @param  {Float32Array} params
+ * @param  {number} [scale=1] - 結果を描くときの拡大率 / Scale at which the result is drawn
  * @return {void}
  * @method
  * @protected
@@ -62,12 +64,13 @@ export const execute = (
     updated: boolean,
     width: number,
     height: number,
-    is_bitmap: boolean,
+    is_scaled: boolean,
     matrix: Float32Array,
     color_transform: Float32Array,
     blend_mode: IBlendMode,
     bounds: Float32Array,
-    params: Float32Array
+    params: Float32Array,
+    scale: number = 1
 ): void => {
 
     const currentAttachmentObject = $context.currentAttachmentObject;
@@ -84,8 +87,8 @@ export const execute = (
     const fKey = $cacheStore.get(unique_key, "fKey");
     const cacheTextureObject = $cacheStore.get(unique_key, "fTexture") as ITextureObject | null;
     if (fKey === key && cacheTextureObject) {
-        if (updated) {
-            // 同 filterKey で更新あり: 旧テクスチャを解放して再生成
+        if (updated || $cacheStore.get(unique_key, "fDrawId") !== node.drawId) {
+            // 同 filterKey で、フィルターの更新か図形の描き直しがあり: 旧テクスチャを解放して再生成
             textureManagerReleaseTextureObjectUseCase(cacheTextureObject);
         } else {
             // 同 filterKey で更新なし: キャッシュをそのまま再利用
@@ -109,10 +112,13 @@ export const execute = (
         const radianX = Math.atan2(matrix[1], matrix[0]);
         const radianY = Math.atan2(-matrix[2], matrix[3]);
 
-        const a0 = is_bitmap ? scaleX  * Math.cos(radianX) :  Math.cos(radianX);
-        const b1 = is_bitmap ? scaleX  * Math.sin(radianX) :  Math.sin(radianX);
-        const c2 = is_bitmap ? -scaleY * Math.sin(radianY) : -Math.sin(radianY);
-        const d3 = is_bitmap ? scaleY  * Math.cos(radianY) :  Math.cos(radianY);
+        // 元の絵を描いたときの倍率から、表示の倍率へ伸縮する (画像と動画は 1 倍で描いてある)
+        const rasterScaleX = is_scaled ? scaleX / node.scaleX : 1;
+        const rasterScaleY = is_scaled ? scaleY / node.scaleY : 1;
+        const a0 = rasterScaleX * Math.cos(radianX);
+        const b1 = rasterScaleX * Math.sin(radianX);
+        const c2 = -rasterScaleY * Math.sin(radianY);
+        const d3 = rasterScaleY * Math.cos(radianY);
         const a = $getFloat32Array6(
             a0, b1, c2, d3,
             width / 2,
@@ -146,7 +152,8 @@ export const execute = (
             offsetX = tMatrix[4];
             offsetY = tMatrix[5];
 
-            textureManagerBind0UseCase(textureObject);
+            // 伸縮や回転で縁ががたつかないように、隣の画素と混ぜて写す (WebGPU と同じ)
+            textureManagerBind0UseCase(textureObject, true);
 
             // 元の描画をフィルター用のテクスチャに描画
             const shaderManager = variantsBlendMatrixTextureShaderService();
@@ -319,18 +326,29 @@ export const execute = (
         const xMin = bounds[0] * (scaleX / devicePixelRatio);
         const yMin = bounds[1] * (scaleY / devicePixelRatio);
 
-        $context.reset();
-        $context.setTransform(1, 0, 0, 1, 0, 0);
-        $context.globalCompositeOperation = blend_mode;
-        blendDrawFilterToMainUseCase(
-            textureObject, color_transform,
-            -offsetX + xMin + matrix[4],
-            -offsetY + yMin + matrix[5]
-        );
+        const x = (-offsetX + xMin) * scale + matrix[4];
+        const y = (-offsetY + yMin) * scale + matrix[5];
+
+        // 縮めてかけた結果は、見える範囲だけを元の大きさに引き伸ばしてから重ねる
+        // A result made at a reduced size is stretched back, only where visible, before compositing
+        const view = scale === 1
+            ? { "texture": textureObject, x, y }
+            : filterStretchToViewUseCase(textureObject, scale, x, y);
+
+        if (view) {
+            $context.reset();
+            $context.setTransform(1, 0, 0, 1, 0, 0);
+            $context.globalCompositeOperation = blend_mode;
+            blendDrawFilterToMainUseCase(view.texture, color_transform, view.x, view.y);
+            if (view.texture !== textureObject) {
+                textureManagerReleaseTextureObjectUseCase(view.texture);
+            }
+        }
     }
 
     if (!useCache) {
         $cacheStore.set(unique_key, "fKey", key);
+        $cacheStore.set(unique_key, "fDrawId", node.drawId);
         $cacheStore.set(unique_key, "fTexture", textureObject);
         $cacheStore.set(unique_key, "offsetX", offsetX);
         $cacheStore.set(unique_key, "offsetY", offsetY);

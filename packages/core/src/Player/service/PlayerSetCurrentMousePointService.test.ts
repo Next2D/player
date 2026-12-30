@@ -23,7 +23,6 @@ vi.mock("@next2d/display", () => ({
 }));
 
 vi.mock("../../CoreUtil", () => ({
-    $getMainElement: vi.fn(() => null),
     $devicePixelRatio: 1
 }));
 
@@ -124,5 +123,14 @@ describe("PlayerSetCurrentMousePointService.js test", () =>
 
         Object.defineProperty(window, 'scrollX', { value: 0, writable: true });
         Object.defineProperty(window, 'scrollY', { value: 0, writable: true });
+    });
+
+    it("ページの途中に埋め込んでも、ステージの左上を原点にした位置になる", () =>
+    {
+        const rect = { "getBoundingClientRect": () => ({ "left": 100, "top": 50 }) };
+
+        execute({ "pageX": 300, "pageY": 150, "target": rect } as unknown as PointerEvent);
+
+        expect([stage.pointer.x, stage.pointer.y]).toEqual([200, 100]);
     });
 });

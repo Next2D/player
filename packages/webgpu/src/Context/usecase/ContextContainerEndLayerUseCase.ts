@@ -14,7 +14,9 @@ import { execute as filterApplyConvolutionFilterUseCase } from "../../Filter/Con
 import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/GradientBevelFilter/FilterApplyGradientBevelFilterUseCase";
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/FilterApplyGradientGlowFilterUseCase";
 import { execute as filterApplyDisplacementMapFilterUseCase } from "../../Filter/DisplacementMapFilter/FilterApplyDisplacementMapFilterUseCase";
+import { execute as filterStretchToViewUseCase } from "../../Filter/usecase/FilterStretchToViewUseCase";
 import { execute as blendApplyComplexBlendUseCase } from "../../Blend/usecase/BlendApplyComplexBlendUseCase";
+import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
 import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
 
 /**
@@ -48,7 +50,7 @@ const $entries3: GPUBindGroupEntry[] = [
  * @description シンプルなブレンドモードのセット
  *              Set of simple blend modes
  */
-const $SIMPLE_BLEND_MODES: ReadonlySet<IBlendMode> = new Set([
+export const $SIMPLE_BLEND_MODES: ReadonlySet<IBlendMode> = new Set([
     "normal", "layer", "add", "screen", "alpha", "erase", "copy"
 ] as IBlendMode[]);
 
@@ -64,7 +66,7 @@ const $identityColorTransform = new Float32Array([1, 1, 1, 1, 0, 0, 0, 0]);
  * @param {Float32Array | null} ct カラートランスフォーム配列 / Color transform array
  * @return {boolean} 恒等変換の場合true / True if identity transform
  */
-const $isIdentityColorTransform = (ct: Float32Array | null): boolean => {
+export const $isIdentityColorTransform = (ct: Float32Array | null): boolean => {
     if (!ct) {
         return true;
     }
@@ -80,7 +82,7 @@ const $isIdentityColorTransform = (ct: Float32Array | null): boolean => {
  * @param {Float32Array} color_transform カラートランスフォーム配列 / Color transform array
  * @return {IAttachmentObject} カラートランスフォーム適用後のアタッチメント / Attachment with color transform applied
  */
-const $applyColorTransform = (
+export const $applyColorTransform = (
     config: ILocalFilterConfig,
     attachment: IAttachmentObject,
     color_transform: Float32Array
@@ -206,7 +208,7 @@ const $copyRegionToFilterAttachment = (
  * @param {BufferManager} buffer_manager バッファマネージャ / Buffer manager
  * @return {void}
  */
-const $drawFilterResultToMain = (
+export const $drawFilterResultToMain = (
     config: ILocalFilterConfig,
     filter_attachment: IAttachmentObject,
     main_attachment: IAttachmentObject,
@@ -245,6 +247,12 @@ const $drawFilterResultToMain = (
 
     const mainWidth = main_attachment.width;
     const mainHeight = main_attachment.height;
+
+    // 描画先の右や下に完全に外れているものは描かない (大きさが負のテクスチャを作ると例外になる)
+    // Skip what is entirely past the right or bottom edge (a negative texture size throws)
+    if (drawX >= mainWidth || drawY >= mainHeight) {
+        return;
+    }
     if (drawX + drawWidth > mainWidth) {
         drawWidth = mainWidth - drawX;
     }
@@ -254,34 +262,25 @@ const $drawFilterResultToMain = (
 
     if ($SIMPLE_BLEND_MODES.has(blend_mode)) {
 
-        const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-
         let pipelineName: string;
         switch (blend_mode) {
             case "add":
-                pipelineName = useMsaa ? "filter_output_add_msaa" : "filter_output_add";
-                break;
             case "screen":
-                pipelineName = useMsaa ? "filter_output_screen_msaa" : "filter_output_screen";
-                break;
             case "alpha":
-                pipelineName = useMsaa ? "filter_output_alpha_msaa" : "filter_output_alpha";
-                break;
             case "erase":
-                pipelineName = useMsaa ? "filter_output_erase_msaa" : "filter_output_erase";
+                pipelineName = `filter_output_${blend_mode}`;
                 break;
             case "copy":
-                pipelineName = useMsaa ? "texture_copy_bgra_msaa" : "texture_copy_bgra";
+                pipelineName = "texture_copy_bgra";
                 break;
             default:
-                pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
+                pipelineName = "filter_output";
                 break;
         }
 
-        const pipeline = config.pipelineManager.getPipeline(pipelineName);
         const bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
 
-        if (!pipeline || !bindGroupLayout) {
+        if (!bindGroupLayout) {
             return;
         }
 
@@ -303,16 +302,6 @@ const $drawFilterResultToMain = (
             "entries": $entries3
         });
 
-        const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture.view;
-        const resolveTarget = null;
-        if (useMsaa) {
-            // リゾルブ遅延: 書き込みパスでは解決しない
-            main_attachment.msaaDirty = true;
-        }
-        const renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
-            colorView, 0, 0, 0, 0, "load", resolveTarget
-        );
-
         // Viewportはfloat値でサブピクセル精度を維持（WebGLのsetTransform相当）
         const vpX = Math.max(0, drawX);
         const vpY = Math.max(0, drawY);
@@ -327,8 +316,13 @@ const $drawFilterResultToMain = (
             return;
         }
 
-        const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);
-        passEncoder.setPipeline(pipeline);
+        const passEncoder = maskBeginOutputPassService(
+            config.commandEncoder, config.frameBufferManager, config.pipelineManager,
+            main_attachment, pipelineName
+        );
+        if (!passEncoder) {
+            return;
+        }
         passEncoder.setBindGroup(0, bindGroup);
         passEncoder.setViewport(vpX, vpY, vpW, vpH, 0, 1);
         passEncoder.setScissorRect(scissorX, scissorY, scissorW, scissorH);
@@ -343,8 +337,14 @@ const $drawFilterResultToMain = (
             config.commandEncoder, config.frameBufferManager, main_attachment
         );
 
+        // 背景はフィルター結果と同じ大きさで読む。はみ出した分を切り詰めると、結果とずれて伸び縮みする。
+        // 出力は最近傍で読むので、整数の位置に揃えても表示は変わらない
+        // Read the backdrop at the size of the filter result; cropping it would stretch it against the result.
+        // The output samples nearest, so snapping to whole pixels does not change what is shown
+        const blendX = Math.round(x);
+        const blendY = Math.round(y);
         const dstAttachment = $copyRegionToFilterAttachment(
-            config, main_attachment, drawX, drawY, drawWidth, drawHeight
+            config, main_attachment, blendX, blendY, filter_attachment.width, filter_attachment.height
         );
 
         $uniform8[0] = $identityColorTransform[0];
@@ -369,15 +369,12 @@ const $drawFilterResultToMain = (
         );
 
         // 結果をメインに描画
-        const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-        const resultPipelineName = useMsaa ? "filter_complex_blend_output_msaa" : "filter_complex_blend_output";
-        const resultPipeline = config.pipelineManager.getPipeline(resultPipelineName);
         const resultLayout = config.pipelineManager.getBindGroupLayout("positioned_texture");
 
-        if (resultPipeline && resultLayout && blendedAttachment.texture && main_attachment.texture) {
+        if (resultLayout && blendedAttachment.texture && main_attachment.texture) {
 
-            $uniform8[0] = drawX;
-            $uniform8[1] = drawY;
+            $uniform8[0] = blendX;
+            $uniform8[1] = blendY;
             $uniform8[2] = blendedAttachment.width;
             $uniform8[3] = blendedAttachment.height;
             $uniform8[4] = main_attachment.width;
@@ -396,21 +393,15 @@ const $drawFilterResultToMain = (
                 "entries": $entries3
             });
 
-            const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture.view;
-            const resolveTarget = null;
-            if (useMsaa) {
-            // リゾルブ遅延: 書き込みパスでは解決しない
-                main_attachment.msaaDirty = true;
-            }
-            const renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
-                colorView, 0, 0, 0, 0, "load", resolveTarget
+            const passEncoder = maskBeginOutputPassService(
+                config.commandEncoder, config.frameBufferManager, config.pipelineManager,
+                main_attachment, "filter_complex_blend_output"
             );
-
-            const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);
-            passEncoder.setPipeline(resultPipeline);
-            passEncoder.setBindGroup(0, bindGroup);
-            passEncoder.draw(6, 1, 0, 0);
-            passEncoder.end();
+            if (passEncoder) {
+                passEncoder.setBindGroup(0, bindGroup);
+                passEncoder.draw(6, 1, 0, 0);
+                passEncoder.end();
+            }
         }
 
         config.frameBufferManager.releaseTemporaryAttachment(dstAttachment);
@@ -654,6 +645,66 @@ const $applyFilterChain = (
 };
 
 /**
+ * @description コンテナのフィルター結果に色変換をかけて、描画先に合成する。渡された結果は解放しない
+ *              Applies the color transform to a container's filter result and composites it. The result is not released
+ * @param {ILocalFilterConfig} config フィルター設定 / Filter configuration
+ * @param {IAttachmentObject} filter_attachment フィルター結果 / Filter result
+ * @param {IAttachmentObject} main_attachment 描画先 / Destination
+ * @param {IBlendMode} blend_mode ブレンドモード / Blend mode
+ * @param {Float32Array} matrix 変換行列 / Transformation matrix
+ * @param {Float32Array | null} color_transform カラートランスフォーム配列 / Color transform array
+ * @param {Float32Array} filter_bounds フィルターバウンディングボックス / Filter bounding box
+ * @param {number} scale 縮めて作った結果を引き伸ばす倍率 / Stretch for a result made at a reduced size
+ * @param {BufferManager} buffer_manager バッファマネージャ / Buffer manager
+ * @return {void}
+ */
+export const $drawContainerFilterResult = (
+    config: ILocalFilterConfig,
+    filter_attachment: IAttachmentObject,
+    main_attachment: IAttachmentObject,
+    blend_mode: IBlendMode,
+    matrix: Float32Array,
+    color_transform: Float32Array | null,
+    filter_bounds: Float32Array,
+    scale: number,
+    buffer_manager: BufferManager
+): void => {
+
+    // WebGL版と同じ: フィルターで広がった分をずらした絶対位置
+    // Same as WebGL: the absolute position shifted by what the filters added
+    const devicePixelRatio = WebGPUUtil.getDevicePixelRatio();
+    const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
+    const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
+    const x = filter_bounds[0] * (scaleX / devicePixelRatio) * scale + matrix[4];
+    const y = filter_bounds[1] * (scaleY / devicePixelRatio) * scale + matrix[5];
+
+    const view = scale === 1
+        ? { "attachment": filter_attachment, x, y }
+        : filterStretchToViewUseCase(config, main_attachment, filter_attachment, scale, x, y);
+    if (!view) {
+        return;
+    }
+
+    // キャッシュはフィルター結果のみなので、色変換は一時コピーに毎フレームかける
+    // The cache holds only the filter result, so the color transform goes to a temporary copy every frame
+    const ctAttachment = $isIdentityColorTransform(color_transform)
+        ? null
+        : $applyColorTransform(config, view.attachment, color_transform!);
+
+    $drawFilterResultToMain(
+        config, ctAttachment || view.attachment, main_attachment,
+        blend_mode, view.x, view.y, buffer_manager
+    );
+
+    if (ctAttachment) {
+        config.frameBufferManager.releaseTemporaryAttachment(ctAttachment);
+    }
+    if (view.attachment !== filter_attachment) {
+        config.frameBufferManager.releaseTemporaryAttachment(view.attachment);
+    }
+};
+
+/**
  * @description コンテナレイヤーの終了処理を実行する（フィルター適用＋ブレンド＋メインへの描画）
  *              Executes container layer end processing (filter application + blending + drawing to main)
  * @param {IAttachmentObject} temp_attachment 一時アタッチメント / Temporary attachment
@@ -671,6 +722,7 @@ const $applyFilterChain = (
  * @param {number} _content_height コンテンツ高さ（未使用） / Content height (unused)
  * @param {ILocalFilterConfig} config フィルター設定 / Filter configuration
  * @param {BufferManager} buffer_manager バッファマネージャ / Buffer manager
+ * @param {number} [scale=1] 縮めて描いたレイヤーのフィルター結果を引き伸ばす倍率 / Stretch for the filter result of a reduced layer
  * @return {void}
  */
 export const execute = (
@@ -689,10 +741,7 @@ export const execute = (
     _content_height: number,
     config: ILocalFilterConfig,
     buffer_manager: BufferManager,
-    // TODO: WebGPU版でも layer_scale による 1/layerScale 縮小合成に対応する。
-    // 現状はWebGL版のみで動作、WebGPU版は従来通り layer_scale=1 として合成される。
-    _layer_scale_x: number = 1,
-    _layer_scale_y: number = 1
+    scale: number = 1
 ): void => {
 
     // コンテナレイヤーはメインのMSAA設定を継承するため、
@@ -738,33 +787,11 @@ export const execute = (
 
         // フィルター結果をメインに描画
         if (filterAttachment) {
-            // ColorTransformが恒等変換でない場合、描画用に一時コピーを作成してCTを適用
-            // キャッシュにはフィルター結果のみ保存（CTは毎フレーム適用する）
-            let drawAttachment = filterAttachment;
-            let ctAttachment: IAttachmentObject | null = null;
-            if (!$isIdentityColorTransform(color_transform)) {
-                ctAttachment = $applyColorTransform(config, filterAttachment, color_transform!);
-                drawAttachment = ctAttachment;
-            }
-
-            const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
-            const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
-            const boundsXMin = filter_bounds[0] * (scaleX / devicePixelRatio);
-            const boundsYMin = filter_bounds[1] * (scaleY / devicePixelRatio);
-
-            // WebGL版と同じ: boundsXMin + matrix[4] で絶対位置
-            const drawX = boundsXMin + matrix[4];
-            const drawY = boundsYMin + matrix[5];
-
-            $drawFilterResultToMain(
-                config, drawAttachment, main_attachment,
-                blend_mode, drawX, drawY, buffer_manager
+            $drawContainerFilterResult(
+                config, filterAttachment, main_attachment,
+                blend_mode, matrix, color_transform, filter_bounds, scale, buffer_manager
             );
 
-            // CT一時アタッチメントを解放
-            if (ctAttachment) {
-                config.frameBufferManager.releaseTemporaryAttachment(ctAttachment);
-            }
             // キャッシュされていないフィルター結果のみ解放
             if (!unique_key) {
                 config.frameBufferManager.releaseTemporaryAttachment(filterAttachment);

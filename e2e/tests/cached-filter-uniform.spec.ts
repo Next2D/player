@@ -65,3 +65,17 @@ test("cached output pass merging preserves blend, flush and target transitions",
     expect(result.maxDelta).toBe(0);
     expect(result.currentPasses).toBeLessThan(result.baselinePasses);
 });
+
+for (const mode of ["", "edges", "stress"]) {
+    test(`端数の位置でも、2 パスで描いた絵との差は丸めの範囲に収まる (${mode || "default"})`, async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name !== "webgpu", "WebGPU cached color transform regression");
+        await page.goto(`/e2e/pages/webgpu/cached-filter-uniform.html?fraction&${mode}`);
+        await page.waitForFunction(() => "__CACHED_FILTER_RESULT__" in window);
+        const result = await page.evaluate(() => Reflect.get(window, "__CACHED_FILTER_RESULT__"));
+        await testInfo.attach("cached-ct-fraction", { body: JSON.stringify(result), contentType: "application/json" });
+        expect(result.error).toBeUndefined();
+        expect(result.cases).toBe(mode === "stress" ? 240 : 80);
+        expect(result.maxDelta).toBeLessThanOrEqual(2);
+        expect(result.currentPasses).toBeLessThan(result.baselinePasses);
+    });
+}

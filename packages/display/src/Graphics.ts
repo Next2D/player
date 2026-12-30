@@ -7,6 +7,8 @@ import type { BitmapData } from "./BitmapData";
 import type { Matrix } from "@next2d/geom";
 import { GraphicsBitmapFill } from "./GraphicsBitmapFill";
 import { GraphicsGradientFill } from "./GraphicsGradientFill";
+import { execute as graphicsCalcStrokeBoundsUseCase } from "./Graphics/usecase/GraphicsCalcStrokeBoundsUseCase";
+import { execute as graphicsCalcFillBoundsService } from "./Graphics/service/GraphicsCalcFillBoundsService";
 import { execute as graphicsCalcBoundsUseCase } from "./Graphics/usecase/GraphicsCalcBoundsUseCase";
 import {
     $MOVE_TO,
@@ -265,6 +267,70 @@ export class Graphics
     private _$lines: any[] | null;
 
     /**
+     * @description 塗りのパスに最後に積んだ MOVE_TO の位置。無ければ -1
+     *              Index of the last MOVE_TO pushed to the fill path, or -1
+     *
+     * @type {number}
+     * @default -1
+     * @private
+     */
+    private _$fillMoveIndex: number;
+
+    /**
+     * @description 線のパスに最後に積んだ MOVE_TO の位置。無ければ -1
+     *              Index of the last MOVE_TO pushed to the line path, or -1
+     *
+     * @type {number}
+     * @default -1
+     * @private
+     */
+    private _$lineMoveIndex: number;
+
+    /**
+     * @description 最初の描画の途中で、持ち主に変更を最後に伝えた回
+     *              The pass in which the owner was last told of a change while not confirmed yet
+     *
+     * @type {number}
+     * @default -1
+     * @protected
+     */
+    public $notifiedFrame: number;
+
+    /**
+     * @description 線を 1 度でも設定したか。線の無い図形で、描画範囲の計算を省くために使う
+     *              Whether a line style was ever set; shapes without lines skip the render bounds
+     *
+     * @type {boolean}
+     * @default false
+     * @protected
+     */
+    public $hasStroke: boolean;
+
+    /**
+     * @description 描画命令が変わり、描画範囲を計算し直す必要があるか
+     *              Whether the drawing commands changed since the render bounds were calculated
+     *
+     * @type {boolean}
+     * @default true
+     * @protected
+     */
+    public $strokeChanged: boolean;
+
+    /**
+     * @type {Float64Array}
+     * @default null
+     * @private
+     */
+    private _$renderBounds: Float64Array | null;
+
+    /**
+     * @type {boolean}
+     * @default false
+     * @private
+     */
+    private _$isExpanded: boolean;
+
+    /**
      * @constructor
      * @public
      */
@@ -283,9 +349,15 @@ export class Graphics
         this._$positionY   = 0;
         this._$maxAlpha    = 0;
         this._$isBeginning = false;
+        this.$notifiedFrame = -1;
+        this.$hasStroke     = false;
+        this.$strokeChanged = true;
+        this._$renderBounds = null;
+        this._$isExpanded   = false;
 
         // fill
         this._$fills          = null;
+        this._$fillMoveIndex  = -1;
         this._$hasFillEnabled = false;
         this._$fillType       = 0;
         this._$fillGradient   = null;
@@ -296,6 +368,7 @@ export class Graphics
         this._$caps           = "none";
         this._$lineWidth      = 1;
         this._$lines          = null;
+        this._$lineMoveIndex  = -1;
         this._$hasLineEnabled = false;
         this._$lineType       = 0;
         this._$lineGradient   = null;
@@ -501,6 +574,43 @@ export class Graphics
     }
 
     /**
+     * @description 線のはみ出しを含む、描画に使う範囲 (xMin, yMin, xMax, yMax) を返します。
+     *              図形の範囲で足りていれば null を返します。描画命令が変わったときだけ計算します。
+     *              Returns the bounds used for rendering, including what strokes add outside the shape's
+     *              own bounds, or null when those are enough. Calculated only when the commands changed.
+     *
+     * @type {Float64Array | null}
+     * @readonly
+     * @protected
+     */
+    get $renderBounds (): Float64Array | null
+    {
+        if (this.$strokeChanged) {
+            this.$strokeChanged = false;
+
+            const bounds = graphicsCalcStrokeBoundsUseCase(
+                this.$recodes, this._$hasLineEnabled ? this._$lines : null,
+                this._$lineWidth, this._$caps, this._$joints, this._$miterLimit,
+                this._$renderBounds || (this._$renderBounds = new Float64Array(4))
+            );
+
+            // 計算の丸めだけの差で、描画先が 1 ピクセル大きくならないようにする
+            const margin = 0.0001;
+            const expandXMin = bounds[0] < this.xMin - margin;
+            const expandYMin = bounds[1] < this.yMin - margin;
+            const expandXMax = bounds[2] > this.xMax + margin;
+            const expandYMax = bounds[3] > this.yMax + margin;
+            if (!expandXMin) { bounds[0] = this.xMin }
+            if (!expandYMin) { bounds[1] = this.yMin }
+            if (!expandXMax) { bounds[2] = this.xMax }
+            if (!expandYMax) { bounds[3] = this.yMax }
+            this._$isExpanded = expandXMin || expandYMin || expandXMax || expandYMax;
+        }
+
+        return this._$isExpanded ? this._$renderBounds : null;
+    }
+
+    /**
      * @description 描画コマンドが実行可能かを返却
      *              Returns whether the drawing command can be executed
      *
@@ -546,17 +656,13 @@ export class Graphics
         // 塗りより前に描いた線は、塗りより先に描く
         this._$flushLine();
 
-        if (!this._$fills) {
-            this._$fills = $getArray();
-        }
-
         // start
         this._$maxAlpha       = 1;
         this._$hasFillEnabled = true;
         this._$isBeginning    = true;
 
         // beginPath
-        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$beginFillPath();
 
         this._$fillType   = Graphics.BITMAP_FILL;
         this._$fillBitmap = new GraphicsBitmapFill(
@@ -591,10 +697,6 @@ export class Graphics
         // 塗りより前に描いた線は、塗りより先に描く
         this._$flushLine();
 
-        if (!this._$fills) {
-            this._$fills = $getArray();
-        }
-
         // valid
         if (typeof color === "string") {
             color = $convertColorStringToNumber(color);
@@ -609,7 +711,7 @@ export class Graphics
         this._$isBeginning    = true;
 
         // beginPath
-        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$beginFillPath();
 
         this._$fillType = Graphics.FILL_STYLE;
 
@@ -658,10 +760,6 @@ export class Graphics
         // 塗りより前に描いた線は、塗りより先に描く
         this._$flushLine();
 
-        if (!this._$fills) {
-            this._$fills = $getArray();
-        }
-
         // setup
         for (let idx: number = 0; idx < alphas.length; ++idx) {
             this._$maxAlpha = Math.max(this._$maxAlpha, alphas[idx]);
@@ -670,7 +768,7 @@ export class Graphics
         this._$isBeginning    = true;
 
         // beginPath
-        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$beginFillPath();
 
         this._$fillType     = Graphics.GRADIENT_FILL;
         this._$fillGradient = new GraphicsGradientFill(
@@ -739,8 +837,11 @@ export class Graphics
         this.$recodes = null;
         this._$fills   = null;
         this._$lines   = null;
+        this._$fillMoveIndex = -1;
+        this._$lineMoveIndex = -1;
 
         this.isConfirmed = false;
+        this.$hasStroke  = false;
 
         // 所有DisplayObjectの描画キャッシュを破棄して再描画を画面に反映させる
         graphicsInvalidateOwnerCacheUseCase(this);
@@ -819,16 +920,20 @@ export class Graphics
         // path params
         if (graphics._$fills) {
             this._$fills = graphics._$fills.slice(0);
+            this._$fillMoveIndex = graphics._$fillMoveIndex;
         }
         if (graphics._$lines) {
             this._$lines = graphics._$lines.slice(0);
+            this._$lineMoveIndex = graphics._$lineMoveIndex;
         }
         if (graphics.$recodes) {
             this.$recodes = graphics.$recodes.slice(0);
         }
 
-        this._$buffer    = null;
-        this.isConfirmed = false;
+        this._$buffer       = null;
+        this.isConfirmed    = false;
+        this.$hasStroke     = graphics.$hasStroke;
+        this.$strokeChanged = true;
 
         // 中身が入れ替わったので、所有する DisplayObject の描画キャッシュを破棄する
         graphicsInvalidateOwnerCacheUseCase(this);
@@ -921,9 +1026,17 @@ export class Graphics
         // marge path
         graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
+            if (this._$fills.length === 1) {
+                this._$startPath(this._$fills);
+                this._$fillMoveIndex = 1;
+            }
             this._$fills.push($CUBIC, control_x1, control_y1, control_x2, control_y2, anchor_x, anchor_y);
         }
         if (this._$hasLineEnabled && this._$lines) {
+            if (this._$lines.length === 1) {
+                this._$startPath(this._$lines);
+                this._$lineMoveIndex = 1;
+            }
             this._$lines.push($CUBIC, control_x1, control_y1, control_x2, control_y2, anchor_x, anchor_y);
         }
 
@@ -1005,9 +1118,17 @@ export class Graphics
         // marge path
         graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
+            if (this._$fills.length === 1) {
+                this._$startPath(this._$fills);
+                this._$fillMoveIndex = 1;
+            }
             this._$fills.push($CURVE_TO, control_x, control_y, anchor_x, anchor_y);
         }
         if (this._$hasLineEnabled && this._$lines) {
+            if (this._$lines.length === 1) {
+                this._$startPath(this._$lines);
+                this._$lineMoveIndex = 1;
+            }
             this._$lines.push($CURVE_TO, control_x, control_y, anchor_x, anchor_y);
         }
 
@@ -1045,6 +1166,7 @@ export class Graphics
         );
 
         // marge path
+        graphicsMarkChangedUseCase(this);
         graphicsMargePathService(
             this,
             this._$hasFillEnabled, this._$hasLineEnabled,
@@ -1052,6 +1174,10 @@ export class Graphics
             Graphics.MOVE_TO, x + radius, y,
             Graphics.ARC, x, y, radius
         );
+        if (this._$hasFillEnabled && this._$fills) {
+            // 積んだ MOVE_TO (3 個) と ARC (4 個) の先頭
+            this._$fillMoveIndex = this._$fills.length - 7;
+        }
 
         this._$positionX = x;
         this._$positionY = y;
@@ -1136,19 +1262,19 @@ export class Graphics
             this.$recodes = $getArray();
         }
 
-        if (this._$fills[2] !== this._$fills[this._$fills.length - 2]
-            || this._$fills[3] !== this._$fills[this._$fills.length - 1]
+        // 最後の図形を、その図形の始点へ戻して閉じる
+        const startX = this._$fills[this._$fillMoveIndex + 1];
+        const startY = this._$fills[this._$fillMoveIndex + 2];
+        if (startX !== this._$fills[this._$fills.length - 2]
+            || startY !== this._$fills[this._$fills.length - 1]
         ) {
-            this._$fills.push(
-                Graphics.LINE_TO,
-                this._$fills[2],
-                this._$fills[3]
-            );
+            this._$fills.push(Graphics.LINE_TO, startX, startY);
         }
         this.$recodes.push(...this._$fills);
 
         $poolArray(this._$fills);
         this._$fills = null;
+        this._$fillMoveIndex = -1;
 
         // fill
         switch (this._$fillType) {
@@ -1230,6 +1356,43 @@ export class Graphics
     }
 
     /**
+     * @description 塗りのパスを空の状態から始める
+     *              Starts the fill path from an empty state
+     *
+     * @return {void}
+     * @method
+     * @private
+     */
+    private _$beginFillPath (): void
+    {
+        // 描くものが無いまま終わった塗りは確定されずに残るので、捨ててから始める
+        if (this._$fills) {
+            this._$fills.length = 0;
+        } else {
+            this._$fills = $getArray();
+        }
+        this._$fills.push(Graphics.BEGIN_PATH);
+        this._$fillMoveIndex = -1;
+    }
+
+    /**
+     * @description 移動せずに描き始めたパスに、現在の描画位置を始点として積む。
+     *              パスの要素が 1 個 (BEGIN_PATH だけ) のときに、描画命令を積む前に呼ぶ。
+     *              Pushes the current drawing position as the start point of a path that begins without
+     *              a move. Called before a command is pushed while the path holds BEGIN_PATH only.
+     *
+     * @param  {array} path
+     * @return {void}
+     * @method
+     * @private
+     */
+    private _$startPath (path: any[]): void
+    {
+        path.push($MOVE_TO, this._$positionX, this._$positionY);
+        graphicsCalcFillBoundsService(this, this._$positionX, this._$positionY);
+    }
+
+    /**
      * @description 線のパスに、移動以外の描画命令が含まれているかを返す
      *              Returns whether the line path contains any drawing command other than moves
      *
@@ -1291,6 +1454,7 @@ export class Graphics
             this._$positionX,
             this._$positionY
         );
+        this._$lineMoveIndex = this._$lines.length - 3;
     }
 
     /**
@@ -1311,6 +1475,7 @@ export class Graphics
         if (!this._$hasLineSegment()) {
             $poolArray(this._$lines);
             this._$lines = null;
+            this._$lineMoveIndex = -1;
             return ;
         }
 
@@ -1323,6 +1488,7 @@ export class Graphics
         // clear
         $poolArray(this._$lines);
         this._$lines = null;
+        this._$lineMoveIndex = -1;
 
         // fill
         switch (this._$lineType) {
@@ -1394,17 +1560,13 @@ export class Graphics
             return this;
         }
 
-        if (!this._$lines) {
-            this._$lines = $getArray();
-        }
+        // ここまでに描いた線は、今の種類のまま確定する
+        this._$flushLine();
 
         // start
         this._$maxAlpha       = 1;
         this._$hasLineEnabled = true;
         this._$isBeginning    = true;
-
-        // beginPath
-        this._$lines.push(Graphics.BEGIN_PATH);
 
         this._$lineType   = Graphics.BITMAP_STROKE;
         this._$lineBitmap = new GraphicsBitmapFill(
@@ -1443,17 +1605,13 @@ export class Graphics
             return this;
         }
 
-        if (!this._$lines) {
-            this._$lines = $getArray();
-        }
+        // ここまでに描いた線は、今の種類のまま確定する
+        this._$flushLine();
 
         // setup
         for (let idx: number = 0; idx < alphas.length; ++idx) {
             this._$maxAlpha = Math.max(this._$maxAlpha, alphas[idx]);
         }
-
-        // beginPath
-        this._$lines.push(Graphics.BEGIN_PATH);
 
         this._$lineType     = Graphics.GRADIENT_STROKE;
         this._$lineGradient = new GraphicsGradientFill(
@@ -1502,6 +1660,8 @@ export class Graphics
         // setup
         this._$maxAlpha       = Math.max(this._$maxAlpha, alpha);
         this._$hasLineEnabled = true;
+        this.$hasStroke       = true;
+        this.$strokeChanged   = true;
         this._$isBeginning    = true;
 
         // beginPath
@@ -1512,6 +1672,7 @@ export class Graphics
                 this._$positionX,
                 this._$positionY
             );
+            this._$lineMoveIndex = this._$lines.length - 3;
         } else {
             this._$lines.push(Graphics.BEGIN_PATH);
         }
@@ -1594,9 +1755,17 @@ export class Graphics
         // marge path
         graphicsMarkChangedUseCase(this);
         if (this._$hasFillEnabled && this._$fills) {
+            if (this._$fills.length === 1) {
+                this._$startPath(this._$fills);
+                this._$fillMoveIndex = 1;
+            }
             this._$fills.push($LINE_TO, x, y);
         }
         if (this._$hasLineEnabled && this._$lines) {
+            if (this._$lines.length === 1) {
+                this._$startPath(this._$lines);
+                this._$lineMoveIndex = 1;
+            }
             this._$lines.push($LINE_TO, x, y);
         }
 
@@ -1648,33 +1817,32 @@ export class Graphics
             }
         }
 
-        let duplication = false;
-        if (this._$hasFillEnabled && this._$fills) {
-            const isMove = this._$fills[this._$fills.length - 3] === Graphics.MOVE_TO;
-            if (isMove) {
-                duplication = true;
-                this._$fills[this._$fills.length - 2] = x;
-                this._$fills[this._$fills.length - 1] = y;
+        // 移動が続いたときは、最後の移動だけを残す。塗りと線は別々のパスなので、別々に判定する
+        // (まとめて判定すると、片方だけが移動で終わっているときに、もう片方の始点が欠ける)
+        // Keep only the last of consecutive moves. The fill and the line are separate paths, so each is
+        // checked on its own; a shared check drops the start point of one when only the other ends in a move
+        graphicsMarkChangedUseCase(this);
+        const fills = this._$fills;
+        if (this._$hasFillEnabled && fills) {
+            const index = fills.length - 3;
+            if (index > 0 && this._$fillMoveIndex === index) {
+                fills[index + 1] = x;
+                fills[index + 2] = y;
+            } else {
+                this._$fillMoveIndex = fills.length;
+                fills.push($MOVE_TO, x, y);
             }
         }
 
-        if (this._$hasLineEnabled && this._$lines) {
-            const isMove = this._$lines[this._$lines.length - 3] === Graphics.MOVE_TO;
-            if (isMove) {
-                duplication = true;
-                this._$lines[this._$lines.length - 2] = x;
-                this._$lines[this._$lines.length - 1] = y;
-            }
-        }
-
-        // marge path
-        if (!duplication) {
-            graphicsMarkChangedUseCase(this);
-            if (this._$hasFillEnabled && this._$fills) {
-                this._$fills.push($MOVE_TO, x, y);
-            }
-            if (this._$hasLineEnabled && this._$lines) {
-                this._$lines.push($MOVE_TO, x, y);
+        const lines = this._$lines;
+        if (this._$hasLineEnabled && lines) {
+            const index = lines.length - 3;
+            if (index > 0 && this._$lineMoveIndex === index) {
+                lines[index + 1] = x;
+                lines[index + 2] = y;
+            } else {
+                this._$lineMoveIndex = lines.length;
+                lines.push($MOVE_TO, x, y);
             }
         }
 
@@ -1716,6 +1884,7 @@ export class Graphics
     {
         this._$buffer      = buffer;
         this.isConfirmed   = true;
+        this.$hasStroke    = false;
         this._$isBeginning = true;
         this._$maxAlpha    = 1;
     }

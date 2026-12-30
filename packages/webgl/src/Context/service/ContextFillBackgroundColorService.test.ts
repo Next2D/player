@@ -1,52 +1,56 @@
 import { execute } from "./ContextFillBackgroundColorService";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() =>
+{
+    const calls: unknown[][] = [];
+    return {
+        calls,
+        "gl": {
+            "COLOR": 0x1800,
+            "COLOR_BUFFER_BIT": 0x4000,
+            "STENCIL_BUFFER_BIT": 0x0400,
+            "clearBufferfv": undefined as unknown,
+            "clear": (mask: number): void => { calls.push(["clear", mask]) },
+            "clearColor": (...rgba: number[]): void => { calls.push(["clearColor", ...rgba]) }
+        }
+    };
+});
 
 vi.mock("../../WebGLUtil.ts", async (importOriginal) =>
 {
     const mod = await importOriginal<typeof import("../../WebGLUtil.ts")>();
-    return {
-        ...mod,
-        $gl: {
-            "createTexture": vi.fn(() => "createTexture"),
-            "activeTexture": vi.fn(() => "activeTexture"),
-            "bindTexture": vi.fn(() => "bindTexture"),
-            "texParameteri": vi.fn(() => "texParameteri"),
-            "texStorage2D": vi.fn(() => "texStorage2D"),
-            "getParameter": vi.fn(() => "getParameter"),
-            "pixelStorei": vi.fn(() => "pixelStorei"),
-            "createFramebuffer": vi.fn(() => "createFramebuffer"),
-            "createRenderbuffer": vi.fn(() => "createRenderbuffer"),
-            "bindRenderbuffer": vi.fn(() => "bindRenderbuffer"),
-            "renderbufferStorageMultisample": vi.fn(() => "renderbufferStorageMultisample"),
-            "viewport": vi.fn(() => "viewport"),
-            "renderbufferStorage": vi.fn(() => "renderbufferStorage"),
-            "bindFramebuffer": vi.fn(() => { return "bindFramebuffer" }),
-            "clear": vi.fn(() => { return "clear" }),
-            "clearColor": vi.fn((red, green, blue, alpha) =>
-            {
-                if (red === 1) {
-                    expect(red).toBe(1);
-                    expect(green).toBe(2);
-                    expect(blue).toBe(3);
-                    expect(alpha).toBe(4);
-                } else {
-                    expect(red).toBe(0);
-                    expect(green).toBe(0);
-                    expect(blue).toBe(0);
-                    expect(alpha).toBe(0);
-                }
-            }),
-        }
-    }
+    return { ...mod, "$gl": mocks.gl };
 });
-
 
 describe("ContextFillBackgroundColorService.js method test", () =>
 {
-    it("test case", () =>
+    beforeEach(() =>
     {
+        mocks.calls.length = 0;
+    });
 
+    it("test case - clears the color with clearBufferfv and the stencil with clear", () =>
+    {
+        mocks.gl.clearBufferfv = (buffer: number, index: number, values: Float32Array): void =>
+        {
+            mocks.calls.push(["clearBufferfv", buffer, index, ...values]);
+        };
+        execute(1, 0.5, 0.25, 0.75);
+        expect(mocks.calls).toEqual([
+            ["clearBufferfv", 0x1800, 0, 1, 0.5, 0.25, 0.75],
+            ["clear", 0x0400]
+        ]);
+    });
 
-        execute(1, 2, 3, 4);
+    it("test case - a runtime without clearBufferfv uses clearColor and clear", () =>
+    {
+        mocks.gl.clearBufferfv = undefined;
+        execute(1, 0.5, 0.25, 0.75);
+        expect(mocks.calls).toEqual([
+            ["clearColor", 1, 0.5, 0.25, 0.75],
+            ["clear", 0x4400],
+            ["clearColor", 0, 0, 0, 0]
+        ]);
     });
 });

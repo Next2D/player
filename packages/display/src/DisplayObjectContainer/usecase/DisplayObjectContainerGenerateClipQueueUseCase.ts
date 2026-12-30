@@ -27,7 +27,13 @@ export const execute = <P extends DisplayObjectContainer>(
         : matrix;
 
     const children = display_object_container.children;
-    renderQueue.push2($RENDERER_CONTAINER_TYPE, children.length);
+    renderQueue.push2($RENDERER_CONTAINER_TYPE, 0);
+
+    // 受け手は、ここに書いた数だけ読む。マスクにできないものは積まないので、積んだ数を後から書く
+    // The receiver reads as many entries as written here. Objects that cannot be a mask are not pushed,
+    // so the number actually pushed is written afterwards
+    const lengthOffset = renderQueue.offset - 1;
+    let length = 0;
 
     for (let idx = 0; idx < children.length; idx++) {
 
@@ -45,10 +51,12 @@ export const execute = <P extends DisplayObjectContainer>(
 
             case child.isContainerEnabled:
                 execute(child, tMatrix);
+                length++;
                 break;
 
             case child.isShape:
                 shapeGenerateClipQueueUseCase(child, tMatrix);
+                length++;
                 break;
 
             // text, videoはマスク対象外
@@ -57,6 +65,8 @@ export const execute = <P extends DisplayObjectContainer>(
 
         }
     }
+
+    renderQueue.buffer[lengthOffset] = length;
 
     if (tMatrix !== matrix) {
         Matrix.release(tMatrix);

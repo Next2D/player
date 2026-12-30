@@ -81,22 +81,26 @@ export const execute = (
                 if (context.isPointInPath(hit_object.x, hit_object.y)) {
                     return true;
                 }
-                idx += 6;
+                // type, 色の数, 色 (1 色 5 個), matrix, spread, interpolation, focal
+                idx += 11 + recodes[idx + 1] * 5;
                 continue;
 
             case Graphics.GRADIENT_STROKE:
-                idx += 12;
+                // 塗りの値の前に、thickness, caps, joints, miterLimit が付く
+                idx += 15 + recodes[idx + 5] * 5;
                 continue;
 
             case Graphics.BITMAP_FILL:
                 if (context.isPointInPath(hit_object.x, hit_object.y)) {
                     return true;
                 }
-                idx += 6;
+                // width, height, 画素の長さ, 画素, matrix, repeat, smooth
+                idx += 11 + recodes[idx + 2];
                 continue;
 
             case Graphics.BITMAP_STROKE:
-                idx += 9;
+                // 塗りの値の前に、thickness, caps, joints, miterLimit が付く
+                idx += 15 + recodes[idx + 6];
                 continue;
 
             default:

@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { PipelineManager } from "../../Shader/PipelineManager";
-import { execute as fillAtlas } from "./ContextFillWithStencilService";
-import { execute as fillMain } from "./ContextFillWithStencilMainService";
+import { execute } from "./ContextFillWithStencilService";
 
 // 実行環境が __next2dStencilFill を置いているレンダーパス
 const createNativePass = (): GPURenderPassEncoder & { __next2dStencilFill: ReturnType<typeof vi.fn> } =>
@@ -26,7 +25,7 @@ const createPipelineManager = (missing: string = ""): PipelineManager =>
 const vertexBuffer = { "label": "vertexBuffer" } as unknown as GPUBuffer;
 const bindGroup = { "label": "bindGroup" } as unknown as GPUBindGroup;
 
-describe("ContextFillWithStencilService / ContextFillWithStencilMainService (the runtime provides __next2dStencilFill)", () =>
+describe("ContextFillWithStencilService (the runtime provides __next2dStencilFill)", () =>
 {
     beforeEach(() =>
     {
@@ -36,7 +35,7 @@ describe("ContextFillWithStencilService / ContextFillWithStencilMainService (the
     it("should perform both passes of an atlas fill with one call into the runtime", () =>
     {
         const pass = createNativePass();
-        fillAtlas(pass, createPipelineManager(), vertexBuffer, 12, bindGroup, 512);
+        execute(pass, createPipelineManager(), vertexBuffer, 12, bindGroup, 512, "atlas");
 
         expect(pass.__next2dStencilFill).toHaveBeenCalledTimes(1);
         const args = pass.__next2dStencilFill.mock.calls[0];
@@ -54,7 +53,7 @@ describe("ContextFillWithStencilService / ContextFillWithStencilMainService (the
     it("should perform both passes of a main fill with one call into the runtime", () =>
     {
         const pass = createNativePass();
-        fillMain(pass, createPipelineManager(), vertexBuffer, 24, bindGroup, 256);
+        execute(pass, createPipelineManager(), vertexBuffer, 24, bindGroup, 256, "main");
 
         expect(pass.__next2dStencilFill).toHaveBeenCalledTimes(1);
         const args = pass.__next2dStencilFill.mock.calls[0];
@@ -68,14 +67,14 @@ describe("ContextFillWithStencilService / ContextFillWithStencilMainService (the
     {
         // 塗りのパイプラインが無い: 従来どおり、ステンシルへの書き込みだけを行う
         const withoutFill = createNativePass();
-        fillAtlas(withoutFill, createPipelineManager("stencil_fill_atlas"), vertexBuffer, 12, bindGroup, 0);
+        execute(withoutFill, createPipelineManager("stencil_fill_atlas"), vertexBuffer, 12, bindGroup, 0, "atlas");
         expect(withoutFill.__next2dStencilFill).not.toHaveBeenCalled();
         expect(withoutFill.setPipeline).toHaveBeenCalledTimes(1);
         expect(withoutFill.draw).toHaveBeenCalledTimes(1);
 
         // 書き込みのパイプラインが無い: 従来どおり、塗りだけを行う
         const withoutWrite = createNativePass();
-        fillMain(withoutWrite, createPipelineManager("stencil_write_main"), vertexBuffer, 12, bindGroup, 0);
+        execute(withoutWrite, createPipelineManager("stencil_write_main"), vertexBuffer, 12, bindGroup, 0, "main");
         expect(withoutWrite.__next2dStencilFill).not.toHaveBeenCalled();
         expect(withoutWrite.setPipeline).toHaveBeenCalledTimes(1);
         expect(withoutWrite.draw).toHaveBeenCalledTimes(1);

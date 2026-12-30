@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Complex Blend Batch</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 背景を読むブレンドと普通の図形を混ぜて重ねる。
+    // &split を付けると、間にブレンドの違う点を挟んで、まとめずに 1 つずつ描かせる。
+    // どちらも同じ絵にならなければならない
+    window.addEventListener("DOMContentLoaded", async () => {
+        const params = new URLSearchParams(location.search);
+        const scene = params.get("scene");
+        const split = params.has("split");
+        // grid: 重ならない格子に、全種類のブレンドを拡大・回転・画面からのはみ出しを混ぜて並べる
+        const grid = scene.startsWith("grid");
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#e8d8c0" });
+        const { Shape, Sprite } = next2d.display;
+        const { TextField } = next2d.text;
+
+        let seed = 7;
+        const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+        const modes = {
+            "sparse": ["normal", "multiply"],
+            "dense": ["normal", "multiply", "overlay"],
+            "modes": ["multiply", "overlay", "darken", "lighten", "hardlight", "difference", "invert", "subtract"],
+            "mixed": ["normal", "multiply", "add", "screen", "difference"]
+        }[scene === "layer" || scene === "mask" || scene === "record" ? "dense" : grid ? "modes" : scene] || ["normal"];
+        const count = scene === "sparse" || grid ? 60 : 110;
+
+        // 黒の加算は色を変えないが、ブレンドが切り替わるので、それまでの分が描き出される。
+        // 透明なレイヤーでは不透明な黒い点になるので、ほかの図形が届かない左下の隅に置き、
+        // まとめるときも 1 つは置いて条件を揃える
+        const createDot = () => {
+            const dot = new Shape();
+            // grid には普通の図形が無く、加算の点では区切れない。白の乗算も色を変えず、
+            // 点どうしが重なるので、前の点を含むそれまでの分が必ず描き出される
+            dot.graphics.beginFill(grid ? 0xffffff : 0).drawRect(0, 0, 2, 2).endFill();
+            dot.y = grid ? 300 : 318;
+            dot.blendMode = grid ? "multiply" : "add";
+            return dot;
+        };
+
+        const map = root.addChild(new Sprite());
+        map.addChild(createDot());
+        for (let idx = 0; idx < count; ++idx) {
+            let object;
+            if (idx % 9 === 8) {
+                object = new TextField();
+                object.text = `text ${idx}`;
+                if (grid) {
+                    // 既定の幅のままだと隣と重なり、まとまりが切れる
+                    object.width = 40;
+                    object.height = 20;
+                }
+            } else {
+                object = new Shape();
+                object.graphics.beginFill(random() * 0xffffff | 0, 0.5 + random() / 2);
+                idx % 2 ? object.graphics.drawCircle(14, 14, 14) : object.graphics.drawRect(0, 0, 30, 22);
+                object.graphics.endFill();
+            }
+            if (scene === "sparse") {
+                object.x = 8 + idx % 10 * 47;
+                object.y = 8 + (idx / 10 | 0) * 50;
+            } else if (grid) {
+                object.x = -10 + idx % 10 * 50 + (idx % 7) / 7;
+                object.y = -8 + (idx / 10 | 0) * 52 + (idx % 5) / 5;
+                if (idx % 3 === 1) {
+                    object.scaleX = object.scaleY = 0.8;
+                    object.rotation = idx * 25;
+                    object.x += 15;
+                    object.y += 15;
+                }
+            } else {
+                object.x = -15 + random() * 480;
+                object.y = -15 + random() * 270;
+                object.rotation = idx % 3 ? 0 : random() * 360;
+                object.scaleX = idx % 4 ? 1 : -1.3;
+            }
+            object.alpha = idx % 5 ? 1 : 0.6;
+            object.blendMode = modes[idx % modes.length];
+            // record: 使い回しの対象になる、普通の図形だけの入れ物を間に挟む
+            if (scene === "record" && idx % 11 === 5) {
+                const box = map.addChild(new Sprite());
+                for (let i = 0; i < 16; ++i) {
+                    const child = new Shape();
+                    child.graphics.beginFill(0x336699 + i * 999).drawRect(0, 0, 12, 12).endFill();
+                    child.x = idx * 3 + i % 4 * 24;
+                    child.y = idx * 1.8 + (i / 4 | 0) * 18;
+                    box.addChild(child);
+                }
+            }
+            map.addChild(object);
+            if (split) {
+                map.addChild(createDot());
+            }
+        }
+        if (scene === "layer" || scene === "grid-layer") {
+            map.blendMode = "layer";
+            map.alpha = 0.8;
+        }
+        if (scene === "mask" || scene === "grid-mask") {
+            const mask = new Shape();
+            mask.graphics.beginFill(0).drawCircle(240, 160, 140).endFill();
+            map.mask = mask;
+        }
+
+        // record では中の入れ物だけが使い回されるように、外側の入れ物を毎フレーム変える
+        const mover = (scene === "record" ? map : root).addChild(new Shape());
+        mover.graphics.beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill();
+        const frames = window.frames = async (length) => {
+            for (let idx = 0; idx < length; ++idx) {
+                mover.x = idx % 30;
+                await new Promise((resolve) => { requestAnimationFrame(resolve) });
+            }
+            mover.x = 0;
+        };
+        await frames(20);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

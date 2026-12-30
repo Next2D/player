@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>Next2D E2E - Line Mask</title>
+    <script defer type="module" src="/src/index.ts"></script>
+    <style>
+        body { margin: 0; padding: 0; background: #333333; }
+    </style>
+</head>
+<body>
+<script type="module">
+    // 線を含むマスク。塗りの内側だけが残り、線はどの種類でもマスクの形に影響しないこと。
+    // ?scene=線の種類-並び で場面を選ぶ
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(480, 320, 60, { "bgColor": "#ffffff" });
+        const { Shape, Sprite, BitmapData } = next2d.display;
+        const { Matrix } = next2d.geom;
+        const [line, order] = new URLSearchParams(location.search).get("scene").split("-");
+
+        const colors = Array.from({ "length": 8 }, (_, index) => index * 0x1f1f1f);
+        const setLine = (graphics) => {
+            graphics.lineStyle(4, 0x000000);
+            if (line.startsWith("gradient") || line.startsWith("radial")) {
+                const count = +line.replace(/\D/g, "");
+                const matrix = new Matrix();
+                matrix.createGradientBox(100, 100, 0, 0, 0);
+                graphics.lineGradientStyle(
+                    line.startsWith("radial") ? "radial" : "linear",
+                    colors.slice(0, count), colors.slice(0, count).map(() => 1),
+                    colors.slice(0, count).map((_, index) => Math.round(index * 255 / (count - 1))),
+                    line.startsWith("radial") ? matrix : null
+                );
+            } else if (line === "bitmap") {
+                const bitmap = new BitmapData(4, 4);
+                bitmap.buffer = new Uint8Array(64).fill(255);
+                graphics.lineBitmapStyle(bitmap);
+            }
+            return graphics;
+        };
+
+        // 塗りは左 (20-120) と右 (220-320)。中央 (130-210) には線だけの四角がある
+        const mask = new Shape();
+        const graphics = mask.graphics;
+        const left = () => graphics.beginFill(0).drawRect(20, 20, 100, 100).endFill();
+        const right = () => graphics.beginFill(0x111111).drawRect(220, 20, 100, 100).endFill();
+        const lineOnly = () => setLine(graphics).drawRect(130, 20, 80, 100).endLine();
+        if (order === "first") {
+            lineOnly();
+            left();
+            right();
+        } else if (order === "middle") {
+            left();
+            lineOnly();
+            right();
+        } else if (order === "last") {
+            left();
+            right();
+            lineOnly();
+        } else if (order === "both") {
+            // 塗りと線を同時に付けた四角の後に、塗りだけの四角
+            setLine(graphics);
+            left();
+            graphics.endLine();
+            right();
+        }
+
+        const container = new Sprite();
+        container.mask = mask;
+        const content = new Shape();
+        content.graphics.beginFill(0xff0000).drawRect(0, 0, 480, 160).endFill();
+        container.addChild(content);
+        root.addChild(container);
+
+        // マスクの後ろの表示
+        const after = new Shape();
+        after.graphics.beginFill(0x0000ff).drawRect(20, 200, 100, 100).endFill();
+        root.addChild(after);
+        window.__E2E_RENDER_COMPLETE__ = true;
+    });
+</script>
+</body>
+</html>

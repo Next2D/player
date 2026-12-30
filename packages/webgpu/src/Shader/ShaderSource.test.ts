@@ -7,8 +7,13 @@ describe("cached color transform output", () =>
     {
         const fused = ShaderSource.getCachedColorTransformFragmentShader();
         const legacy = ShaderSource.getColorTransformFragmentShader();
-        expect(fused).toContain("return unpack4x8unorm(pack4x8unorm(color));");
-        expect(fused.replace("unpack4x8unorm(pack4x8unorm(color))", "color")).toBe(legacy);
+        expect(fused).toContain("unpack4x8unorm(pack4x8unorm(");
+        expect(legacy).not.toContain("unpack4x8unorm");
+
+        // 色変換の式は、中間テクスチャに描くときと同じ
+        const formula = "color = clamp(color * ct.mul + ct.add, vec4<f32>(0.0), vec4<f32>(1.0));";
+        expect(fused).toContain(formula);
+        expect(legacy).toContain(formula);
     });
 });
 
@@ -792,49 +797,6 @@ describe("ShaderSource", () =>
         });
     });
 
-    describe("getNodeClearVertexShader", () =>
-    {
-        it("should return a valid WGSL vertex shader string", () =>
-        {
-            const shader = ShaderSource.getNodeClearVertexShader();
-
-            expect(typeof shader).toBe("string");
-            expect(shader.length).toBeGreaterThan(0);
-        });
-
-        it("should contain @vertex attribute", () =>
-        {
-            const shader = ShaderSource.getNodeClearVertexShader();
-
-            expect(shader).toContain("@vertex");
-        });
-    });
-
-    describe("getNodeClearFragmentShader", () =>
-    {
-        it("should return a valid WGSL fragment shader string", () =>
-        {
-            const shader = ShaderSource.getNodeClearFragmentShader();
-
-            expect(typeof shader).toBe("string");
-            expect(shader.length).toBeGreaterThan(0);
-        });
-
-        it("should contain @fragment attribute", () =>
-        {
-            const shader = ShaderSource.getNodeClearFragmentShader();
-
-            expect(shader).toContain("@fragment");
-        });
-
-        it("should return transparent color", () =>
-        {
-            const shader = ShaderSource.getNodeClearFragmentShader();
-
-            expect(shader).toContain("vec4<f32>(0.0, 0.0, 0.0, 0.0)");
-        });
-    });
-
     describe("getPositionedTextureVertexShader", () =>
     {
         it("should return a valid WGSL vertex shader string", () =>
@@ -897,7 +859,6 @@ describe("ShaderSource", () =>
             { name: "getGradientFillVertexShader", fn: () => ShaderSource.getGradientFillVertexShader() },
             { name: "getBitmapFillVertexShader", fn: () => ShaderSource.getBitmapFillVertexShader() },
             { name: "getBlurFilterVertexShader", fn: () => ShaderSource.getBlurFilterVertexShader() },
-            { name: "getNodeClearVertexShader", fn: () => ShaderSource.getNodeClearVertexShader() },
             { name: "getPositionedTextureVertexShader", fn: () => ShaderSource.getPositionedTextureVertexShader() }
         ];
 
@@ -921,7 +882,6 @@ describe("ShaderSource", () =>
             { name: "getGradientGlowFilterFragmentShader", fn: () => ShaderSource.getGradientGlowFilterFragmentShader() },
             { name: "getGradientBevelFilterFragmentShader", fn: () => ShaderSource.getGradientBevelFilterFragmentShader() },
             { name: "getBevelFilterFragmentShader", fn: () => ShaderSource.getBevelFilterFragmentShader() },
-            { name: "getNodeClearFragmentShader", fn: () => ShaderSource.getNodeClearFragmentShader() },
             { name: "getPositionedTextureFragmentShader", fn: () => ShaderSource.getPositionedTextureFragmentShader() }
         ];
 

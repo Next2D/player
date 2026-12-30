@@ -20,6 +20,9 @@ export class FrameBufferManager
     private idCounter: { "nextId": number; "textureId": number; "stencilId": number };
     private texturePool: TexturePool;
     private pendingReleases: IAttachmentObject[] = [];
+    private deferredColorView: GPUTextureView | null = null;
+    private readonly deferredColor: GPUColorDict = { "r": 0, "g": 0, "b": 0, "a": 0 };
+    private readonly deferredStencilViews: WeakSet<GPUTextureView> = new WeakSet();
 
     /**
      * @description FrameBufferManagerのコンストラクタ
@@ -131,7 +134,10 @@ export class FrameBufferManager
         load_op: GPULoadOp = "clear",
         resolve_target: GPUTextureView | null = null
     ): GPURenderPassDescriptor {
-        return frameBufferManagerCreateRenderPassDescriptorService(view, r, g, b, a, load_op, resolve_target);
+        return this.applyDeferredClear(
+            frameBufferManagerCreateRenderPassDescriptorService(view, r, g, b, a, load_op, resolve_target),
+            view, null
+        );
     }
 
     /**
@@ -151,13 +157,106 @@ export class FrameBufferManager
         stencil_load_op: GPULoadOp = "clear",
         resolve_target: GPUTextureView | null = null
     ): GPURenderPassDescriptor {
-        return frameBufferManagerCreateStencilRenderPassDescriptorService(
-            color_view,
-            stencil_view,
-            color_load_op,
-            stencil_load_op,
-            resolve_target
+        return this.applyDeferredClear(
+            frameBufferManagerCreateStencilRenderPassDescriptorService(
+                color_view,
+                stencil_view,
+                color_load_op,
+                stencil_load_op,
+                resolve_target
+            ),
+            color_view, stencil_view
         );
+    }
+
+    /**
+     * @description カラーのクリアを、次にこのビューへ描くパスまで遅らせる。クリアだけのパスを開かず、
+     *              そのパスの読み込み (load) をクリアに置き換える。
+     *              描画パス以外で読む前には flushDeferredColorClear を呼ぶこと。
+     *              Defers a color clear to the next pass that draws into the view. Instead of opening a
+     *              clear-only pass, the load of that pass becomes the clear.
+     *              Call flushDeferredColorClear before reading the texture outside of a render pass.
+     *
+     * @param  {GPUTextureView} view - カラーテクスチャビュー / Color texture view
+     * @param  {number} r - クリアカラーR値 / Clear color R value
+     * @param  {number} g - クリアカラーG値 / Clear color G value
+     * @param  {number} b - クリアカラーB値 / Clear color B value
+     * @param  {number} a - クリアカラーA値 / Clear color A value
+     * @return {void}
+     */
+    deferColorClear(view: GPUTextureView, r: number, g: number, b: number, a: number): void
+    {
+        this.deferredColorView = view;
+        this.deferredColor.r = r;
+        this.deferredColor.g = g;
+        this.deferredColor.b = b;
+        this.deferredColor.a = a;
+    }
+
+    /**
+     * @description ステンシルのクリアを、次にこのビューを使うパスまで遅らせる
+     *              Defers a stencil clear to the next pass that uses the view
+     *
+     * @param  {GPUTextureView} view - ステンシルテクスチャビュー / Stencil texture view
+     * @return {void}
+     */
+    deferStencilClear(view: GPUTextureView): void
+    {
+        this.deferredStencilViews.add(view);
+    }
+
+    /**
+     * @description このビューのカラーのクリアが残っていれば、クリアだけのパスを開いて済ませる
+     *              Runs a clear-only pass when a color clear of the view is still deferred
+     *
+     * @param  {GPUCommandEncoder} command_encoder - コマンドエンコーダ / Command encoder
+     * @param  {GPUTextureView} view - カラーテクスチャビュー / Color texture view
+     * @return {void}
+     */
+    flushDeferredColorClear(command_encoder: GPUCommandEncoder, view: GPUTextureView): void
+    {
+        if (this.deferredColorView === view) {
+            command_encoder.beginRenderPass(
+                this.createRenderPassDescriptor(view, 0, 0, 0, 0, "load")
+            ).end();
+        }
+    }
+
+    /**
+     * @description 遅らせているクリアがあれば、パスの読み込みを置き換える
+     *              Replaces the loads of the pass with the deferred clears, if any
+     *
+     * @param  {GPURenderPassDescriptor} descriptor - 書き換える記述子 / Descriptor to rewrite
+     * @param  {GPUTextureView} color_view - カラーテクスチャビュー / Color texture view
+     * @param  {GPUTextureView | null} stencil_view - ステンシルテクスチャビュー / Stencil texture view
+     * @return {GPURenderPassDescriptor}
+     */
+    private applyDeferredClear(
+        descriptor: GPURenderPassDescriptor,
+        color_view: GPUTextureView,
+        stencil_view: GPUTextureView | null
+    ): GPURenderPassDescriptor {
+
+        if (this.deferredColorView === color_view) {
+            this.deferredColorView = null;
+
+            // もともとクリアするパスなら、遅らせた分は要らない
+            const attachment = (descriptor.colorAttachments as GPURenderPassColorAttachment[])[0];
+            if (attachment.loadOp === "load") {
+                const color = attachment.clearValue as GPUColorDict;
+                color.r = this.deferredColor.r;
+                color.g = this.deferredColor.g;
+                color.b = this.deferredColor.b;
+                color.a = this.deferredColor.a;
+                attachment.loadOp = "clear";
+            }
+        }
+
+        if (stencil_view && this.deferredStencilViews.delete(stencil_view)) {
+            (descriptor.depthStencilAttachment as GPURenderPassDepthStencilAttachment).stencilLoadOp = "clear";
+        }
+
+        return descriptor;
     }
 
     /**
@@ -257,8 +356,10 @@ export class FrameBufferManager
     flushPendingReleases(): void
     {
         for (const att of this.pendingReleases) {
-            if (att.texture) {
-                this.texturePool.release(att.texture.resource);
+            // 入れ物のレイヤーのように、プールを通さずに作ったテクスチャは破棄する
+            // Textures made outside the pool, such as container layers, are destroyed
+            if (att.texture && !this.texturePool.release(att.texture.resource)) {
+                att.texture.resource.destroy();
             }
             if (att.msaaTexture) {
                 att.msaaTexture.resource.destroy();

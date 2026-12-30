@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>E2E: 9 分割の塗りと線</title>
+    <style>* { margin: 0; padding: 0; } body { background: #fff; overflow: hidden; }</style>
+    <script defer type="module" src="/src/index.ts"></script>
+</head>
+<body>
+<script type="module">
+// 左: 60x40 の図形を 9 分割で引き伸ばしたもの。右: 最初から引き伸ばした後の大きさで描いたもの。
+// 角の大きさは変わらないので、左右は同じ絵になる。模様は縦方向だけに変化し、横だけに伸ばすので、模様も一致する
+window.addEventListener("DOMContentLoaded", async () => {
+    const root = await next2d.createRootMovieClip(480, 400, 60, { "bgColor": "#ffffff" });
+    const { Shape, Sprite, BitmapData } = next2d.display;
+    const { Matrix, Rectangle } = next2d.geom;
+    const params = new URLSearchParams(location.search);
+
+    const parent = root.addChild(new Sprite());
+    parent.scaleX = parent.scaleY = Number(params.get("scale") || 1);
+
+    const stripe = new BitmapData(4, 40);
+    const pixels = new Uint8Array(4 * 40 * 4);
+    for (let idx = 0; idx < 160; ++idx) {
+        const isRed = Math.floor(idx / 4) % 20 < 10;
+        pixels.set(isRed ? [220, 40, 40, 255] : [40, 40, 220, 255], idx * 4);
+    }
+    stripe.buffer = pixels;
+
+    const matrix = new Matrix();
+    matrix.createGradientBox(40, 40, Math.PI / 2, 0, 0);
+    const gradient = ["linear", ["#ff0000", "#0000ff"], [1, 1], [0, 255], matrix];
+
+    const fills = {
+        "solid": (g) => g.beginFill("#3366ff"),
+        "gradient": (g) => g.beginGradientFill(...gradient),
+        "bitmap": (g) => g.beginBitmapFill(stripe, null, true, false),
+        "line": (g) => g.lineStyle(2, "#cc3300"),
+        "gradientLine": (g) => {
+            g.lineStyle(2, "#000000");
+            g.lineGradientStyle(...gradient);
+        },
+        "bitmapLine": (g) => {
+            g.lineStyle(2, "#000000");
+            g.lineBitmapStyle(stripe, null, true, false);
+        }
+    };
+
+    window.__regions = {};
+    const add = (name, y, scale_y) => {
+        const isLine = name.toLowerCase().includes("line");
+        const inset = isLine ? 2 : 0;
+
+        const target = parent.addChild(new Shape());
+        fills[name](target.graphics);
+        target.graphics.drawRoundRect(inset, inset, 60 - inset * 2, 40 - inset * 2, 16);
+        target.scale9Grid = new Rectangle(12, 12, 36, 16);
+        target.x = 20;
+        target.y = y;
+        target.scaleX = 2;
+        target.scaleY = scale_y;
+
+        // 図形の範囲は、線の外側に太さの分 (2) を足した 0〜60, 0〜40。線の位置も引き伸ばされない
+        const expected = parent.addChild(new Shape());
+        fills[name](expected.graphics);
+        expected.graphics.drawRoundRect(inset, inset, 120 - inset * 2, 40 * scale_y - inset * 2, 16);
+        expected.x = 260;
+        expected.y = y;
+
+        window.__regions[name] = [16, y - 3, 128, 40 * scale_y + 6];
+    };
+
+    add("solid", 10, 2);
+    add("line", 100, 2);
+    add("gradient", 190, 1);
+    add("bitmap", 240, 1);
+    add("gradientLine", 290, 1);
+    add("bitmapLine", 340, 1);
+    window.__E2E_RENDER_COMPLETE__ = true;
+});
+</script>
+</body>
+</html>

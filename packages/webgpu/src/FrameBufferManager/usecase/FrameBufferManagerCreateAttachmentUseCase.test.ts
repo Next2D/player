@@ -35,7 +35,7 @@ describe("FrameBufferManagerCreateAttachmentUseCase", () =>
 
     describe("attachment creation", () =>
     {
-        it.each(["main", "atlas_0"])("only makes main MSAA color sampleable: %s", name =>
+        it.each(["main", "temp_layer"])("only makes main MSAA color sampleable: %s", name =>
         {
             const device = createMockDevice();
             execute(device, "bgra8unorm", new Map(), name, 32, 32, true, false,
@@ -225,7 +225,7 @@ describe("FrameBufferManagerCreateAttachmentUseCase", () =>
 
     describe("stencil buffer", () =>
     {
-        it("should create stencil buffer for atlas", () =>
+        it("should not create stencil nor MSAA buffers for atlas, which only receives copies", () =>
         {
             const device = createMockDevice();
             const attachments = new Map<string, IAttachmentObject>();
@@ -236,7 +236,10 @@ describe("FrameBufferManagerCreateAttachmentUseCase", () =>
                 "atlas", 256, 256, false, false, idCounter
             );
 
-            expect(result.stencil).not.toBeNull();
+            expect(result.stencil).toBeNull();
+            expect(result.msaa).toBe(false);
+            expect(result.msaaTexture).toBeNull();
+            expect(result.msaaStencil).toBeNull();
         });
 
         it("should create stencil buffer for main", () =>
@@ -267,38 +270,13 @@ describe("FrameBufferManagerCreateAttachmentUseCase", () =>
             expect(result.stencil).toBeNull();
         });
 
-        it("shares the single-sample stencil between MSAA atlas pages, but not otherwise", () =>
-        {
-            // ページごとに別の GPUTexture を返す
-            const device = {
-                "createShaderModule": vi.fn(() => ({})),
-                "createRenderPipeline": vi.fn(() => ({ getBindGroupLayout: vi.fn() })),
-                "createTexture": vi.fn(() => ({ "createView": vi.fn(() => ({})) }))
-            } as unknown as GPUDevice;
-            const idCounter = { nextId: 1, textureId: 1, stencilId: 1 };
-            const create = (name: string, msaa: boolean): IAttachmentObject =>
-                execute(device, "bgra8unorm", new Map(), name, 256, 256, msaa, false, idCounter);
-
-            // MSAA のアトラスは MSAA のステンシルへ描くので、単一サンプルのほうは目印だけ: 共有する
-            const first = create("atlas_0", true);
-            const second = create("atlas_1", true);
-            expect(second.stencil?.resource).toBe(first.stencil?.resource);
-            expect(second.msaaStencil?.resource).toBe(first.msaaStencil?.resource);
-            expect(second.stencil?.resource).not.toBe(second.msaaStencil?.resource);
-
-            // MSAA でなければ、そのステンシルへ描くのでページごとに持つ
-            const third = create("atlas_2", false);
-            const fourth = create("atlas_3", false);
-            expect(fourth.stencil?.resource).not.toBe(third.stencil?.resource);
-        });
-
         it("should use stencil8 format for stencil buffer", () =>
         {
             const device = createMockDevice();
             const attachments = new Map<string, IAttachmentObject>();
             const idCounter = { nextId: 1, textureId: 1, stencilId: 1 };
 
-            execute(device, "bgra8unorm", attachments, "atlas", 256, 256, false, false, idCounter);
+            execute(device, "bgra8unorm", attachments, "main", 256, 256, false, false, idCounter);
 
             expect(device.createTexture).toHaveBeenCalledWith(
                 expect.objectContaining({

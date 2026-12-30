@@ -8,6 +8,8 @@ import {
     $getAtlasAttachmentObject,
     $getAtlasAttachmentObjectByIndex
 } from "../../AtlasManager";
+import { $cacheStore } from "@next2d/cache";
+import type { IFilterResultState } from "../../interface/IFilterResultState";
 import { $offset } from "../../Filter/FilterOffset";
 import { WebGPUUtil } from "../../WebGPUUtil";
 import { execute as filterApplyBlurFilterUseCase } from "../../Filter/BlurFilter/FilterApplyBlurFilterUseCase";
@@ -19,7 +21,10 @@ import { execute as filterApplyConvolutionFilterUseCase } from "../../Filter/Con
 import { execute as filterApplyGradientBevelFilterUseCase } from "../../Filter/GradientBevelFilter/FilterApplyGradientBevelFilterUseCase";
 import { execute as filterApplyGradientGlowFilterUseCase } from "../../Filter/GradientGlowFilter/FilterApplyGradientGlowFilterUseCase";
 import { execute as filterApplyDisplacementMapFilterUseCase } from "../../Filter/DisplacementMapFilter/FilterApplyDisplacementMapFilterUseCase";
+import { execute as filterStretchToViewUseCase } from "../../Filter/usecase/FilterStretchToViewUseCase";
 import { execute as blendApplyComplexBlendUseCase } from "../../Blend/usecase/BlendApplyComplexBlendUseCase";
+import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
+import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
 import {
     $isMaskTestEnabled,
     $getMaskStencilReference
@@ -87,7 +92,7 @@ const $Y_FLIP_UNIFORM = new Float32Array([1, -1, 0, 1]);
  * @param {Float32Array} ct カラートランスフォーム配列 / Color transform array
  * @return {boolean} 恒等変換の場合true / True if identity transform
  */
-const $isIdentityColorTransform = (ct: Float32Array): boolean => {
+export const $isIdentityColorTransform = (ct: Float32Array): boolean => {
     return ct[0] === 1 && ct[1] === 1 && ct[2] === 1 && ct[3] === 1
         && ct[4] === 0 && ct[5] === 0 && ct[6] === 0 && ct[7] === 0;
 };
@@ -117,7 +122,7 @@ const $applyColorTransform = (
     }
 
     // uniform: mul(vec4) + add(vec4) = 32 bytes
-    // add値は0-255スケールの生値をそのまま渡す（WebGLのフィルターCTパスと同じ）
+    // add値は renderer で 0〜1 に直されている
     $uniform8[0] = color_transform[0];
     $uniform8[1] = color_transform[1];
     $uniform8[2] = color_transform[2];
@@ -202,7 +207,7 @@ const $getTextureFromNode = (
  * @param {IBlendMode} blend_mode ブレンドモード / Blend mode
  * @return {boolean} シンプルブレンドモードの場合true / True if simple blend mode
  */
-const $isSimpleBlendMode = (blend_mode: IBlendMode): boolean => {
+export const $isSimpleBlendMode = (blend_mode: IBlendMode): boolean => {
     return $SIMPLE_BLEND_MODES.has(blend_mode);
 };
 
@@ -229,7 +234,9 @@ const $copyMainAttachmentRegion = (
     const dstAttachment = config.frameBufferManager.createTemporaryAttachment(width, height);
 
     // レンダーパスでコピー（フォーマット変換: bgra8unorm -> rgba8unorm）
-    const pipeline = config.pipelineManager.getPipeline("complex_blend_copy");
+    // フィルター結果と同じ上下の向きで読む。complex_blend_copy は上下が逆になり、背景が裏返る
+    // Read in the same vertical direction as the filter result; complex_blend_copy flips the backdrop
+    const pipeline = config.pipelineManager.getPipeline("texture_copy_rgba8");
     const bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
 
     if (!pipeline || !bindGroupLayout || !main_attachment.texture || !dstAttachment.texture) {
@@ -290,14 +297,9 @@ const $drawBlendResultToMain = (
     x: number,
     y: number
 ): void => {
-    // フィルター＋複雑なブレンド用のパイプライン（Y軸反転あり）を使用
-    // MSAA有効時はMSAA版パイプラインを使用してmsaaTextureに描画→texture.viewにresolve
-    const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-    const pipelineName = useMsaa ? "filter_complex_blend_output_msaa" : "filter_complex_blend_output";
-    const pipeline = config.pipelineManager.getPipeline(pipelineName);
     const bindGroupLayout = config.pipelineManager.getBindGroupLayout("positioned_texture");
 
-    if (!pipeline || !bindGroupLayout || !src_attachment.texture || !main_attachment.texture) {
+    if (!bindGroupLayout || !src_attachment.texture || !main_attachment.texture) {
         return;
     }
 
@@ -322,23 +324,14 @@ const $drawBlendResultToMain = (
         "entries": $entries3
     });
 
-    // メインアタッチメントへの描画（loadで既存内容を保持）
-    // MSAA有効時はmsaaTextureに描画してtexture.viewにresolve
-    const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture.view;
-    // リゾルブ遅延: 書き込みパスでは解決しない
-    const resolveTarget = null;
-    if (useMsaa) {
-        main_attachment.msaaDirty = true;
-    }
-    const renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
-        colorView,
-        0, 0, 0, 0,
-        "load",
-        resolveTarget
+    // フィルター＋複雑なブレンド用のパイプライン（Y軸反転あり）で、既存の内容の上に描画
+    const passEncoder = maskBeginOutputPassService(
+        config.commandEncoder, config.frameBufferManager, config.pipelineManager,
+        main_attachment, "filter_complex_blend_output"
     );
-
-    const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);
-    passEncoder.setPipeline(pipeline);
+    if (!passEncoder) {
+        return;
+    }
     passEncoder.setBindGroup(0, bindGroup);
     passEncoder.draw(6, 1, 0, 0);
     passEncoder.end();
@@ -349,23 +342,23 @@ const $drawBlendResultToMain = (
  *              Draws filter result to the main canvas
  * @param {ILocalFilterConfig} config フィルター設定 / Filter configuration
  * @param {IAttachmentObject} filter_attachment フィルターアタッチメント / Filter attachment
- * @param {Float32Array} color_transform カラートランスフォーム配列 / Color transform array
  * @param {IBlendMode} blend_mode ブレンドモード / Blend mode
  * @param {number} x X座標 / X coordinate
  * @param {number} y Y座標 / Y coordinate
  * @param {GPUTextureView} _main_texture_view メインテクスチャビュー（未使用） / Main texture view (unused)
  * @param {BufferManager} _buffer_manager バッファマネージャ（未使用） / Buffer manager (unused)
+ * @param {GPURenderPassEncoder | null} open_pass 描き込み先の開いているパス。無ければここで開いて閉じる / Open pass to draw into; without it, a pass is opened and ended here
  * @return {void}
  */
 const $drawFilterToMain = (
     config: ILocalFilterConfig,
     filter_attachment: IAttachmentObject,
-    color_transform: Float32Array,
     blend_mode: IBlendMode,
     x: number,
     y: number,
     _main_texture_view: GPUTextureView,
-    _buffer_manager: BufferManager
+    _buffer_manager: BufferManager,
+    open_pass: GPURenderPassEncoder | null = null
 ): void => {
     // メインアタッチメントに描画
     // コンテナレイヤー内ではconfig.mainAttachmentがコンテナのテンポラリアタッチメントを指す
@@ -413,7 +406,7 @@ const $drawFilterToMain = (
 
     // シンプルなブレンドモードの場合
     if ($isSimpleBlendMode(blend_mode)) {
-        // MSAA有効時はMSAA版パイプラインを使用してmsaaTextureに描画→texture.viewにresolve
+        // MSAA有効時はMSAA版パイプラインを使用してmsaaTextureに描画
         const useMsaa = mainAttachment.msaa && mainAttachment.msaaTexture?.view;
 
         // マスクが有効かチェック
@@ -423,40 +416,40 @@ const $drawFilterToMain = (
 
         // ブレンドモードに応じたパイプラインを選択
         let pipelineName: string;
-        if (useStencil) {
-            // マスク有効時はステンシルテスト付きパイプラインを使用
-            pipelineName = useMsaa ? "filter_output_masked_msaa" : "filter_output_masked";
-        } else {
-            switch (blend_mode) {
-                case "add":
-                    pipelineName = useMsaa ? "filter_output_add_msaa" : "filter_output_add";
-                    break;
-                case "screen":
-                    pipelineName = useMsaa ? "filter_output_screen_msaa" : "filter_output_screen";
-                    break;
-                case "alpha":
-                    pipelineName = useMsaa ? "filter_output_alpha_msaa" : "filter_output_alpha";
-                    break;
-                case "erase":
-                    pipelineName = useMsaa ? "filter_output_erase_msaa" : "filter_output_erase";
-                    break;
-                case "copy":
-                    pipelineName = useMsaa ? "texture_copy_bgra_msaa" : "texture_copy_bgra";
-                    break;
-                default:
-                    // normal, layer
-                    pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
-                    break;
-            }
+        switch (blend_mode) {
+            case "add":
+                pipelineName = useMsaa ? "filter_output_add_msaa" : "filter_output_add";
+                break;
+            case "screen":
+                pipelineName = useMsaa ? "filter_output_screen_msaa" : "filter_output_screen";
+                break;
+            case "alpha":
+                pipelineName = useMsaa ? "filter_output_alpha_msaa" : "filter_output_alpha";
+                break;
+            case "erase":
+                pipelineName = useMsaa ? "filter_output_erase_msaa" : "filter_output_erase";
+                break;
+            case "copy":
+                pipelineName = useMsaa ? "texture_copy_bgra_msaa" : "texture_copy_bgra";
+                break;
+            default:
+                // normal, layer
+                pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
+                break;
         }
 
-        let pipeline = config.pipelineManager.getPipeline(pipelineName);
+        // マスク有効時は、同じブレンドにステンシル判定を付けたパイプラインを使用
+        let pipeline = useStencil
+            ? config.pipelineManager.getMaskedPipeline(pipelineName)
+            : config.pipelineManager.getPipeline(pipelineName);
         let bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
 
         if (!pipeline || !bindGroupLayout) {
             // フォールバック
             pipelineName = useMsaa ? "filter_output_msaa" : "filter_output";
-            pipeline = config.pipelineManager.getPipeline(pipelineName);
+            pipeline = useStencil
+                ? config.pipelineManager.getMaskedPipeline(pipelineName)
+                : config.pipelineManager.getPipeline(pipelineName);
             bindGroupLayout = config.pipelineManager.getBindGroupLayout("texture_copy");
             if (!pipeline || !bindGroupLayout) {
                 return;
@@ -484,12 +477,16 @@ const $drawFilterToMain = (
             "entries": $entries3
         });
 
-        // MSAA有効時はmsaaTextureに描画してtexture.viewにresolve
+        // MSAA への描画は、ここでは解決 (リゾルブ) しない。解決は範囲を絞れず毎回全面になるので、
+        // 印だけを付け、解決済みの絵を読む直前に 1 回で済ませる (ほかの描画と同じ)
+        // Do not resolve here: a resolve always covers the whole attachment, so only mark it dirty and
+        // resolve once, right before the resolved image is read, as the other drawings do
         const colorView = useMsaa ? mainAttachment.msaaTexture!.view : mainAttachment.texture.view;
-        const resolveTarget = useMsaa ? mainAttachment.texture.view : null;
 
-        let renderPassDescriptor: GPURenderPassDescriptor;
-        if (useStencil) {
+        let renderPassDescriptor: GPURenderPassDescriptor | null = null;
+        if (open_pass) {
+            // 開いているパスにそのまま描く
+        } else if (useStencil) {
             // マスク有効時はステンシル付きレンダーパスを使用
             const stencilView = useMsaa && mainAttachment.msaaStencil?.view
                 ? mainAttachment.msaaStencil.view : mainAttachment.stencil!.view;
@@ -498,14 +495,14 @@ const $drawFilterToMain = (
                 stencilView,
                 "load",
                 "load",
-                resolveTarget
+                null
             );
         } else {
             renderPassDescriptor = config.frameBufferManager.createRenderPassDescriptor(
                 colorView,
                 0, 0, 0, 0,
                 "load",
-                resolveTarget
+                null
             );
         }
 
@@ -525,7 +522,11 @@ const $drawFilterToMain = (
             return;
         }
 
-        const passEncoder = config.commandEncoder.beginRenderPass(renderPassDescriptor);
+        if (useMsaa) {
+            mainAttachment.msaaDirty = true;
+        }
+
+        const passEncoder = open_pass || config.commandEncoder.beginRenderPass(renderPassDescriptor!);
         passEncoder.setPipeline(pipeline);
         passEncoder.setBindGroup(0, bindGroup);
         // マスク有効時はステンシル参照値を設定
@@ -535,24 +536,29 @@ const $drawFilterToMain = (
         passEncoder.setViewport(vpX, vpY, vpW, vpH, 0, 1);
         passEncoder.setScissorRect(scissorX, scissorY, scissorW, scissorH);
         passEncoder.draw(6, 1, 0, 0);
-        passEncoder.end();
+        if (!open_pass) {
+            passEncoder.end();
+        }
     } else {
         // 複雑なブレンドモード（multiply, overlay, darken, lighten, hardlight等）
         // 1. メインアタッチメントから描画先の矩形をコピー
+        //    リゾルブ済みテクスチャを読むため、未リゾルブ分を先に解決する
+        frameBufferManagerResolveAttachmentService(
+            config.commandEncoder, config.frameBufferManager, mainAttachment
+        );
+        //    背景はフィルター結果と同じ大きさで読む。はみ出した分を切り詰めると、結果とずれて伸び縮みする
+        //    Read the backdrop at the size of the filter result; cropping it would stretch it against the result
+        const blendX = Math.round(x);
+        const blendY = Math.round(y);
         const dstAttachment = $copyMainAttachmentRegion(
             config, mainAttachment,
-            drawX, drawY, drawWidth, drawHeight
+            blendX, blendY, filter_attachment.width, filter_attachment.height
         );
 
-        // 2. カラートランスフォームを準備（WebGL版と同じ：add値は生値）
-        $uniform8[0] = color_transform[0];  // mulR
-        $uniform8[1] = color_transform[1];  // mulG
-        $uniform8[2] = color_transform[2];  // mulB
-        $uniform8[3] = color_transform[3];  // mulA (globalAlpha)
-        $uniform8[4] = color_transform[4];  // addR
-        $uniform8[5] = color_transform[5];  // addG
-        $uniform8[6] = color_transform[6];  // addB
-        $uniform8[7] = 0;                   // addA
+        // 2. 色変換は filter_attachment に適用済みなので、ここでは何もかけない
+        //    The color transform is already applied to filter_attachment
+        $uniform8.fill(1, 0, 4);
+        $uniform8.fill(0, 4, 8);
 
         // 3. 複雑なブレンドを適用
         const blendedAttachment = blendApplyComplexBlendUseCase(
@@ -576,8 +582,8 @@ const $drawFilterToMain = (
             config,
             blendedAttachment,
             mainAttachment,
-            drawX,
-            drawY
+            blendX,
+            blendY
         );
 
         // 5. 一時テクスチャを解放
@@ -587,12 +593,122 @@ const $drawFilterToMain = (
 };
 
 /**
+ * @description フィルターの元の絵と条件が、前に描いたときと同じかどうかを返す。
+ *              位置・色・ブレンドは結果に含まれないので比べない
+ *              Returns whether the filter source and settings are the same as in the previous draw.
+ *              The position, colors and blend mode are not part of the result
+ * @param {Node} node テクスチャパッカーノード / Texture packer node
+ * @param {string} unique_key フィルター結果を覚えるキー / Key that holds the filter result
+ * @param {boolean} updated フィルターが変わったかどうか / Whether the filters changed
+ * @param {number} width 幅 / Width
+ * @param {number} height 高さ / Height
+ * @param {boolean} is_scaled 表示の倍率へ伸縮するかどうか / Whether to scale the source to the displayed scale
+ * @param {Float32Array} matrix 変換行列 / Transformation matrix
+ * @return {boolean}
+ */
+export const isSameFilterSource = (
+    node: Node,
+    unique_key: string,
+    updated: boolean,
+    width: number,
+    height: number,
+    is_scaled: boolean,
+    matrix: Float32Array
+): boolean => {
+    if (updated) {
+        return false;
+    }
+    const state = $cacheStore.get(unique_key, "fState") as IFilterResultState | null;
+    return Boolean(state)
+        && state!.drawId === node.drawId
+        && state!.width === width && state!.height === height
+        && state!.isScaled === is_scaled
+        && state!.a === matrix[0] && state!.b === matrix[1]
+        && state!.c === matrix[2] && state!.d === matrix[3];
+};
+
+/**
+ * @description フィルター結果に色変換をかけて、描画先に合成する。渡された結果は解放しない
+ *              Applies the color transform to a filter result and composites it. The result is not released
+ * @param {IAttachmentObject} filter_attachment フィルター結果 / Filter result
+ * @param {string} unique_key フィルター結果を覚えるキー / Key that holds the filter result
+ * @param {Float32Array} matrix 変換行列 / Transformation matrix
+ * @param {Float32Array} color_transform カラートランスフォーム配列 / Color transform array
+ * @param {IBlendMode} blend_mode ブレンドモード / Blend mode
+ * @param {Float32Array} bounds バウンディングボックス / Bounding box
+ * @param {ILocalFilterConfig} config フィルター設定 / Filter configuration
+ * @param {GPUTextureView} main_texture_view メインテクスチャビュー / Main texture view
+ * @param {BufferManager} buffer_manager バッファマネージャ / Buffer manager
+ * @param {GPURenderPassEncoder | null} open_pass 描き込み先の開いているパス / Open pass to draw into
+ * @return {void}
+ */
+export const drawFilterResult = (
+    filter_attachment: IAttachmentObject,
+    unique_key: string,
+    matrix: Float32Array,
+    color_transform: Float32Array,
+    blend_mode: IBlendMode,
+    bounds: Float32Array,
+    config: ILocalFilterConfig,
+    main_texture_view: GPUTextureView,
+    buffer_manager: BufferManager,
+    open_pass: GPURenderPassEncoder | null = null,
+    scale: number = 1
+): void => {
+    const devicePixelRatio = WebGPUUtil.getDevicePixelRatio();
+    const scaleX = Math.sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
+    const scaleY = Math.sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
+    const state = $cacheStore.get(unique_key, "fState") as IFilterResultState;
+
+    // WebGL版と同じ: スケール変換のオフセットを考慮（$offsetはフィルターチェーン内部用で最終位置には不要）
+    const x = (-state.offsetX + bounds[0] * (scaleX / devicePixelRatio)) * scale + matrix[4];
+    const y = (-state.offsetY + bounds[1] * (scaleY / devicePixelRatio)) * scale + matrix[5];
+
+    // 縮めてかけた結果は、見える範囲だけを元の大きさに引き伸ばしてから重ねる
+    // A result made at a reduced size is stretched back, only where visible, before compositing
+    const view = scale === 1
+        ? { "attachment": filter_attachment, x, y }
+        : filterStretchToViewUseCase(
+            config, config.mainAttachment || config.frameBufferManager.getAttachment("main"),
+            filter_attachment, scale, x, y
+        );
+    if (!view) {
+        return;
+    }
+
+    // 覚えるのは色変換の前の結果。透明度だけが変わるときも使い回せる
+    // The kept result is the one before the color transform, so it survives alpha changes
+    const ctAttachment = $isIdentityColorTransform(color_transform)
+        ? null
+        : $applyColorTransform(config, view.attachment, color_transform);
+
+    $drawFilterToMain(
+        config,
+        ctAttachment || view.attachment,
+        blend_mode,
+        view.x, view.y,
+        main_texture_view,
+        buffer_manager,
+        open_pass
+    );
+
+    if (ctAttachment) {
+        config.frameBufferManager.releaseTemporaryAttachment(ctAttachment);
+    }
+    if (view.attachment !== filter_attachment) {
+        config.frameBufferManager.releaseTemporaryAttachment(view.attachment);
+    }
+};
+
+/**
  * @description フィルターを適用してメインキャンバスに描画する
  *              Applies filters and draws the result to the main canvas
  * @param {Node} node テクスチャパッカーノード / Texture packer node
+ * @param {string} unique_key フィルター結果を覚えるキー / Key that holds the filter result
+ * @param {boolean} updated フィルターが変わったかどうか / Whether the filters changed
  * @param {number} width 幅 / Width
  * @param {number} height 高さ / Height
- * @param {boolean} is_bitmap ビットマップフラグ / Whether the source is a bitmap
+ * @param {boolean} is_scaled 描いたときの倍率から表示の倍率へ伸縮するかどうか / Whether to scale the source from its raster scale to the displayed one
  * @param {Float32Array} matrix 変換行列 / Transformation matrix
  * @param {Float32Array} color_transform カラートランスフォーム配列 / Color transform array
  * @param {IBlendMode} blend_mode ブレンドモード / Blend mode
@@ -605,9 +721,11 @@ const $drawFilterToMain = (
  */
 export const execute = (
     node: Node,
+    unique_key: string,
+    updated: boolean,
     width: number,
     height: number,
-    is_bitmap: boolean,
+    is_scaled: boolean,
     matrix: Float32Array,
     color_transform: Float32Array,
     blend_mode: IBlendMode,
@@ -615,8 +733,24 @@ export const execute = (
     params: Float32Array,
     config: ILocalFilterConfig,
     main_texture_view: GPUTextureView,
-    buffer_manager: BufferManager
+    buffer_manager: BufferManager,
+    scale: number = 1
 ): void => {
+    // 前と同じ条件なら覚えておき、次もまた同じなら結果を使い回す
+    const isSame = isSameFilterSource(node, unique_key, updated, width, height, is_scaled, matrix);
+    const cachedAttachment = $cacheStore.get(unique_key, "fTexture") as IAttachmentObject | null;
+    if (cachedAttachment) {
+        if (isSame) {
+            drawFilterResult(
+                cachedAttachment, unique_key, matrix, color_transform, blend_mode, bounds,
+                config, main_texture_view, buffer_manager, null, scale
+            );
+            return;
+        }
+        $cacheStore.set(unique_key, "fTexture", null);
+        config.frameBufferManager.releaseTemporaryAttachment(cachedAttachment);
+    }
+
     // オフセットを初期化
     $offset.x = 0;
     $offset.y = 0;
@@ -671,11 +805,13 @@ export const execute = (
     const radianX = Math.atan2(matrix[1], matrix[0]);
     const radianY = Math.atan2(-matrix[2], matrix[3]);
 
-    // is_bitmap=true（Video/Bitmap）の場合はスケールを適用、false（Shape）の場合はスケールなし
-    const a0 = is_bitmap ? scaleX * Math.cos(radianX) : Math.cos(radianX);
-    const b1 = is_bitmap ? scaleX * Math.sin(radianX) : Math.sin(radianX);
-    const c2 = is_bitmap ? -scaleY * Math.sin(radianY) : -Math.sin(radianY);
-    const d3 = is_bitmap ? scaleY * Math.cos(radianY) : Math.cos(radianY);
+    // 元の絵を描いたときの倍率から、表示の倍率へ伸縮する (画像と動画は 1 倍で描いてある)
+    const rasterScaleX = is_scaled ? scaleX / node.scaleX : 1;
+    const rasterScaleY = is_scaled ? scaleY / node.scaleY : 1;
+    const a0 = rasterScaleX * Math.cos(radianX);
+    const b1 = rasterScaleX * Math.sin(radianX);
+    const c2 = -rasterScaleY * Math.sin(radianY);
+    const d3 = rasterScaleY * Math.cos(radianY);
 
     // 変換行列を計算（WebGL版と同じ）
     $uniform6a[0] = a0;
@@ -1062,34 +1198,43 @@ export const execute = (
         }
     }
 
-    // ColorTransformが恒等変換でない場合、フィルター結果に適用
-    // WebGL版と同じ: フィルターチェーン適用後、メイン描画前にColorTransformを適用
-    if (!$isIdentityColorTransform(color_transform)) {
-        const ctAttachment = $applyColorTransform(config, filterAttachment, color_transform);
-        config.frameBufferManager.releaseTemporaryAttachment(filterAttachment);
-        filterAttachment = ctAttachment;
+    let state = $cacheStore.get(unique_key, "fState") as IFilterResultState | null;
+    if (!state) {
+        state = {
+            "drawId": 0,
+            "width": 0,
+            "height": 0,
+            "isScaled": false,
+            "a": 0,
+            "b": 0,
+            "c": 0,
+            "d": 0,
+            "offsetX": 0,
+            "offsetY": 0
+        };
+        $cacheStore.set(unique_key, "fState", state);
     }
+    state.drawId   = node.drawId;
+    state.width    = width;
+    state.height   = height;
+    state.isScaled = is_scaled;
+    state.a = matrix[0];
+    state.b = matrix[1];
+    state.c = matrix[2];
+    state.d = matrix[3];
+    state.offsetX = offsetX;
+    state.offsetY = offsetY;
 
-    // フィルター適用後のテクスチャをメインキャンバスに描画
-    // scaleX, scaleYは上部で計算済み
-    const xMin = bounds[0] * (scaleX / devicePixelRatio);
-    const yMin = bounds[1] * (scaleY / devicePixelRatio);
-
-    // WebGL版と同じ: スケール変換のオフセットを考慮（$offsetはフィルターチェーン内部用で最終位置には不要）
-    const drawX = -offsetX + xMin + matrix[4];
-    const drawY = -offsetY + yMin + matrix[5];
-
-    $drawFilterToMain(
-        config,
-        filterAttachment,
-        color_transform,
-        blend_mode,
-        drawX,
-        drawY,
-        main_texture_view,
-        buffer_manager
+    drawFilterResult(
+        filterAttachment, unique_key, matrix, color_transform, blend_mode, bounds,
+        config, main_texture_view, buffer_manager, null, scale
     );
 
-    // フィルター用アタッチメントを解放
-    config.frameBufferManager.releaseTemporaryAttachment(filterAttachment);
+    // 毎フレーム変わるものは覚えない。覚えると、使わないテクスチャを表示物の数だけ持ち続けてしまう
+    // Results that change every frame are not kept, or each object would hold a texture it never reuses
+    if (isSame) {
+        $cacheStore.set(unique_key, "fTexture", filterAttachment);
+    } else {
+        config.frameBufferManager.releaseTemporaryAttachment(filterAttachment);
+    }
 };

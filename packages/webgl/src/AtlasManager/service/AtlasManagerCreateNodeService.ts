@@ -8,6 +8,15 @@ import {
 } from "../../AtlasManager";
 
 /**
+ * @description アトラスのページ数の上限
+ *              Maximum number of atlas pages
+ *
+ * @type {number}
+ * @const
+ */
+const $MAX_ATLAS_PAGES: number = 10;
+
+/**
  * @description 指定サイズのキャッシュ座標を生成、二分木構造を利用して座標を取得します。
  *              Generate cache coordinates of the specified size and get the coordinates using a binary tree structure.
  *
@@ -19,35 +28,34 @@ import {
  */
 export const execute = (width: number, height: number): Node =>
 {
-    const index = $activeAtlasIndex;
-    if (!$rootNodes[index]) {
-        $rootNodes[index] = new TexturePacker(index, $RENDER_MAX_SIZE, $RENDER_MAX_SIZE);
+    if (!Number.isFinite(width) || !Number.isFinite(height)
+        || width > $RENDER_MAX_SIZE || height > $RENDER_MAX_SIZE
+    ) {
+        throw new RangeError("Invalid texture atlas allocation size");
     }
 
-    const rootNode = $rootNodes[index] as NonNullable<TexturePacker>;
-    const node = rootNode.insert(width, height);
-    if (node) {
-        return node;
-    }
+    // 選択中のページから探し、入らなければ先頭のページから順に探す
+    // Try the active page first, then the others from the beginning
+    const activeIndex = $activeAtlasIndex;
+    for (let idx = -1; idx < $MAX_ATLAS_PAGES; ++idx) {
 
-    for (let idx = 0; idx < 10; idx++) {
-        if (index === idx) {
+        const index = idx < 0 ? activeIndex : idx;
+        if (idx === activeIndex) {
             continue;
         }
 
-        $setActiveAtlasIndex(idx);
-        const rootNode = $rootNodes[idx] as NonNullable<TexturePacker>;
-        if (!rootNode) {
-            return execute(width, height);
+        if (!$rootNodes[index]) {
+            $rootNodes[index] = new TexturePacker(index, $RENDER_MAX_SIZE, $RENDER_MAX_SIZE);
         }
 
-        const node = rootNode.insert(width, height);
-        if (!node) {
-            continue;
+        const node = ($rootNodes[index] as NonNullable<TexturePacker>).insert(width, height);
+        if (node) {
+            if (index !== activeIndex) {
+                $setActiveAtlasIndex(index);
+            }
+            return node;
         }
-
-        return node;
     }
 
-    return execute(width, height);
+    throw new RangeError("No space is left in the texture atlas");
 };

@@ -1,4 +1,11 @@
 import { execute } from "./FrameBufferManagerGetAttachmentObjectUseCase";
+import {
+    $currentAttachment,
+    $objectPool,
+    $physicalAttachment,
+    $setCurrentAttachment,
+    $setPhysicalAttachment
+} from "../../FrameBufferManager";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../../WebGLUtil.ts", async (importOriginal) =>
@@ -54,6 +61,12 @@ describe("FrameBufferManagerGetAttachmentObjectUseCase.js method test", () =>
         expect(attachmentObject.texture?.width).toBe(100);
         expect(attachmentObject.texture?.height).toBe(100);
         expect(attachmentObject.texture?.area).toBe(100 * 100);
+        expect(attachmentObject.stencil).toBe(null);
+    });
+
+    it("attaches a stencil buffer only when requested", () =>
+    {
+        const attachmentObject = execute(100, 100, false, true);
         expect(attachmentObject.stencil?.resource).toBe("createRenderbuffer");
         expect(attachmentObject.stencil?.width).toBe(100);
         expect(attachmentObject.stencil?.height).toBe(100);
@@ -79,5 +92,29 @@ describe("FrameBufferManagerGetAttachmentObjectUseCase.js method test", () =>
         expect(attachmentObject.stencil?.height).toBe(0);
         expect(attachmentObject.stencil?.area).toBe(0);
 
+    });
+
+    it("forgets the bound target when it is lent out again with another texture", () =>
+    {
+        const released = execute(100, 100, false);
+        $setCurrentAttachment(released);
+        $setPhysicalAttachment(released);
+        $objectPool.push(released);
+
+        expect(execute(50, 60, false)).toBe(released);
+        expect($currentAttachment).toBe(null);
+        expect($physicalAttachment).toBe(null);
+    });
+
+    it("keeps the bound target when another object is lent out", () =>
+    {
+        const current = execute(100, 100, false);
+        $setCurrentAttachment(current);
+        $setPhysicalAttachment(current);
+        expect(execute(50, 60, false)).not.toBe(current);
+        expect($currentAttachment).toBe(current);
+        expect($physicalAttachment).toBe(current);
+        $setCurrentAttachment(null);
+        $setPhysicalAttachment(null);
     });
 });

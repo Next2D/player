@@ -41,7 +41,10 @@ export const execute = (timestamp: number): void =>
     }
 
     const time = timestamp - $player.startTime;
-    if (time > $player.fps) {
+    // iOS などは時刻が 1ms 単位の整数で、60Hz の間隔は 16 か 17 になる。ちょうど 16 のときも処理しないと、コマが飛ぶ
+    // Some environments such as iOS give whole-millisecond timestamps, so 60Hz intervals are 16 or 17.
+    // An interval of exactly 16 must also be processed, or that frame is skipped
+    if (time >= $player.fps) {
 
         $player.startTime = timestamp - time % $player.fps;
 

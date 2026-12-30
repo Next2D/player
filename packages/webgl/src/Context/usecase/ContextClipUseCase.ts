@@ -65,7 +65,7 @@ export const execute = (): void =>
     const length = $fillBufferIndexes.length;
     for (let idx = 0; idx < length; idx++) {
 
-        $gl.stencilMask(1 << level - 1);
+        $gl.stencilMask(1 << Math.min(level, 8) - 1);
 
         const indexCount = $fillBufferIndexes[idx];
 

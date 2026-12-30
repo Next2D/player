@@ -1,5 +1,6 @@
 import { execute, $COLOR_ARRAY_IDENTITY, $rendererReady } from "./PlayerRenderingPostMessageService";
 import { $rendererWorker } from "../../RendererWorker";
+import { $cacheStore } from "@next2d/cache";
 import { stage } from "@next2d/display";
 import { renderQueue } from "@next2d/render-queue";
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -57,6 +58,16 @@ describe("PlayerRenderingPostMessageService.js test", () =>
     beforeEach(() => {
         vi.clearAllMocks();
         renderQueue.offset = 0;
+    });
+
+    it("描画に失敗した知らせが届いたら、送信済みの記録を消して描き直す", () =>
+    {
+        const reset = vi.spyOn($cacheStore, "reset");
+        stage.changed = false;
+        onMessage({ "data": { "message": "rendererFailure", "reason": "render" } } as MessageEvent);
+        expect(reset).toHaveBeenCalledTimes(1);
+        expect(stage.changed).toBe(true);
+        reset.mockRestore();
     });
 
     it("execute test case1 - no rendering when offset is 0", () =>

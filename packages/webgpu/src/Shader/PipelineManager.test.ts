@@ -42,8 +42,7 @@ describe("PipelineManager", () =>
                 "drop_shadow_filter",
                 "bevel_filter",
                 "gradient_glow_filter",
-                "gradient_bevel_filter",
-                "node_clear"
+                "gradient_bevel_filter"
             ];
 
             for (const name of pipelineNames) {
@@ -56,8 +55,7 @@ describe("PipelineManager", () =>
                 "instanced", "gradient", "bitmap_fill", "blend",
                 "blur_filter", "texture_copy", "color_matrix_filter",
                 "glow_filter", "drop_shadow_filter", "bevel_filter",
-                "gradient_glow_filter", "gradient_bevel_filter",
-                "node_clear"
+                "gradient_glow_filter", "gradient_bevel_filter"
             ];
 
             for (const name of layoutNames) {
@@ -122,6 +120,32 @@ describe("PipelineManager", () =>
             }
         }
         expect(descriptors.size - initialCount).toBe(10);
+    });
+
+    it("マスク判定付きは、元のブレンドとサンプル数のまま判定だけを足し、1 度だけ作る", () =>
+    {
+        const device = createMockDevice();
+        vi.stubGlobal("GPUColorWrite", { "ALL": 15 });
+        const descriptors = new Map<GPURenderPipeline, GPURenderPipelineDescriptor>();
+        vi.mocked(device.createRenderPipeline).mockImplementation(descriptor =>
+        {
+            const pipeline = {} as GPURenderPipeline;
+            descriptors.set(pipeline, descriptor);
+            return pipeline;
+        });
+        const manager = new PipelineManager(device, "bgra8unorm");
+        for (const name of [
+            "filter_output_msaa", "filter_output_add_msaa", "cached_ct_screen_msaa", "texture_copy_bgra",
+            "complex_blend_output_msaa", "filter_complex_blend_output_msaa", "instanced_add"
+        ]) {
+            const masked = manager.getMaskedPipeline(name)!;
+            const { depthStencil, ...rest } = descriptors.get(masked)!;
+            expect(rest, name).toEqual(descriptors.get(manager.getPipeline(name)!));
+            expect(depthStencil!.stencilFront!.compare).toBe("equal");
+            expect(depthStencil!.stencilWriteMask).toBe(0);
+            expect(manager.getMaskedPipeline(name)).toBe(masked);
+        }
+        expect(manager.getMaskedPipeline("unknown")).toBeUndefined();
     });
 
     it("マスクのまとめと消去は、本描画と同じサンプル数で、親のマスクのビットに触れない", () =>

@@ -1,7 +1,7 @@
 import { ColorTransform } from "@next2d/geom";
 import type { DisplayObject } from "../../DisplayObject";
 import { $clamp } from "../../DisplayObjectUtil";
-import { execute as displayObjectApplyChangesService } from "../service/DisplayObjectApplyChangesService";
+import { execute as displayObjectApplyPlacementChangesService } from "../service/DisplayObjectApplyPlacementChangesService";
 import { execute as displayObjectGetRawColorTransformUseCase } from "../usecase/DisplayObjectGetRawColorTransformUseCase";
 
 /**
@@ -34,5 +34,5 @@ export const execute = <D extends DisplayObject>(display_object: D, alpha: numbe
     colorTransform.alphaMultiplier = alpha;
     colorTransform.alphaOffset     = 0;
     display_object.$colorTransform = colorTransform;
-    displayObjectApplyChangesService(display_object);
+    displayObjectApplyPlacementChangesService(display_object);
 };

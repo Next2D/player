@@ -9,6 +9,9 @@ import {
     $getAtlasAttachmentObject,
     $getAtlasAttachmentObjectByIndex
 } from "../../AtlasManager";
+import { execute as blendApplyComplexBlendBatchUseCase } from "../../Blend/usecase/BlendApplyComplexBlendBatchUseCase";
+import { execute as blendIsBatchableService } from "../../Blend/service/BlendIsBatchableService";
+import { execute as maskBeginOutputPassService } from "../../Mask/service/MaskBeginOutputPassService";
 import { execute as frameBufferManagerResolveAttachmentService } from "../../FrameBufferManager/service/FrameBufferManagerResolveAttachmentService";
 
 // プリアロケート配列
@@ -40,15 +43,14 @@ const $entries3: GPUBindGroupEntry[] = [
 ];
 
 /**
- * @description ブレンド結果をメインアタッチメントに描画する
- *              Draws blend result to the main attachment
+ * @description 開いているパスで、ブレンド結果をメインアタッチメントに描画する
+ *              Draws blend result to the main attachment in an open pass
  * @param {GPUDevice} device GPUデバイス / GPU device
- * @param {GPUCommandEncoder} command_encoder コマンドエンコーダ / Command encoder
+ * @param {GPURenderPassEncoder} pass_encoder 描き込み先のパス / Pass to draw into
  * @param {IAttachmentObject} src_attachment ソースアタッチメント / Source attachment
  * @param {IAttachmentObject} main_attachment メインアタッチメント / Main attachment
  * @param {number} dst_x デスティネーションX座標 / Destination X coordinate
  * @param {number} dst_y デスティネーションY座標 / Destination Y coordinate
- * @param {FrameBufferManager} frame_buffer_manager フレームバッファマネージャ / Frame buffer manager
  * @param {TextureManager} texture_manager テクスチャマネージャ / Texture manager
  * @param {PipelineManager} pipeline_manager パイプラインマネージャ / Pipeline manager
  * @param {BufferManager} buffer_manager バッファマネージャ / Buffer manager
@@ -56,22 +58,18 @@ const $entries3: GPUBindGroupEntry[] = [
  */
 const $drawToMainAttachment = (
     device: GPUDevice,
-    command_encoder: GPUCommandEncoder,
+    pass_encoder: GPURenderPassEncoder,
     src_attachment: IAttachmentObject,
     main_attachment: IAttachmentObject,
     dst_x: number,
     dst_y: number,
-    frame_buffer_manager: FrameBufferManager,
     texture_manager: TextureManager,
     pipeline_manager: PipelineManager,
     buffer_manager: BufferManager
 ): void => {
-    const useMsaa = main_attachment.msaa && main_attachment.msaaTexture?.view;
-    const pipelineName = useMsaa ? "complex_blend_output_msaa" : "complex_blend_output";
-    const pipeline = pipeline_manager.getPipeline(pipelineName);
     const bindGroupLayout = pipeline_manager.getBindGroupLayout("positioned_texture");
 
-    if (!pipeline || !bindGroupLayout) {
+    if (!bindGroupLayout) {
         return;
     }
 
@@ -95,24 +93,8 @@ const $drawToMainAttachment = (
         "entries": $entries3
     });
 
-    const colorView = useMsaa ? main_attachment.msaaTexture!.view : main_attachment.texture!.view;
-    // リゾルブ遅延: 書き込みパスでは解決しない
-    const resolveTarget = null;
-    if (useMsaa) {
-        main_attachment.msaaDirty = true;
-    }
-    const renderPassDescriptor = frame_buffer_manager.createRenderPassDescriptor(
-        colorView,
-        0, 0, 0, 0,
-        "load",
-        resolveTarget
-    );
-
-    const passEncoder = command_encoder.beginRenderPass(renderPassDescriptor);
-    passEncoder.setPipeline(pipeline);
-    passEncoder.setBindGroup(0, bindGroup);
-    passEncoder.draw(6, 1, 0, 0);
-    passEncoder.end();
+    pass_encoder.setBindGroup(0, bindGroup);
+    pass_encoder.draw(6, 1, 0, 0);
 };
 
 /**
@@ -153,8 +135,20 @@ export const execute = (
         return;
     }
 
+    // まとめられるものは、1 枚の共有テクスチャで合成する。残りは 1 つずつ合成する
+    // Batchable items are blended together in one shared texture; the rest go one by one
+    const batched = blendApplyComplexBlendBatchUseCase(
+        device, command_encoder, queue, main_attachment, atlasAttachment,
+        frame_buffer_manager, texture_manager, pipeline_manager, buffer_manager
+    );
+
+    const results: { "attachment": IAttachmentObject; "x": number; "y": number }[] = [];
     for (const item of queue) {
-        const { node, x_min, y_min, x_max, y_max, color_transform, matrix, blend_mode, global_alpha } = item;
+        const { node, x_min, y_min, x_max, y_max, color_transform, matrix, blend_mode, global_alpha, rect } = item;
+
+        if (batched && blendIsBatchableService(item, main_attachment.width, main_attachment.height)) {
+            continue;
+        }
 
         // ノードごとに、そのノードがあるページから読む (選択中のページとは限らない)
         // Read each node from the page it lives on, which may not be the active page.
@@ -170,21 +164,26 @@ export const execute = (
             continue;
         }
 
-        const dstX = Math.max(0, Math.floor(matrix[6]));
-        const dstY = Math.max(0, Math.floor(matrix[7]));
-
-        if (dstX >= main_attachment.width || dstY >= main_attachment.height) {
-            continue;
-        }
-
         const hasScale = matrix[0] !== 1 || matrix[1] !== 0 || matrix[3] !== 0 || matrix[4] !== 1;
 
-        const blendWidth = hasScale ? width : node.w;
-        const blendHeight = hasScale ? height : node.h;
+        const heightX = matrix[3] * node.h;
+        const heightY = matrix[4] * node.h;
 
-        const clippedWidth = Math.min(blendWidth, main_attachment.width - dstX);
-        const clippedHeight = Math.min(blendHeight, main_attachment.height - dstY);
-        if (clippedWidth <= 0 || clippedHeight <= 0) {
+        // 描画先より大きいものは、見える範囲だけを合成する。大きさそのままでは、テクスチャの上限を超えて
+        // 作れないことがあり、そうなるとこのフレームの描画がすべて失われる
+        // Blend only the visible part of an item larger than the destination. At its full size the texture may
+        // exceed the limit, and then everything drawn in this frame is lost
+        const isClipped = rect[2] - rect[0] > main_attachment.width || rect[3] - rect[1] > main_attachment.height;
+        const dstX = isClipped ? Math.max(0, rect[0]) : rect[0];
+        const dstY = isClipped ? Math.max(0, rect[1]) : rect[1];
+        const dstBottom = isClipped ? Math.min(main_attachment.height, rect[3]) : rect[3];
+        const blendWidth = (isClipped ? Math.min(main_attachment.width, rect[2]) : rect[2]) - dstX;
+        const blendHeight = dstBottom - dstY;
+
+        if (dstX >= main_attachment.width || dstY >= main_attachment.height
+            || dstX + blendWidth <= 0 || dstY + blendHeight <= 0
+            || blendWidth <= 0 || blendHeight <= 0
+        ) {
             continue;
         }
 
@@ -198,17 +197,14 @@ export const execute = (
             const scaleBindGroupLayout = pipeline_manager.getBindGroupLayout("texture_scale");
 
             if (scalePipeline && scaleBindGroupLayout) {
-                const halfW = blendWidth / 2;
-                const halfH = blendHeight / 2;
-                const halfNodeW = node.w / 2;
-                const halfNodeH = node.h / 2;
-
+                // アトラスの中身は上下が逆で、次の合成でもう一度逆になる。ここでは上下が逆の座標のまま変換する
+                // Atlas content is upside down and the blend below flips it again, so transform it in flipped space
                 $uniform6[0] = matrix[0];
-                $uniform6[1] = matrix[1];
-                $uniform6[2] = matrix[3];
+                $uniform6[1] = -matrix[1];
+                $uniform6[2] = -matrix[3];
                 $uniform6[3] = matrix[4];
-                $uniform6[4] = -halfNodeW * matrix[0] - halfNodeH * matrix[3] + halfW;
-                $uniform6[5] = -halfNodeW * matrix[1] - halfNodeH * matrix[4] + halfH;
+                $uniform6[4] = matrix[6] - dstX + heightX;
+                $uniform6[5] = blendHeight - (matrix[7] - dstY) - heightY;
 
                 const originalAttachment = frame_buffer_manager.createTemporaryAttachment(node.w, node.h);
                 command_encoder.copyTextureToTexture(
@@ -277,7 +273,9 @@ export const execute = (
             command_encoder.copyTextureToTexture(
                 {
                     "texture": nodeAtlas.texture.resource,
-                    "origin": { "x": node.x, "y": node.y, "z": 0 }
+                    // アトラスの中身は上下が逆なので、縦は下端から数える
+                    // Atlas content is upside down, so count from the bottom edge
+                    "origin": { "x": node.x + dstX - rect[0], "y": node.y + rect[3] - dstBottom, "z": 0 }
                 },
                 {
                     "texture": srcAttachment.texture!.resource,
@@ -296,18 +294,21 @@ export const execute = (
             && resource?.sampleCount === 4
             && (resource.usage & GPUTextureUsage.TEXTURE_BINDING) !== 0
             && (resource.format === "rgba8unorm" || resource.format === "bgra8unorm");
-        if (!useMsaaBackdrop) {
+        if (useMsaaBackdrop) {
+            // MSAAテクスチャを直接読むので、遅らせているクリアがあれば先に済ませる
+            frame_buffer_manager.flushDeferredColorClear(command_encoder, msaa!.view);
+        } else {
             frameBufferManagerResolveAttachmentService(command_encoder, frame_buffer_manager, main_attachment);
         }
 
-        // 3. カラートランスフォームを準備（add値は生値）
+        // 3. カラートランスフォームを準備（add値は 0〜255 で届くので 0〜1 に直す）
         $uniform8[0] = color_transform[0];
         $uniform8[1] = color_transform[1];
         $uniform8[2] = color_transform[2];
         $uniform8[3] = global_alpha;
-        $uniform8[4] = color_transform[4];
-        $uniform8[5] = color_transform[5];
-        $uniform8[6] = color_transform[6];
+        $uniform8[4] = color_transform[4] / 255;
+        $uniform8[5] = color_transform[5] / 255;
+        $uniform8[6] = color_transform[6] / 255;
         $uniform8[7] = 0;
 
         // 4. 複雑なブレンドを適用
@@ -329,23 +330,29 @@ export const execute = (
             useMsaaBackdrop ? msaa!.view : undefined
         );
 
-        // 5. 結果をメインアタッチメントに描画
-        $drawToMainAttachment(
-            device,
-            command_encoder,
-            blendedAttachment,
-            main_attachment,
-            dstX,
-            dstY,
-            frame_buffer_manager,
-            texture_manager,
-            pipeline_manager,
-            buffer_manager
-        );
+        // 5. 結果は、すべての合成が終わってからまとめて描く
+        results.push({ "attachment": blendedAttachment, "x": dstX, "y": dstY });
 
         // 6. 一時テクスチャを解放
         frame_buffer_manager.releaseTemporaryAttachment(srcAttachment);
-        frame_buffer_manager.releaseTemporaryAttachment(blendedAttachment);
+    }
+
+    // キューにあるものは互いに重ならないので、1 つのパスでまとめて書き戻せる
+    // The queued items never overlap each other, so one pass can write all of them back
+    if (results.length) {
+        const passEncoder = maskBeginOutputPassService(
+            command_encoder, frame_buffer_manager, pipeline_manager, main_attachment, "complex_blend_output"
+        );
+        for (const { attachment, x, y } of results) {
+            if (passEncoder) {
+                $drawToMainAttachment(
+                    device, passEncoder, attachment, main_attachment, x, y,
+                    texture_manager, pipeline_manager, buffer_manager
+                );
+            }
+            frame_buffer_manager.releaseTemporaryAttachment(attachment);
+        }
+        passEncoder?.end();
     }
 
     clearComplexBlendQueue();

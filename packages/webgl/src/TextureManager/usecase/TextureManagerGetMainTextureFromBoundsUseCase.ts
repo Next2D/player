@@ -1,6 +1,7 @@
 import type { ITextureObject } from "../../interface/ITextureObject";
 import type { IAttachmentObject } from "../../interface/IAttachmentObject";
 import { execute as textureManagerGetTextureUseCase } from "./TextureManagerGetTextureUseCase";
+import { execute as textureManagerReleaseTextureObjectUseCase } from "./TextureManagerReleaseTextureObjectUseCase";
 import { execute as textureManagerBind0UseCase } from "./TextureManagerBind0UseCase";
 import {
     $context,
@@ -52,6 +53,11 @@ export const execute = (
         || $mainTextureObject.width !== mainAttachmentObject.width
         || $mainTextureObject.height !== mainAttachmentObject.height
     ) {
+        // 大きさが変わったら、前のテクスチャを返してから取り直す
+        // Return the previous texture before taking one of the new size
+        if ($mainTextureObject) {
+            textureManagerReleaseTextureObjectUseCase($mainTextureObject);
+        }
         $mainTextureObject = textureManagerGetTextureUseCase(
             mainAttachmentObject.width, mainAttachmentObject.height
         );

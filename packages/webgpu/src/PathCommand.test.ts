@@ -177,6 +177,28 @@ describe("PathCommand", () =>
             expect(vertices[0].length).toBeGreaterThan(3);
         });
 
+        it("拡大して描く小さな円は、画面上の誤差に合わせて分割を増やす", () =>
+        {
+            const error = (scale: number): number => {
+                const command = new PathCommand();
+                command.moveTo(1, 0);
+                command.arc(0, 0, 1, scale);
+                const path = command.getVerticesForStroke()[0];
+                let max = 0;
+                for (let idx = 3; idx < path.length; idx += 6) {
+                    for (let t = 0; t <= 1; t += 0.05) {
+                        const at = (axis: number) => (1 - t) * (1 - t) * (path[idx - 3 + axis] as number)
+                            + 2 * (1 - t) * t * (path[idx + axis] as number)
+                            + t * t * (path[idx + 3 + axis] as number);
+                        max = Math.max(max, Math.abs(Math.hypot(at(0), at(1)) - 1) * scale);
+                    }
+                }
+                return max;
+            };
+            expect(error(50)).toBeLessThan(0.1);
+            expect(error(1)).toBeLessThan(0.1);
+        });
+
         it("should be centered at specified position", () =>
         {
             pathCommand.moveTo(150, 100);
@@ -215,6 +237,20 @@ describe("PathCommand", () =>
             const lengthAfter = pathCommand.getVerticesForStroke()[0].length;
 
             expect(lengthAfter).toBe(lengthBefore);
+        });
+
+        it("閉じた後は、始点から続きを描く", () =>
+        {
+            pathCommand.moveTo(0, 0);
+            pathCommand.lineTo(100, 0);
+            pathCommand.lineTo(100, 100);
+            pathCommand.closePath();
+            // 閉じる前の最後の点と同じ点への線も、省かない
+            pathCommand.lineTo(100, 100);
+
+            expect(pathCommand.getVerticesForStroke()[0]).toEqual([
+                0, 0, false, 100, 0, false, 100, 100, false, 0, 0, false, 100, 100, false
+            ]);
         });
     });
 

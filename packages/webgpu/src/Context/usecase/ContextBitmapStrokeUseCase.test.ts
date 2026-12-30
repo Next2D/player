@@ -11,8 +11,8 @@ const GPUTextureUsage = {
 };
 (globalThis as any).GPUTextureUsage = GPUTextureUsage;
 
-// Mock MeshBitmapStrokeGenerateUseCase
-vi.mock("../../Mesh/usecase/MeshBitmapStrokeGenerateUseCase", () => ({
+// Mock MeshPatternStrokeGenerateUseCase
+vi.mock("../../Mesh/usecase/MeshPatternStrokeGenerateUseCase", () => ({
     "execute": vi.fn(() => ({
         "buffer": new Float32Array([0, 0, 1, 1, 2, 2]),
         "indexCount": 6
@@ -24,7 +24,7 @@ vi.mock("../service/ContextComputeBitmapMatrixService", () => ({
     "execute": vi.fn(() => new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]))
 }));
 
-import { execute as meshBitmapStrokeGenerateUseCase } from "../../Mesh/usecase/MeshBitmapStrokeGenerateUseCase";
+import { execute as meshPatternStrokeGenerateUseCase } from "../../Mesh/usecase/MeshPatternStrokeGenerateUseCase";
 
 describe("ContextBitmapStrokeUseCase", () =>
 {
@@ -86,7 +86,7 @@ describe("ContextBitmapStrokeUseCase", () =>
     {
         it("should return null when mesh indexCount is 0", () =>
         {
-            vi.mocked(meshBitmapStrokeGenerateUseCase).mockReturnValueOnce({
+            vi.mocked(meshPatternStrokeGenerateUseCase).mockReturnValueOnce({
                 "buffer": new Float32Array(0),
                 "indexCount": 0
             });

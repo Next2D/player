@@ -1,4 +1,5 @@
 import { execute } from "./TextureManagerGetMainTextureFromBoundsUseCase";
+import { execute as releaseTexture } from "./TextureManagerReleaseTextureObjectUseCase";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("../../WebGLUtil.ts", async (importOriginal) => 
@@ -54,6 +55,10 @@ vi.mock("./TextureManagerGetTextureUseCase.ts", () => ({
     }))
 }));
 
+vi.mock("./TextureManagerReleaseTextureObjectUseCase.ts", () => ({
+    execute: vi.fn()
+}));
+
 vi.mock("./TextureManagerBind0UseCase.ts", () => ({
     execute: vi.fn()
 }));
@@ -77,5 +82,22 @@ describe("TextureManagerGetMainTextureFromBoundsUseCase.js method test", () =>
         const textureObject = execute(100, 200, 300, 400);
         expect(textureObject.width).toBe(800);
         expect(textureObject.height).toBe(600);
+    });
+
+    it("描画先の大きさが変わったら、前のテクスチャを解放する", async () =>
+    {
+        const { $context } = await import("../../WebGLUtil");
+        const main = $context.$mainAttachmentObject as { "width": number };
+
+        const before = execute(0, 0, 100, 100);
+        execute(0, 0, 100, 100);
+        expect(releaseTexture).not.toHaveBeenCalled();
+
+        main.width = 400;
+        const after = execute(0, 0, 100, 100);
+        expect(releaseTexture).toHaveBeenCalledTimes(1);
+        expect(releaseTexture).toHaveBeenCalledWith(before);
+        expect(after.width).toBe(400);
+        main.width = 800;
     });
 });

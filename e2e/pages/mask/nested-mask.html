@@ -91,6 +91,59 @@
             "last": { "x": 310, "y": 260 }
         };
 
+        // 1 つのマスクに図形が 2 個のとき（別々の Shape と、1 つの Shape の 2 つの塗り。一部が重なる）
+        const pair = (x, mask) => {
+            const container = new Sprite();
+            container.x = x;
+            container.y = 130;
+            container.mask = mask;
+            container.addChild(rect(0xC83C28, 0, 0, 100, 40));
+            root.addChild(container);
+            return {
+                "first": { "x": x + 10, "y": 150 },
+                "overlap": { "x": x + 30, "y": 150 },
+                "second": { "x": x + 50, "y": 150 },
+                "outside": { "x": x + 80, "y": 150 }
+            };
+        };
+        const shapes = new Sprite();
+        shapes.addChild(rect(0, 0, 0, 40, 40));
+        shapes.addChild(rect(0, 20, 0, 40, 40));
+        const fills = new Shape();
+        fills.graphics
+            .beginFill(0).drawRect(0, 0, 40, 40).endFill()
+            .beginFill(0x111111).drawRect(20, 0, 40, 40).endFill();
+        probes.shapes = pair(130, shapes);
+        probes.fills = pair(350, fills);
+
+        // マスクの中の、ブレンドやフィルターを持つコンテナ（左半分だけが残り、色も背景と混ざること）
+        const effect = (x, set) => {
+            root.addChild(rect(0x00FFFF, x, 296, 60, 20));
+            const outer = new Sprite();
+            outer.x = x;
+            outer.y = 296;
+            outer.mask = rect(0, 0, 0, 30, 20);
+            const inner = new Sprite();
+            inner.addChild(rect(0xFFFF00, 0, 0, 60, 20));
+            set(inner);
+            outer.addChild(inner);
+            root.addChild(outer);
+            return {
+                "inside": { "x": x + 15, "y": 306 },
+                "outside": { "x": x + 45, "y": 306 }
+            };
+        };
+        const { BlurFilter } = next2d.filters;
+        const blur = () => [new BlurFilter(2, 2, 1)];
+        probes.multiply = effect(20, (inner) => { inner.blendMode = "multiply" });
+        probes.filter = effect(100, (inner) => { inner.filters = blur() });
+        probes.filterMultiply = effect(180, (inner) => { inner.filters = blur(); inner.blendMode = "multiply" });
+        probes.shapeMultiply = effect(260, (inner) => { inner.getChildAt(0).blendMode = "multiply" });
+        probes.shapeFilterMultiply = effect(340, (inner) => {
+            inner.getChildAt(0).filters = blur();
+            inner.getChildAt(0).blendMode = "multiply";
+        });
+
         // マスクを抜けた後の、マスクの無い図形
         root.addChild(rect(0x28A050, 250, 130, SIZE, SIZE));
         probes.after = { "x": 250 + SIZE / 2, "y": 130 + SIZE / 2 };

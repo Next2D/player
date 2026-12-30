@@ -232,6 +232,24 @@ export class CacheStore
     }
 
     /**
+     * @description 保存しているすべての値を順に渡す (参照した順序の記録は変えない)
+     *              Passes every stored value in turn (the usage order is left as it is)
+     *
+     * @param   {function} callback
+     * @returns {void}
+     * @method
+     * @public
+     */
+    forEach (callback: (value: any) => void): void
+    {
+        for (const data of this._$store.values()) {
+            for (const value of data.values()) {
+                callback(value);
+            }
+        }
+    }
+
+    /**
      * @description 指定IDのキャッシュを削除する
      *              Delete the cache for the specified ID
      *

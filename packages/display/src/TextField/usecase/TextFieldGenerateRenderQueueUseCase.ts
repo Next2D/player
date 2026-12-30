@@ -3,6 +3,7 @@ import { execute as displayObjectGetRawColorTransformUseCase } from "../../Displ
 import { execute as displayObjectGetRawMatrixUseCase } from "../../DisplayObject/usecase/DisplayObjectGetRawMatrixUseCase";
 import { execute as displayObjectCalcBoundsMatrixService } from "../../DisplayObject/service/DisplayObjectCalcBoundsMatrixService";
 import { execute as displayObjectBlendToNumberService } from "../../DisplayObject/service/DisplayObjectBlendToNumberService";
+import { execute as displayObjectIsOutsideViewService } from "../../DisplayObject/service/DisplayObjectIsOutsideViewService";
 import { $cacheStore, $cacheIdRegistry } from "@next2d/cache";
 import { renderQueue, encodeTextData } from "@next2d/render-queue";
 import { stage } from "../../Stage";
@@ -50,13 +51,40 @@ export const execute = (
     renderer_height: number
 ): void => {
 
-    // 文字の描画データは使い回さないので、親の入れ物にも使い回させない
-    // Text records are not reused, so neither are those of its parent containers
-    $renderRecordState.block++;
+    // 見た目が変わらず、次も同じ描画データになる文字だけ、親の入れ物に使い回させる。
+    // 文字の変更・スクロール・カーソルの点滅などは、どれも changed を立てる
+    // Let the parent containers reuse the record only when the text will generate the same one next time.
+    // Changing the text, scrolling, the blinking caret and so on all set changed
+    const reusable = !text_field.changed
+        && !text_field.filters?.length
+        && !text_field.cacheAsBitmap
+        && text_field.placeObject === null
+        && text_field.placeId === -1;
+    if (!reusable) {
+        $renderRecordState.block++;
+    }
 
     if (!text_field.visible) {
         renderQueue.push1(0);
         return ;
+    }
+
+    // 前の回に画面の外だったものは、まだ外にいるかを位置だけで先に調べる (Shape と同じ)
+    // What was off-screen last time is first checked by position alone, as in Shape
+    if (text_field.$offscreen) {
+        if (!text_field.cacheAsBitmap && displayObjectIsOutsideViewService(
+            text_field.xMin, text_field.yMin,
+            text_field.xMax, text_field.yMax,
+            matrix,
+            text_field.$matrix
+                ? text_field.$matrix.rawData
+                : displayObjectGetRawMatrixUseCase(text_field as any),
+            renderer_width, renderer_height
+        )) {
+            renderQueue.push1(0);
+            return ;
+        }
+        text_field.$offscreen = false;
     }
 
     // transformed ColorTransform(tColorTransform)
@@ -87,16 +115,38 @@ export const execute = (
         ? Matrix.multiply(matrix, rawMatrix)
         : matrix;
 
+    // cacheAsBitmap の倍率は表示の大きさにもかかる。画面の外かどうかも、かけた後の範囲で判定する
+    // The cacheAsBitmap scale also applies to the displayed size, so the off-screen check uses the scaled bounds
+    const cacheMatrix = (text_field as any).cacheAsBitmap;
+    let cacheScaleX = 1;
+    let cacheScaleY = 1;
+    let boundsMatrix = tMatrix;
+    if (cacheMatrix) {
+        const m = cacheMatrix.rawData;
+        cacheScaleX = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
+        cacheScaleY = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
+        if (cacheScaleX !== 1 || cacheScaleY !== 1) {
+            boundsMatrix = $getFloat32Array6(
+                tMatrix[0] * cacheScaleX, tMatrix[1] * cacheScaleX,
+                tMatrix[2] * cacheScaleY, tMatrix[3] * cacheScaleY,
+                tMatrix[4], tMatrix[5]
+            );
+        }
+    }
+
     const bounds = displayObjectCalcBoundsMatrixService(
         text_field.xMin, text_field.yMin,
         text_field.xMax, text_field.yMax,
-        tMatrix
+        boundsMatrix
     );
+    if (boundsMatrix !== tMatrix) {
+        $poolFloat32Array6(boundsMatrix);
+    }
 
-    let xMin = bounds[0];
-    let yMin = bounds[1];
-    let xMax = bounds[2];
-    let yMax = bounds[3];
+    const xMin = bounds[0];
+    const yMin = bounds[1];
+    const xMax = bounds[2];
+    const yMax = bounds[3];
     $poolBoundsArray(bounds);
 
     const width  = Math.ceil(Math.abs(xMax - xMin));
@@ -128,6 +178,7 @@ export const execute = (
         || xMin > renderer_width
         || yMin > renderer_height
     ) {
+        text_field.$offscreen = true;
         if (tColorTransform !== color_transform) {
             ColorTransform.release(tColorTransform);
         }
@@ -159,16 +210,9 @@ export const execute = (
 
     // cacheAsBitmap: 指定Matrix × 自身のスケール × stageのrendererScaleでキャッシュ品質を決定
     // 1.0基準: Matrix(1,0,0,1)はdisplayObjectの等倍スケールを意味する
-    const cacheMatrix = (text_field as any).cacheAsBitmap;
     let renderXScale: number;
     let renderYScale: number;
-    let cacheScaleX = 1;
-    let cacheScaleY = 1;
     if (cacheMatrix) {
-        const m = cacheMatrix.rawData;
-        cacheScaleX = Math.sqrt(m[0] * m[0] + m[1] * m[1]);
-        cacheScaleY = Math.sqrt(m[2] * m[2] + m[3] * m[3]);
-
         const ownScaleX = rawMatrix
             ? Math.sqrt(rawMatrix[0] * rawMatrix[0] + rawMatrix[1] * rawMatrix[1])
             : 1;
@@ -178,26 +222,6 @@ export const execute = (
 
         renderXScale = cacheScaleX * ownScaleX * stage.rendererScale;
         renderYScale = cacheScaleY * ownScaleY * stage.rendererScale;
-
-        // cacheMatrix倍率をスクリーン座標のboundsにも反映
-        if (cacheScaleX !== 1 || cacheScaleY !== 1) {
-            const modMatrix = $getFloat32Array6(
-                tMatrix[0] * cacheScaleX, tMatrix[1] * cacheScaleX,
-                tMatrix[2] * cacheScaleY, tMatrix[3] * cacheScaleY,
-                tMatrix[4], tMatrix[5]
-            );
-            const modBounds = displayObjectCalcBoundsMatrixService(
-                text_field.xMin, text_field.yMin,
-                text_field.xMax, text_field.yMax,
-                modMatrix
-            );
-            xMin = modBounds[0];
-            yMin = modBounds[1];
-            xMax = modBounds[2];
-            yMax = modBounds[3];
-            $poolBoundsArray(modBounds);
-            $poolFloat32Array6(modMatrix);
-        }
     } else {
         renderXScale = Math.sqrt(
             tMatrix[0] * tMatrix[0]
@@ -275,6 +299,10 @@ export const execute = (
         : cache !== text_field.$rasterRevision;
     if (!cache || rasterChanged) {
 
+        // 次はキャッシュを使う短い描画データになる
+        // The next record will be the short one using the cache
+        $renderRecordState.block++;
+
         // cache none
         renderQueue.push2(0, +Boolean(cache));
 
@@ -338,6 +366,16 @@ export const execute = (
             text_field.$cache.set(text_field.uniqueKey, true);
         }
         renderQueue.push1(1);
+
+        // 入れ物が写す前に、キャッシュが残っているかを調べられるようにする
+        // Lets the container check that the cache remains before copying its record
+        if (reusable) {
+            const cacheKeyString = `${cacheKey}`;
+            if (text_field.$cacheKeyString !== cacheKeyString) {
+                text_field.$cacheKeyString = cacheKeyString;
+            }
+            $renderRecordState.hitShapes.push(text_field);
+        }
     }
 
     renderQueue.push1(
@@ -347,7 +385,7 @@ export const execute = (
     if (text_field.filters?.length) {
 
         const bounds = $getBoundsArray(0, 0, 0, 0);
-        const paramsLength = $prepareFilterBuffers(text_field.filters, bounds);
+        const paramsLength = $prepareFilterBuffers(text_field.filters, bounds, text_field);
 
         if (paramsLength > 0) {
             renderQueue.push7(
@@ -355,7 +393,7 @@ export const execute = (
                 bounds[0], bounds[1], bounds[2], bounds[3],
                 paramsLength
             );
-            $pushFilterBuffers(text_field.filters);
+            $pushFilterBuffers(text_field.filters, text_field);
         } else {
             renderQueue.push1(0);
         }

@@ -33,10 +33,22 @@ describe("VideoRegisterEventUseCase.js test", () =>
             "yMax": 0
         });
 
-        expect(types.length).toBe(4);
+        expect(types.length).toBe(5);
         expect(types[0]).toBe("loadedmetadata");
         expect(types[1]).toBe("progress");
         expect(types[2]).toBe("canplaythrough");
-        expect(types[3]).toBe("ended");
+        expect(types[3]).toBe("seeked");
+        expect(types[4]).toBe("ended");
+    });
+
+    it("シークが終わったら、描き直しの印を付ける", () =>
+    {
+        const element = document.createElement("video");
+        const video   = new Video();
+        execute(element, video);
+
+        video.changed = false;
+        element.dispatchEvent(new Event("seeked"));
+        expect(video.changed).toBe(true);
     });
 });

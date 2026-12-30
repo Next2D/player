@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+    <title>Next2D E2E - SoundMixer.stopAll</title>
+    <script defer type="module" src="/src/index.ts"></script>
+</head>
+<body>
+<script type="module">
+    // 複数のサウンドと動画を再生し、SoundMixer.stopAll() の前後の状態を残す
+    window.addEventListener("DOMContentLoaded", async () => {
+        const root = await next2d.createRootMovieClip(400, 300, 60);
+        const { Sound, SoundMixer, Video } = next2d.media;
+
+        const sounds = Array.from({ "length": 5 }, () => {
+            const sound = new Sound();
+            sound.audioBuffer = new AudioBuffer({ "length": 48000 * 30, "sampleRate": 48000 });
+            sound.loopCount = 10;
+            sound.play();
+            return sound;
+        });
+        const videos = Array.from({ "length": 4 }, () => {
+            const video = new Video(100, 100);
+            video.loop = true;
+            video.src = "/e2e/fixtures/videos/movie.mp4";
+            root.addChild(video);
+            return video;
+        });
+        const state = () => ({
+            "sounds": sounds.map((sound) => sound.canLoop),
+            "videos": videos.map((video) => !video.paused)
+        });
+        const until = async (condition) => {
+            for (let count = 0; count < 300 && !condition(); ++count) {
+                await new Promise((resolve) => setTimeout(resolve, 20));
+            }
+        };
+        await until(() => videos.every((video) => !video.paused));
+        const before = state();
+        SoundMixer.stopAll();
+        window.stopAllResult = { before, "after": state() };
+    });
+</script>
+</body>
+</html>

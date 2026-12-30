@@ -29,15 +29,15 @@ export const execute = (
         Matrix.release(tMatrix);
     }
 
-    const hasGrid: boolean = rawMatrix && shape.scale9Grid
-        ? Math.abs(rawMatrix[1]) < 0.001 && Math.abs(rawMatrix[2]) < 0.0001
-        : false;
-
+    // マスクには 9 分割を使わない (全体をそのまま拡大縮小する)。印だけを立てると、受け手が
+    // 9 分割の値を 24 個読み、後ろの描画データがすべてずれる
+    // scale9Grid is not applied to masks (the whole shape is scaled as is). Setting only the flag makes the
+    // receiver read 24 grid values and shifts all of the following data
     const buffer = shape.graphics.buffer;
     renderQueue.push9(
         $RENDERER_SHAPE_TYPE,
         tMatrix[0], tMatrix[1], tMatrix[2], tMatrix[3], tMatrix[4], tMatrix[5],
-        +hasGrid, buffer.length
+        0, buffer.length
     );
     renderQueue.set(buffer);
 };
