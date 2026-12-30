@@ -301,8 +301,6 @@ sprite.addEventListener(PointerEvent.DOUBLE_CLICK, () => {
 
 For how listeners are handled on `removeChild`, see [Broadcast Events and removeChild](/en/reference/player/events#broadcast-events-and-removechild).
 
-> `KeyboardEvent` in `next2d.events` is available in versions later than Player 3.40.0.
-
 ```typescript
 const { Shape, stage } = next2d.display;
 const { KeyboardEvent } = next2d.events;
@@ -405,8 +403,6 @@ stage.addChild(textField);
 | Event | Constant | Description |
 |----------|------|------|
 | `wheel` | `WheelEvent.WHEEL` | Mouse wheel rotated |
-
-> `WheelEvent` in `next2d.events` is available in versions later than Player 3.40.0.
 
 ```typescript
 const { stage } = next2d.display;
