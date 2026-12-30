@@ -2,8 +2,6 @@
 
 使用 ShapeBatch，只需一个显示对象就能绘制大量相同的图形或图像。与为每张图像分别创建 Shape 相比，这样可以减少每帧需要处理的显示对象数量，降低 CPU 负载。
 
-> 从 Player 3.36.0 起可用。使用像素数据的 `addBitmapSource()` 和 `setSourceBitmap()` 从 3.37.0 起可用。
-
 ## 继承
 
 ```mermaid
