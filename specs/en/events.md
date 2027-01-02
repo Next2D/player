@@ -262,7 +262,7 @@ PointerEvent handles pointer device interactions (mouse, pen, touch) in a unifie
 | `pointerout` | `PointerEvent.POINTER_OUT` | Pointer left the hit test area |
 | `pointerleave` | `PointerEvent.POINTER_LEAVE` | When the pointer leaves the canvas, dispatched to the last target under the pointer |
 | `pointercancel` | `PointerEvent.POINTER_CANCEL` | Constant for cancellation. When a pointer action is canceled, the player dispatches `pointerup` |
-| `dblclick` | `PointerEvent.DOUBLE_CLICK` | Two presses on the canvas within 300 ms cause the second press to dispatch `dblclick` instead of `pointerdown` |
+| `dblclick` | `PointerEvent.DOUBLE_CLICK` | Two presses on the same target within 300 ms cause the second press to dispatch `dblclick` instead of `pointerdown`. Presses on different targets each dispatch `pointerdown` |
 
 Use `mouseX` and `mouseY` for coordinates local to the display object, or `stage.pointer.x` and `stage.pointer.y` for stage coordinates.
 
