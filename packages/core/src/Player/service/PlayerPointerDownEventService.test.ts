@@ -1,7 +1,7 @@
 import { execute } from "./PlayerPointerDownEventService";
 import { $hitObject } from "../../CoreUtil";
 import { FocusEvent, PointerEvent } from "@next2d/events";
-import { TextField } from "@next2d/text";
+import { TextField, $getSelectedTextField } from "@next2d/text";
 import { DisplayObject, stage } from "@next2d/display";
 import { describe, expect, it } from "vitest";
 
@@ -128,5 +128,17 @@ describe("PlayerPointerDownEventService.js test", () =>
             execute();
         }
         expect(related).toEqual([false]);
+    });
+
+    it("入力欄ではない文字をクリックしても、選択中の入力欄として扱わない", () =>
+    {
+        const label = new TextField();
+        const input = new TextField();
+        input.type = "input";
+        for (const [hit, selected] of [[label, null], [input, input], [label, null], [null, null]]) {
+            $hitObject.hit = hit as any;
+            execute();
+            expect($getSelectedTextField() === selected).toBe(true);
+        }
     });
 });
