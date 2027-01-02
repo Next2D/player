@@ -2,8 +2,6 @@
 
 ShapeBatch draws many copies of the same shape or image as a single display object. Using a ShapeBatch in place of a separate Shape for each copy reduces the number of display objects the player processes each frame, lowering CPU usage.
 
-> Available in Player 3.36.0 and later. The pixel data methods `addBitmapSource()` and `setSourceBitmap()` require 3.37.0 or later.
-
 ## Inheritance
 
 ```mermaid

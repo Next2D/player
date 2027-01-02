@@ -4,13 +4,13 @@ import { waitForRender } from "./helpers/wait-for-render";
 
 /**
  * moveTo を省いた描き始めや、線の種類を変えた後、CLOSE_PATH の後の描き始めの位置が失われると、形が変わる。
- * 始点と終点を省略せずに書いた絵と比べる
+ * 始点と終点を省略せずに書いた絵と比べる。line-zero は、太さ 0 の線を endLine() で止めた絵と比べる
  */
 const types: string[] = [
     "line", "line-curve", "line-cubic",
     "fill", "fill-curve", "fill-cubic", "fill-position", "fill-two",
     "gradient-position", "bitmap-position", "gradient-continue",
-    "close-line", "close-curve"
+    "close-line", "close-curve", "line-zero"
 ];
 
 const capture = async (page: Page, type: string, explicit: boolean): Promise<{ "image": string; "size": number[] }> =>

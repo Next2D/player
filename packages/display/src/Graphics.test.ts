@@ -236,3 +236,43 @@ describe("描き始めの位置", () =>
         );
     });
 });
+
+describe("太さ 0 の線", () =>
+{
+    const same = (actual: Graphics, expected: Graphics): void =>
+    {
+        expect(Array.from(actual.buffer)).toEqual(Array.from(expected.buffer));
+        expect([actual.xMin, actual.xMax, actual.yMin, actual.yMax])
+            .toEqual([expected.xMin, expected.xMax, expected.yMin, expected.yMax]);
+        expect(actual.$hasStroke).toBe(expected.$hasStroke);
+    };
+
+    it.each([0, -1, NaN])("lineStyle(%d) は、線を積まない", (thickness) =>
+    {
+        same(
+            new Graphics().lineStyle(thickness).beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill(),
+            new Graphics().beginFill(0xff0000).drawRect(0, 0, 10, 10).endFill()
+        );
+    });
+
+    it("太い線の途中で太さを 0 にしても、前の線は残り、後から線を戻せる", () =>
+    {
+        same(
+            new Graphics().lineStyle(4).lineTo(50, 0).lineStyle(0).lineTo(90, 90).lineStyle(2).lineTo(20, 20),
+            new Graphics().lineStyle(4).lineTo(50, 0).endLine().lineTo(90, 90).lineStyle(2).lineTo(20, 20)
+        );
+    });
+
+    it("太さ 0 の後の lineGradientStyle() は、線を有効にしない", () =>
+    {
+        same(
+            new Graphics().lineStyle(0).lineGradientStyle("linear", [0, 0], [1, 1], [0, 255]).lineTo(50, 50),
+            new Graphics().lineTo(50, 50)
+        );
+    });
+
+    it("太さを省くと、太さ 1 の線になる", () =>
+    {
+        same(new Graphics().lineStyle().lineTo(50, 50), new Graphics().lineStyle(1).lineTo(50, 50));
+    });
+});

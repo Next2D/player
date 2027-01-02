@@ -322,7 +322,7 @@ Graphics 类提供用于渲染矢量图形的绘图 API。通过 Shape.graphics 
 
 | 参数 | 类型 | 默认值 | 说明 |
 |-----------|------|---------|------|
-| `thickness` | number | 1 | 线条粗细（像素） |
+| `thickness` | number | 1 | 线条粗细（像素）。小于等于 0 时不绘制线条 |
 | `color` | string \| number | 0 | 线条颜色 |
 | `alpha` | number | 1 | 不透明度（0-1） |
 | `caps` | string | "round" | "none"、"round"、"square" |

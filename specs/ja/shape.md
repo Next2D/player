@@ -322,7 +322,7 @@ Graphicsクラスは、ベクターグラフィックスを描画するための
 
 | パラメータ | 型 | デフォルト | 説明 |
 |-----------|------|---------|------|
-| `thickness` | number | 1 | 線の太さ（ピクセル） |
+| `thickness` | number | 1 | 線の太さ（ピクセル）。0以下で線なし |
 | `color` | string \| number | 0 | 線の色 |
 | `alpha` | number | 1 | 透明度（0-1） |
 | `caps` | string | "round" | "none", "round", "square" |
