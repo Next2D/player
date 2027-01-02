@@ -40,6 +40,22 @@
                 graphics.lineTo(160, 0).lineTo(160, 140);
                 break;
 
+            // 太さ 0 の線は、線を止めるのと同じ。塗りの外へ伸ばしても、大きさは変わらない
+            case "line-zero":
+                line();
+                graphics.moveTo(0, 0).lineTo(160, 0);
+                if (explicit) {
+                    graphics.endLine();
+                } else {
+                    graphics.lineStyle(0);
+                    gradient();
+                }
+                graphics.lineTo(300, 200);
+                graphics.beginFill(0x000000).drawRect(0, 40, 100, 80).endFill();
+                line();
+                graphics.moveTo(0, 150).lineTo(160, 150);
+                break;
+
             case "line-curve":
                 line();
                 start(0, 0);

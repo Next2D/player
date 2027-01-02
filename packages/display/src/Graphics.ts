@@ -1629,11 +1629,13 @@ export class Graphics
      *              Specifies a line style used for subsequent calls
      *              to Graphics methods such as the lineTo() method
      *              or the drawCircle() method.
+     *              太さが 0 以下、または NaN のときは、線なしになります。
+     *              A thickness of 0 or less, or NaN, means no line.
      *
-     * @param  {number}  [thickness=NaN]
+     * @param  {number}  [thickness=1]
      * @param  {number|string} [color=0]
      * @param  {number}  [alpha=1]
-     * @param  {string}  [caps=CapsStyle.NONE]
+     * @param  {string}  [caps=CapsStyle.ROUND]
      * @param  {string}  [joints=JointStyle.ROUND]
      * @param  {number}  [miter_limit=3]
      * @return {Graphics}
@@ -1651,6 +1653,12 @@ export class Graphics
 
         if (this._$hasLineEnabled) {
             this.endLine();
+        }
+
+        // 太さの無い線は何も見えないのに、点の積み込みとメッシュの生成だけが増えるので、線なしにする
+        // A line without thickness is invisible yet still costs path and mesh work, so treat it as no line
+        if (!(thickness > 0)) {
+            return this;
         }
 
         if (!this._$lines) {

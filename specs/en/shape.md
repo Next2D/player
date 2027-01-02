@@ -322,7 +322,7 @@ Before calling `lineGradientStyle()` or `lineBitmapStyle()`, use `lineStyle()` t
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|------|
-| `thickness` | number | 1 | Line thickness in pixels |
+| `thickness` | number | 1 | Line thickness in pixels. 0 or less means no line |
 | `color` | string \| number | 0 | Line color |
 | `alpha` | number | 1 | Alpha transparency (0-1) |
 | `caps` | string | "round" | "none", "round", "square" |
