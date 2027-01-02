@@ -28,9 +28,16 @@ export const execute = (video: Video): void =>
         const element = video.$videoElement;
         if (element && !video.paused) {
             element.currentTime = 0;
-            // 再生が始まる前に pause() されると拒否されるが、止めるのが正しいので何もしない
-            // Rejected when paused before playback starts, which is the expected result
-            element.play().catch((): void => { /* noop */ });
+            element.play().catch((): void =>
+            {
+                // 再生が始まる前に pause() されたときも拒否されるが、そのときは何もしない。
+                // 動画が止まったままなら、もう一度 play() できるよう、止まった状態に戻す
+                // Also rejected when paused before playback starts, which needs nothing more.
+                // When the element stayed stopped, go back to the paused state so that play() works again
+                if (!video.paused && video.$videoElement === element && element.paused) {
+                    video.pause();
+                }
+            });
         }
         return ;
     }

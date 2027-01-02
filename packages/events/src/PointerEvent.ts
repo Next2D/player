@@ -52,6 +52,15 @@ const $getNativePointerEvent = (): globalThis.PointerEvent | null =>
 export class PointerEvent extends Event
 {
     /**
+     * @description 作った時のブラウザのイベント。保存しておいても値が変わらないように持つ
+     *              Browser event at creation, kept so that a stored event does not change later
+     *
+     * @type {globalThis.PointerEvent | null}
+     * @private
+     */
+    private readonly _$native: globalThis.PointerEvent | null;
+
+    /**
      * @param {string}  type
      * @param {boolean} [bubbles=true]
      *
@@ -61,6 +70,7 @@ export class PointerEvent extends Event
     constructor (type: string, bubbles: boolean = true)
     {
         super(type, bubbles);
+        this._$native = $getNativePointerEvent();
     }
 
     /**
@@ -73,7 +83,7 @@ export class PointerEvent extends Event
      */
     get pointerId (): number | undefined
     {
-        return $getNativePointerEvent()?.pointerId;
+        return this._$native?.pointerId;
     }
 
     /**
@@ -86,7 +96,7 @@ export class PointerEvent extends Event
      */
     get pointerType (): string | undefined
     {
-        return $getNativePointerEvent()?.pointerType;
+        return this._$native?.pointerType;
     }
 
     /**
@@ -99,7 +109,7 @@ export class PointerEvent extends Event
      */
     get width (): number | undefined
     {
-        return $getNativePointerEvent()?.width;
+        return this._$native?.width;
     }
 
     /**
@@ -112,7 +122,7 @@ export class PointerEvent extends Event
      */
     get height (): number | undefined
     {
-        return $getNativePointerEvent()?.height;
+        return this._$native?.height;
     }
 
     /**
@@ -125,7 +135,7 @@ export class PointerEvent extends Event
      */
     get pressure (): number | undefined
     {
-        return $getNativePointerEvent()?.pressure;
+        return this._$native?.pressure;
     }
 
     /**
@@ -138,7 +148,7 @@ export class PointerEvent extends Event
      */
     get tangentialPressure (): number | undefined
     {
-        return $getNativePointerEvent()?.tangentialPressure;
+        return this._$native?.tangentialPressure;
     }
 
     /**
@@ -151,7 +161,7 @@ export class PointerEvent extends Event
      */
     get tiltX (): number | undefined
     {
-        return $getNativePointerEvent()?.tiltX;
+        return this._$native?.tiltX;
     }
 
     /**
@@ -164,7 +174,7 @@ export class PointerEvent extends Event
      */
     get tiltY (): number | undefined
     {
-        return $getNativePointerEvent()?.tiltY;
+        return this._$native?.tiltY;
     }
 
     /**
@@ -177,7 +187,7 @@ export class PointerEvent extends Event
      */
     get twist (): number | undefined
     {
-        return $getNativePointerEvent()?.twist;
+        return this._$native?.twist;
     }
 
     /**
@@ -190,7 +200,7 @@ export class PointerEvent extends Event
      */
     get isPrimary (): boolean | undefined
     {
-        return $getNativePointerEvent()?.isPrimary;
+        return this._$native?.isPrimary;
     }
 
     /**
@@ -203,7 +213,7 @@ export class PointerEvent extends Event
      */
     get clientX (): number | undefined
     {
-        return $getNativePointerEvent()?.clientX;
+        return this._$native?.clientX;
     }
 
     /**
@@ -216,7 +226,7 @@ export class PointerEvent extends Event
      */
     get clientY (): number | undefined
     {
-        return $getNativePointerEvent()?.clientY;
+        return this._$native?.clientY;
     }
 
     /**
@@ -229,7 +239,7 @@ export class PointerEvent extends Event
      */
     get pageX (): number | undefined
     {
-        return $getNativePointerEvent()?.pageX;
+        return this._$native?.pageX;
     }
 
     /**
@@ -242,7 +252,7 @@ export class PointerEvent extends Event
      */
     get pageY (): number | undefined
     {
-        return $getNativePointerEvent()?.pageY;
+        return this._$native?.pageY;
     }
 
     /**
@@ -255,7 +265,7 @@ export class PointerEvent extends Event
      */
     get screenX (): number | undefined
     {
-        return $getNativePointerEvent()?.screenX;
+        return this._$native?.screenX;
     }
 
     /**
@@ -268,7 +278,7 @@ export class PointerEvent extends Event
      */
     get screenY (): number | undefined
     {
-        return $getNativePointerEvent()?.screenY;
+        return this._$native?.screenY;
     }
 
     /**
@@ -281,7 +291,7 @@ export class PointerEvent extends Event
      */
     get offsetX (): number | undefined
     {
-        return $getNativePointerEvent()?.offsetX;
+        return this._$native?.offsetX;
     }
 
     /**
@@ -294,7 +304,7 @@ export class PointerEvent extends Event
      */
     get offsetY (): number | undefined
     {
-        return $getNativePointerEvent()?.offsetY;
+        return this._$native?.offsetY;
     }
 
     /**
@@ -307,7 +317,7 @@ export class PointerEvent extends Event
      */
     get movementX (): number | undefined
     {
-        return $getNativePointerEvent()?.movementX;
+        return this._$native?.movementX;
     }
 
     /**
@@ -320,7 +330,7 @@ export class PointerEvent extends Event
      */
     get movementY (): number | undefined
     {
-        return $getNativePointerEvent()?.movementY;
+        return this._$native?.movementY;
     }
 
     /**
@@ -333,7 +343,7 @@ export class PointerEvent extends Event
      */
     get x (): number | undefined
     {
-        return $getNativePointerEvent()?.x;
+        return this._$native?.x;
     }
 
     /**
@@ -346,7 +356,7 @@ export class PointerEvent extends Event
      */
     get y (): number | undefined
     {
-        return $getNativePointerEvent()?.y;
+        return this._$native?.y;
     }
 
     /**
@@ -359,7 +369,7 @@ export class PointerEvent extends Event
      */
     get button (): number | undefined
     {
-        return $getNativePointerEvent()?.button;
+        return this._$native?.button;
     }
 
     /**
@@ -372,7 +382,7 @@ export class PointerEvent extends Event
      */
     get buttons (): number | undefined
     {
-        return $getNativePointerEvent()?.buttons;
+        return this._$native?.buttons;
     }
 
     /**
@@ -385,7 +395,7 @@ export class PointerEvent extends Event
      */
     get altKey (): boolean | undefined
     {
-        return $getNativePointerEvent()?.altKey;
+        return this._$native?.altKey;
     }
 
     /**
@@ -398,7 +408,7 @@ export class PointerEvent extends Event
      */
     get ctrlKey (): boolean | undefined
     {
-        return $getNativePointerEvent()?.ctrlKey;
+        return this._$native?.ctrlKey;
     }
 
     /**
@@ -411,7 +421,7 @@ export class PointerEvent extends Event
      */
     get metaKey (): boolean | undefined
     {
-        return $getNativePointerEvent()?.metaKey;
+        return this._$native?.metaKey;
     }
 
     /**
@@ -424,7 +434,7 @@ export class PointerEvent extends Event
      */
     get shiftKey (): boolean | undefined
     {
-        return $getNativePointerEvent()?.shiftKey;
+        return this._$native?.shiftKey;
     }
 
     /**
@@ -437,7 +447,7 @@ export class PointerEvent extends Event
      */
     get detail (): number | undefined
     {
-        return $getNativePointerEvent()?.detail;
+        return this._$native?.detail;
     }
 
     /**
@@ -450,7 +460,7 @@ export class PointerEvent extends Event
      */
     get timeStamp (): number | undefined
     {
-        return $getNativePointerEvent()?.timeStamp;
+        return this._$native?.timeStamp;
     }
 
     /**

@@ -383,6 +383,8 @@ stage.addEventListener(GamepadEvent.AXES_MOTION, (event: PadEvent) => {
 | `focusin` | `FocusEvent.FOCUS_IN` | フォーカスを受け取った |
 | `focusout` | `FocusEvent.FOCUS_OUT` | フォーカスを失った |
 
+切り替えで相手の入力欄があるときは、イベントの `relatedTarget` に入ります（`focusin` は失った側、`focusout` は受け取る側）。無ければ `null` です。
+
 ```typescript
 const { stage } = next2d.display;
 const { TextField } = next2d.text;

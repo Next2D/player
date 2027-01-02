@@ -78,4 +78,26 @@ describe("VideoEndedEventService.js test", () =>
         expect(video.currentTime).toBe(0);
         expect(video.pause).not.toHaveBeenCalled();
     });
+
+    it.each([
+        ["拒否されて動画が止まっていれば、止まった状態に戻す", true, false, false, 1],
+        ["すでに再生し直されていれば、そのまま続ける", false, false, false, 0],
+        ["利用者が止めていれば、何もしない", true, true, false, 0],
+        ["動画が替わっていれば、何もしない", true, false, true, 0]
+    ])("loop の再生し直しが、%s", async (_name, elementPaused, paused, replaced, count) =>
+    {
+        const element = { "currentTime": 100, "paused": elementPaused, "play": () => Promise.reject(new Error("blocked")) };
+        const video = {
+            "willTrigger": () => false, "loop": true, "paused": false, "pause": vi.fn(),
+            "currentTime": 100, "$videoElement": element as any
+        };
+        execute(video as unknown as Video);
+        video.paused = paused;
+        if (replaced) {
+            video.$videoElement = {};
+        }
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(video.pause).toHaveBeenCalledTimes(count);
+    });
 });

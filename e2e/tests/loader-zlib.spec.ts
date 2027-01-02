@@ -43,3 +43,17 @@ test("圧縮された JSON を同時に読み込んでも、それぞれの Load
         ["loaded", 1, ["c"]]
     ]);
 });
+
+test("壊れた JSON を load() すると、待ち続けずに失敗する", async ({ page }) => {
+    await page.route(/broken\.json$/, (route) => route.fulfill({ "json": { "type": "zlib", "buffer": [0x78, 0x9c, 0x07] } }));
+    await page.goto("/e2e/pages/video/loop.html");
+    await page.waitForFunction(() => (window as any).video);
+
+    expect(await page.evaluate(() => {
+        const { display, net } = (window as any).next2d;
+        return Promise.race([
+            new display.Loader().load(new net.URLRequest("/broken.json")).then(() => "loaded", () => "failed"),
+            new Promise((resolve) => { setTimeout(() => resolve("timeout"), 3000) })
+        ]);
+    })).toBe("failed");
+});

@@ -28,4 +28,15 @@ describe("KeyboardEvent.js ブラウザのイベントの値", () =>
         $setEvent(null);
         expect((new KeyboardEvent(KeyboardEvent.KEY_DOWN) as any).keyCode).toBeUndefined();
     });
+
+    it("保存したイベントの値は、次の入力があっても変わらない", () =>
+    {
+        $setEvent({ "type": KeyboardEvent.KEY_DOWN, "keyCode": 37 } as any);
+        const first = new KeyboardEvent(KeyboardEvent.KEY_DOWN) as any;
+        $setEvent({ "type": KeyboardEvent.KEY_DOWN, "keyCode": 39 } as any);
+        expect(first.keyCode).toBe(37);
+        expect((new KeyboardEvent(KeyboardEvent.KEY_DOWN) as any).keyCode).toBe(39);
+        $setEvent(null);
+        expect(first.keyCode).toBe(37);
+    });
 });

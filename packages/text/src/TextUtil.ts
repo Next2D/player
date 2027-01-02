@@ -38,6 +38,42 @@ export const $getSelectedTextField = (): TextField | null =>
 };
 
 /**
+ * @description フォーカスを切り替えている間の、相手のテキストフィールド
+ *              The other text field while focus is moving between text fields
+ *
+ * @type {TextField | null}
+ * @default null
+ * @private
+ */
+let $relatedTextField: TextField | null = null;
+
+/**
+ * @description フォーカスの切り替えの相手をセット
+ *              Set the other side of the focus change
+ *
+ * @param {TextField | null} text_field
+ * @method
+ * @protected
+ */
+export const $setRelatedTextField = (text_field: TextField | null): void =>
+{
+    $relatedTextField = text_field;
+};
+
+/**
+ * @description フォーカスの切り替えの相手を返却
+ *              Returns the other side of the focus change
+ *
+ * @return {TextField | null}
+ * @method
+ * @protected
+ */
+export const $getRelatedTextField = (): TextField | null =>
+{
+    return $relatedTextField;
+};
+
+/**
  * @description テキスト変更用の TextArea Element(hidden)
  *              TextArea Element(hidden) for changing text
  *

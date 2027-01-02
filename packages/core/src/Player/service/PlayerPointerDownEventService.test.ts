@@ -1,6 +1,6 @@
 import { execute } from "./PlayerPointerDownEventService";
 import { $hitObject } from "../../CoreUtil";
-import { PointerEvent } from "@next2d/events";
+import { FocusEvent, PointerEvent } from "@next2d/events";
 import { TextField } from "@next2d/text";
 import { DisplayObject, stage } from "@next2d/display";
 import { describe, expect, it } from "vitest";
@@ -70,5 +70,63 @@ describe("PlayerPointerDownEventService.js test", () =>
         $hitObject.hit = null;
         execute();
         expect(textField.focus).toBe(false);
+    });
+
+    it("入力欄を切り替えると、FocusEvent の relatedTarget に相手が入る", () =>
+    {
+        const a = new TextField();
+        const b = new TextField();
+        a.type = b.type = "input";
+        const logs: any[] = [];
+        for (const field of [a, b]) {
+            for (const type of [FocusEvent.FOCUS_IN, FocusEvent.FOCUS_OUT]) {
+                field.addEventListener(type, (event: FocusEvent) => { logs.push([type, field, event.relatedTarget]) });
+            }
+        }
+
+        for (const hit of [a, b, null]) {
+            $hitObject.hit = hit;
+            execute();
+        }
+        expect(logs.map((log) => log.map((value: any) => value === a ? "a" : value === b ? "b" : value))).toEqual([
+            ["focusin", "a", null],
+            ["focusout", "a", "b"],
+            ["focusin", "b", "a"],
+            ["focusout", "b", null]
+        ]);
+
+        // プログラムから変えたときは、前の切り替えの相手が残らない
+        a.focus = true;
+        a.focus = false;
+        expect(logs.slice(4).map((log) => log[2])).toEqual([null, null]);
+    });
+
+    it("入力欄ではない文字は、relatedTarget に入らない", () =>
+    {
+        const label = new TextField();
+        const input = new TextField();
+        input.type = "input";
+        const related: any[] = [];
+        input.addEventListener(FocusEvent.FOCUS_IN, (event: FocusEvent) => { related.push(event.relatedTarget) });
+        for (const hit of [label, input, null]) {
+            $hitObject.hit = hit;
+            execute();
+        }
+        expect(related).toEqual([null]);
+    });
+
+    it("フォーカスのイベントの中で切り替えても、自分自身は relatedTarget に入らない", () =>
+    {
+        const a = new TextField();
+        const b = new TextField();
+        a.type = b.type = "input";
+        const related: any[] = [];
+        a.addEventListener(FocusEvent.FOCUS_OUT, () => { b.focus = true });
+        b.addEventListener(FocusEvent.FOCUS_IN, (event: FocusEvent) => { related.push(event.relatedTarget === b) });
+        for (const hit of [a, b, null]) {
+            $hitObject.hit = hit;
+            execute();
+        }
+        expect(related).toEqual([false]);
     });
 });
