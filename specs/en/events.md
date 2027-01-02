@@ -383,6 +383,8 @@ stage.addEventListener(GamepadEvent.AXES_MOTION, (event: PadEvent) => {
 | `focusin` | `FocusEvent.FOCUS_IN` | Focus gained |
 | `focusout` | `FocusEvent.FOCUS_OUT` | Focus lost |
 
+When focus moves between input fields, the event's `relatedTarget` holds the other field: the one that lost focus for `focusin`, and the one receiving it for `focusout`. Otherwise it is `null`.
+
 ```typescript
 const { stage } = next2d.display;
 const { TextField } = next2d.text;

@@ -383,6 +383,8 @@ stage.addEventListener(GamepadEvent.AXES_MOTION, (event: PadEvent) => {
 | `focusin` | `FocusEvent.FOCUS_IN` | 获得焦点 |
 | `focusout` | `FocusEvent.FOCUS_OUT` | 失去焦点 |
 
+焦点在输入框之间切换时，事件的 `relatedTarget` 为另一个输入框：`focusin` 时是失去焦点的一方，`focusout` 时是获得焦点的一方。没有时为 `null`。
+
 ```typescript
 const { stage } = next2d.display;
 const { TextField } = next2d.text;

@@ -1,6 +1,12 @@
 import { URLRequest } from "@next2d/net";
 import { Loader } from "../../Loader";
-import { describe, expect, it, beforeEach } from "vitest";
+import { $ajax } from "../../DisplayObjectUtil";
+import { execute } from "./LoaderLoadUseCase";
+import { execute as loaderLoadEndEventUseCase } from "./LoaderLoadEndEventUseCase";
+import { describe, expect, it, beforeEach, vi } from "vitest";
+
+vi.mock("./LoaderLoadEndEventUseCase", () => ({ "execute": vi.fn() }));
+vi.mock("../../DisplayObjectUtil", async (original) => ({ ...await original<object>(), "$ajax": vi.fn() }));
 
 describe("LoaderLoadUseCase.js test", () =>
 {
@@ -114,5 +120,12 @@ describe("LoaderLoadUseCase.js test", () =>
         
         expect(request.requestHeaders).toHaveLength(3);
         expect(request.requestHeaders[2]).toEqual({ name: "X-Custom", value: "test" });
+    });
+
+    it("読み込んだ JSON を解凍できなければ、待ち続けずに失敗する", async () =>
+    {
+        vi.mocked(loaderLoadEndEventUseCase).mockRejectedValueOnce(new Error("broken"));
+        vi.mocked($ajax).mockImplementationOnce((option: any) => { option.event.loadend({}) });
+        await expect(execute(loader, new URLRequest("broken.json"))).rejects.toThrow("broken");
     });
 });

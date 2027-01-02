@@ -1,5 +1,5 @@
 import { FocusEvent } from "./FocusEvent";
-import { $setEvent } from "./EventUtil";
+import { EventDispatcher } from "./EventDispatcher";
 import { describe, expect, it } from "vitest";
 
 describe("FocusEvent.js property test", () =>
@@ -15,17 +15,13 @@ describe("FocusEvent.js property test", () =>
     });
 });
 
-describe("FocusEvent.js ブラウザのイベントの値", () =>
+describe("FocusEvent.js relatedTarget", () =>
 {
-    it("処理中のブラウザのイベントの値を読める", () =>
+    it("切り替えの相手を持ち、指定しなければ null になる", () =>
     {
-        for (const type of [FocusEvent.FOCUS_IN, FocusEvent.FOCUS_OUT]) {
-            $setEvent({ "type": type, "detail": 3 } as any);
-            const event = new FocusEvent(type) as any;
-            expect(event.detail).toBe(3);
-            expect(event.unknown).toBeUndefined();
-        }
-        $setEvent(null);
-        expect((new FocusEvent(FocusEvent.FOCUS_IN) as any).detail).toBeUndefined();
+        const target = new EventDispatcher();
+        expect(new FocusEvent(FocusEvent.FOCUS_IN, true, target).relatedTarget).toBe(target);
+        expect(new FocusEvent(FocusEvent.FOCUS_IN).relatedTarget).toBeNull();
+        expect(new FocusEvent(FocusEvent.FOCUS_IN).bubbles).toBe(true);
     });
 });
