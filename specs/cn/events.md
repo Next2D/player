@@ -262,7 +262,7 @@ PointerEvent 统一处理指针设备的操作（鼠标、笔、触摸）。
 | `pointerout` | `PointerEvent.POINTER_OUT` | 指针离开命中检测区域 |
 | `pointerleave` | `PointerEvent.POINTER_LEAVE` | 指针离开 Canvas 时，派发给离开前指针所在的目标 |
 | `pointercancel` | `PointerEvent.POINTER_CANCEL` | 表示取消操作的常量。操作取消时，Player 实际派发的是 `pointerup` |
-| `dblclick` | `PointerEvent.DOUBLE_CLICK` | 在 Canvas 上 300 毫秒内连续按下两次时，第二次按下会派发 `dblclick`，取代 `pointerdown` |
+| `dblclick` | `PointerEvent.DOUBLE_CLICK` | 在 Canvas 上 300 毫秒内对同一目标连续按下两次时，第二次按下会派发 `dblclick`，取代 `pointerdown`。连续按下不同目标时，分别派发 `pointerdown` |
 
 使用 `mouseX`、`mouseY` 可以获取显示对象内的本地坐标，使用 `stage.pointer.x`、`stage.pointer.y` 可以获取舞台坐标。
 
@@ -382,6 +382,8 @@ stage.addEventListener(GamepadEvent.AXES_MOTION, (event: PadEvent) => {
 |----------|------|------|
 | `focusin` | `FocusEvent.FOCUS_IN` | 获得焦点 |
 | `focusout` | `FocusEvent.FOCUS_OUT` | 失去焦点 |
+
+焦点在输入框之间切换时，事件的 `relatedTarget` 为另一个输入框：`focusin` 时是失去焦点的一方，`focusout` 时是获得焦点的一方。没有时为 `null`。
 
 ```typescript
 const { stage } = next2d.display;

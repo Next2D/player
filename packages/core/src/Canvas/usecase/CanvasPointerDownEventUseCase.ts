@@ -1,9 +1,11 @@
+import type { DisplayObject } from "@next2d/display";
 import { $setEvent } from "@next2d/events";
 import { $player } from "../../Player";
 import { execute as playerHitTestUseCase } from "../../Player/usecase/PlayerHitTestUseCase";
 import { execute as playerSetCurrentMousePointService } from "../../Player/service/PlayerSetCurrentMousePointService";
 import { execute as playerPointerDownEventService } from "../../Player/service/PlayerPointerDownEventService";
 import { execute as playerDoubleClickEventService } from "../../Player/service/PlayerDoubleClickEventService";
+import { execute as canvasIsDoubleClickTargetService } from "../service/CanvasIsDoubleClickTargetService";
 import { $hitObject } from "../../CoreUtil";
 
 /**
@@ -17,6 +19,15 @@ let $timerId: number;
  * @private
  */
 let $wait: boolean = false;
+
+/**
+ * @description 初回に押された表示オブジェクト（なければ null）
+ *              The display object pressed first, or null if there was none
+ *
+ * @type {DisplayObject | null}
+ * @private
+ */
+let $firstHit: DisplayObject | null = null;
 
 /**
  * @description プレイヤーのポインターダウンイベントを処理します。
@@ -50,15 +61,20 @@ export const execute = (event: PointerEvent): void =>
     // fixed logic
     clearTimeout($timerId);
 
-    if (!$wait) {
+    // 別の対象を続けて押したときは、ダブルタップにせず、新しい初回のタップとして扱う
+    // Pressing a different target is a new first tap, not a double tap
+    const hit = $hitObject.hit as unknown as DisplayObject | null;
+    if (!$wait || !canvasIsDoubleClickTargetService($firstHit, hit)) {
 
         // 初回のタップであればダブルタップを待機モードに変更
         $wait = true;
+        $firstHit = hit;
 
         // ダブルタップ有効期限をセット
         $timerId = setTimeout((): void =>
         {
             $wait = false;
+            $firstHit = null;
         }, 300);
 
         playerPointerDownEventService();
@@ -67,6 +83,7 @@ export const execute = (event: PointerEvent): void =>
 
         // ダブルタップを終了
         $wait = false;
+        $firstHit = null;
 
         playerDoubleClickEventService();
 

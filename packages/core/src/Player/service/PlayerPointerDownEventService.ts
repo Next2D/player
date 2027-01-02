@@ -5,6 +5,7 @@ import { PointerEvent } from "@next2d/events";
 import {
     $setSelectedTextField,
     $getSelectedTextField,
+    $setRelatedTextField,
     $textArea
 } from "@next2d/text";
 import {
@@ -26,9 +27,17 @@ export const execute = <D extends DisplayObject> (): void =>
 
     // 選択中のTextFieldがある場合はフォーカスを解除します。
     const selectedTextField = $getSelectedTextField();
+    // フォーカスを持っていたものだけを切り替えの相手にする
+    // Only a field that had focus counts as the other side
+    const focusedTextField = selectedTextField && selectedTextField.focus ? selectedTextField : null;
     if (selectedTextField) {
         if (!displayObject || selectedTextField.instanceId !== displayObject.instanceId) {
+            $setRelatedTextField(displayObject && displayObject.isText
+                && (displayObject as unknown as TextField).type === "input"
+                ? displayObject as unknown as TextField
+                : null);
             selectedTextField.focus = false;
+            $setRelatedTextField(null);
             $setSelectedTextField(null);
         }
     }
@@ -38,8 +47,13 @@ export const execute = <D extends DisplayObject> (): void =>
         if (displayObject.isText) {
 
             if (!(displayObject as unknown as TextField).focus) {
+                // 選択中の登録は、入力欄だったときに focus の処理が行う。
+                // ここで登録すると、ただの文字までキー入力を受け取り、stage に届かなくなる
+                // The focus setter registers the selection, and only for input fields.
+                // Registering it here would let plain text swallow the keys meant for the stage
+                $setRelatedTextField(focusedTextField);
                 (displayObject as unknown as TextField).focus = true;
-                $setSelectedTextField(displayObject as unknown as TextField);
+                $setRelatedTextField(null);
             } else {
                 setTimeout((): void =>
                 {

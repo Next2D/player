@@ -1,5 +1,5 @@
+import type { EventDispatcher } from "./EventDispatcher";
 import { Event } from "./Event";
-import { $getEvent } from "./EventUtil";
 
 /**
  * @description FocusEvent オブジェクトは、ユーザーが表示リストの1つのオブジェクトから
@@ -17,43 +17,29 @@ import { $getEvent } from "./EventUtil";
 export class FocusEvent extends Event
 {
     /**
+     * @description フォーカスの切り替えの相手。focusin では失った側、focusout では受け取る側。相手が無ければ null
+     *              The other side of the focus change: the one losing focus on focusin, the one receiving it
+     *              on focusout, or null when there is none
+     *
+     * @type {EventDispatcher | null}
+     * @default null
+     * @readonly
+     * @public
+     */
+    public readonly relatedTarget: EventDispatcher | null;
+
+    /**
      * @param {string}  type
      * @param {boolean} [bubbles=true]
+     * @param {EventDispatcher} [related_target=null]
      *
      * @constructor
      * @public
      */
-    constructor (type: string, bubbles: boolean = true)
+    constructor (type: string, bubbles: boolean = true, related_target: EventDispatcher | null = null)
     {
         super(type, bubbles);
-
-        return new Proxy(this, {
-            "get": (object: any, name: string) =>
-            {
-                if (name in object) {
-                    return object[name];
-                }
-
-                const event = $getEvent();
-                if (!event) {
-                    return undefined;
-                }
-
-                switch (event.type) {
-
-                    case FocusEvent.FOCUS_IN:
-                    case FocusEvent.FOCUS_OUT:
-                        if (name in event) {
-                            return (event as any)[name];
-                        }
-                        return undefined;
-
-                    default:
-                        return undefined;
-
-                }
-            }
-        });
+        this.relatedTarget = related_target;
     }
 
     /**

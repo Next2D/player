@@ -262,7 +262,7 @@ PointerEventはマウス、ペン、タッチなどのポインターデバイ�
 | `pointerout` | `PointerEvent.POINTER_OUT` | ポインターがヒットテスト境界を出た |
 | `pointerleave` | `PointerEvent.POINTER_LEAVE` | Canvasから離れたとき、直前にポインターが重なっていた対象に発行 |
 | `pointercancel` | `PointerEvent.POINTER_CANCEL` | キャンセル用の定数。キャンセル時にPlayerが発行するイベントは `pointerup` です |
-| `dblclick` | `PointerEvent.DOUBLE_CLICK` | Canvas上で300ミリ秒以内に2回押すと、2回目は `pointerdown` の代わりに `dblclick` を発行 |
+| `dblclick` | `PointerEvent.DOUBLE_CLICK` | Canvas上で同じ対象を300ミリ秒以内に2回押すと、2回目は `pointerdown` の代わりに `dblclick` を発行。別の対象を続けて押したときは、それぞれに `pointerdown` を発行 |
 
 座標は、表示オブジェクト内なら `mouseX`、`mouseY`、ステージ上なら `stage.pointer.x`、`stage.pointer.y` で取得できます。
 
@@ -382,6 +382,8 @@ stage.addEventListener(GamepadEvent.AXES_MOTION, (event: PadEvent) => {
 |----------|------|------|
 | `focusin` | `FocusEvent.FOCUS_IN` | フォーカスを受け取った |
 | `focusout` | `FocusEvent.FOCUS_OUT` | フォーカスを失った |
+
+切り替えで相手の入力欄があるときは、イベントの `relatedTarget` に入ります（`focusin` は失った側、`focusout` は受け取る側）。無ければ `null` です。
 
 ```typescript
 const { stage } = next2d.display;

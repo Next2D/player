@@ -22,6 +22,10 @@ export class KeyboardEvent extends Event
     {
         super(type, bubbles);
 
+        // 保存しておいても値が変わらないよう、作った時のブラウザのイベントを持つ
+        // Keep the browser event of this moment so that a stored event does not change later
+        const event = $getEvent();
+
         return new Proxy(this, {
             "get": (object: any, name: string) =>
             {
@@ -29,7 +33,6 @@ export class KeyboardEvent extends Event
                     return object[name];
                 }
 
-                const event = $getEvent();
                 if (!event) {
                     return undefined;
                 }

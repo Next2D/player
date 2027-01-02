@@ -4,6 +4,7 @@ export {
     $textArea,
     $getSelectedTextField,
     $setSelectedTextField,
+    $setRelatedTextField,
     $mainCanvasPosition
 } from "./TextUtil";
 

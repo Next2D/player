@@ -18,7 +18,7 @@ import { execute as loaderLoadEndEventUseCase } from "../usecase/LoaderLoadEndEv
  */
 export const execute = async (loader: Loader, request: URLRequest): Promise<void> =>
 {
-    await new Promise<void>((resolve): void =>
+    await new Promise<void>((resolve, reject): void =>
     {
         $ajax({
             "format": request.responseDataFormat,
@@ -38,8 +38,14 @@ export const execute = async (loader: Loader, request: URLRequest): Promise<void
                 },
                 "loadend": async (event: ProgressEvent): Promise<void> =>
                 {
-                    await loaderLoadEndEventUseCase(loader, event);
-                    resolve();
+                    // 解凍や組み立てに失敗したら、待ち続けずに呼び出し元へ伝える
+                    // Pass a decompression or build failure on to the caller instead of waiting forever
+                    try {
+                        await loaderLoadEndEventUseCase(loader, event);
+                        resolve();
+                    } catch (error) {
+                        reject(error);
+                    }
                 }
             }
         });

@@ -7,6 +7,8 @@ import {
     $textArea,
     $getBlinkingTimerId,
     $getSelectedTextField,
+    $getRelatedTextField,
+    $setRelatedTextField,
     $setSelectedTextField
 } from "../../TextUtil";
 
@@ -21,8 +23,13 @@ import {
  */
 export const execute = (text_field: TextField, name: string): void =>
 {
+    // イベントの中で別のフォーカスが動いても混ざらないよう、先に取り出しておく
+    // Take it out first, so that a focus change made inside the event does not pick it up
+    const relatedTextField = $getRelatedTextField();
+    $setRelatedTextField(null);
+
     if (text_field.willTrigger(name)) {
-        text_field.dispatchEvent(new FocusEvent(name));
+        text_field.dispatchEvent(new FocusEvent(name, true, relatedTextField));
     }
 
     $textArea.value = "";
